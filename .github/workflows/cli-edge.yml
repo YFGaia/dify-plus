@@ -9,6 +9,9 @@ on:
       - 'packages/contracts/generated/api/openapi/**'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: difyctl-edge-publish
   cancel-in-progress: false

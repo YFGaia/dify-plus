@@ -23,8 +23,10 @@ ACCEPT = ", ".join(("application/vnd.oci.image.index.v1+json", "application/vnd.
 
 class Registry:
     def __init__(self, image):
-        assert image.startswith("ghcr.io/")
-        self.repository = image.removeprefix("ghcr.io/")
+        registry, _, repository = image.partition("/")
+        if registry != "ghcr.io" or not re.fullmatch(r"[a-z0-9][a-z0-9-]*/dify-plus-[a-z0-9-]+", repository):
+            raise ValueError("Expected a Dify-Plus image in GitHub Container Registry")
+        self.repository = repository
         query = urllib.parse.urlencode({"service": "ghcr.io", "scope": f"repository:{self.repository}:pull"})
         headers = {}
         token = os.environ.get("GHCR_TOKEN")
