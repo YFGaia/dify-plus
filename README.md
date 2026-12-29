@@ -1,12 +1,46 @@
 # Dify-Plus
 
-Dify-Plus 是基于 Dify 的企业 AI 应用平台，提供可视化工作流、Agent、知识库与 RAG、模型与插件管理、应用发布及服务 API，并在同一套 Console 中提供企业身份接入、空间权限、个人额度、API 密钥限额和应用使用管理。
+用 Agent 处理需要判断的任务，用工作流规定下一步。Dify-Plus 基于 **Dify 1.21.1**，在同一个 Console 内提供应用开发、知识检索、企业登录、空间权限、应用分发和个人额度管理。
 
-本仓库保留 Dify 的应用开发能力，去除了 gin-vue-admin（GVA）独立后台，使用 Dify 原生前端、后端和权限体系承载系统管理，无需另行部署管理后台。
+[启用新版 Agent](docs/dify-plus/二开部署配置与运维说明.md#启用新版-agent-与开发工具) · [部署与升级](docs/dify-plus/二开部署配置与运维说明.md) · [全部文档](docs/dify-plus/README.md) · [GitHub 发布记录](https://github.com/YFGaia/dify-plus/releases) · [上游文档](https://docs.dify.ai/zh/home)
 
-[源码发布 1.17.1-plus.1](https://github.com/YFGaia/dify-plus/releases/tag/1.17.1-plus.1) · [功能与配置文档](docs/dify-plus/README.md) · [部署与运维](docs/dify-plus/二开部署配置与运维说明.md) · [架构](docs/dify-plus/整体架构图.md) · [开发指引](AGENTS.md) · [上游 Dify 文档](https://docs.dify.ai/zh/home)
+> **1.21.1 源码候选版** · 本仓库的 Compose 默认关闭新版 Agent。试用时请从同一份源码构建四个组件。已发布的 `1.17.1-plus.3` 镜像适用于旧版部署。
+
+## 新版 Agent 能做什么
+
+以售后工单为例。用户询问退款进度时，Agent 可以调用你接入的订单工具，再按你定义的条件选择「直接答复」或「人工复核」。工作流决定每条分支允许执行的动作。
+
+```mermaid
+flowchart LR
+    A["用户询问退款进度"] --> B["Agent 查询订单"]
+    B -->|"状态明确"| C["答复进度"]
+    B -->|"有争议或信息不足"| D["人工复核"]
+    D --> E["按复核结果答复"]
+```
+
+| 在哪里操作 | 可以做什么 |
+| --- | --- |
+| **Agents → 创建 Agent** | 选择模型，编写指令，接入工具。在构建模式中调整配置，在预览中试跑，再发布为独立应用或供流程引用。 |
+| **Agent 配置 → Skill** | 把处理规则、脚本和文件打包成 Skill。引用空间 Skill 可跟随发布版本更新，上传 ZIP 可把当前版本嵌入应用。 |
+| **Workflow / Chatflow → Agent 节点** | 复用已有 Agent 或在流程内配置。用「输出路由」描述分支条件。单独调试节点时可填入测试变量。 |
+| **Chatflow → 延续 Agent 会话** | 让用户多轮追问同一笔订单，或关闭延续，让每条消息从新会话开始。 |
+| **工具设置与运行日志** | 为单个工具操作设置每次运行的调用上限。运行后可检查工具调用和结果，按权限筛选日志并导出 CSV。 |
+
+Dify-Plus 在 Console 发起 Agent 对话和完成构建时检查当前账号余额。工具调用上限控制次数，个人额度控制费用。启用新版入口后，旧版 Agent 应用不会自动转换。
+
+## 1.21.1 的其他开发入口
+
+- **直接改画布**。在 Workflow 或 Chatflow 选择 **Point and Talk**，点选节点或空白处，用文字描述修改。配置默认语音转文字模型后也可按住说话。修改落在草稿，可撤销。
+- **从需求生成草稿**。按需启用 Dify App Builder（Alpha），在工作室描述目标，审阅计划后生成可编辑的 Workflow 或 Chatflow。
+- **从本地开发工具构建和测试**。通过 [Dify 插件（Beta）](connectors/agent-plugin/README.md) 连接 Codex 或 Claude Code，创建应用、测试草稿，确认后发布。也可通过「账号 → 通过 MCP 接入 Agent」授权客户端，限定空间与读写范围。
+- **调用外部 Agent**。按需接入 A2A 服务，核对 Agent Card，测试连接，再把外部任务作为异步步骤放进工作流。需要专用 worker。
+- **迁移与排查**。用 `.ifpkg` 一起迁移应用和受支持的内嵌 Agent、Skill、工作流工具。在运行记录中展开嵌套工作流，定位具体失败步骤。
+
+各入口的开关、队列和授权条件见[部署指南](docs/dify-plus/二开部署配置与运维说明.md#启用新版-agent-与开发工具)。
 
 ## 核心二开功能
+
+系统管理使用 Dify 原生前端、后端和权限体系，无需另行部署 gin-vue-admin（GVA）管理后台。
 
 ### 企业身份与 Casdoor 单点登录
 
@@ -111,7 +145,7 @@ WebApp 登录控制独立于服务 API 密钥鉴权。具有应用监控权限�
 
 ## 部署
 
-本分支是基于 Dify **1.21.1** 的本地集成候选，尚未发布容器镜像。已发布的四组件版本为 [1.17.1-plus.3](docs/dify-plus/releases/1.17.1-plus.3.md)。部署候选使用本分支的 [fork Compose](docker/docker-compose.dify-plus.yaml) 和同一份源码构建的四个 `:local` 镜像。
+部署候选版使用本分支的 [fork Compose](docker/docker-compose.dify-plus.yaml) 和同一份源码构建的四个 `:local` 镜像。
 
 1. 新环境将 `docker/.env.example` 复制为 `docker/.env`，分别配置 `DIFY_AGENT_SERVER_SECRET_KEY`、`DIFY_AGENT_API_TOKEN` 和 `DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN`，再配置地址、存储和服务凭据。
 2. 从 `docker/` 执行 `docker compose -f docker-compose.dify-plus.yaml -f docker-compose.local-build.yaml build api web agent_backend local_sandbox`。API、WebSocket、各 worker、密钥初始化和迁移共用同一个 API 镜像。
