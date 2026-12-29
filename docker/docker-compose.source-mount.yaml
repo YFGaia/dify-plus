@@ -1,4 +1,5 @@
 # docker-compose override to mount source code into containers for development
+# Create a private .env.local-test from .env.example and set the required credentials.
 # Usage: docker compose -f docker-compose.dify-plus.yaml -f docker-compose.local-build.yaml -f docker-compose.source-mount.yaml --env-file .env.local-test <cmd>
 #
 # Mounts the local api source code into running containers, avoiding the need to rebuild images

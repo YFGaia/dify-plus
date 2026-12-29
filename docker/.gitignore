@@ -1,3 +1,7 @@
 # Ignore actual .env files (keep only .env.example files in git)
 *.env
 !*.env.example
+
+# Per-machine development settings and image tags
+/.env.local-test
+/docker-compose.casdoor-dev.yaml
