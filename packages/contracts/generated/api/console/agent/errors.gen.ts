@@ -138,6 +138,14 @@ const zUnsupportedAudioTypeError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zInsufficientBalanceCallFailedError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('Insufficient balance, call failed.'),
+      status: z.literal(403),
+    }),
+  ))()
+
 const zRateLimitError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
@@ -472,6 +480,7 @@ export const post4Errors = {
   agent_not_found_error: { status: 404, data: zAgentNotFoundError },
   app_unavailable: { status: 400, data: zAppUnavailableError },
   completion_request_error: { status: 400, data: zCompletionRequestError },
+  'Insufficient balance, call failed.': { status: 403, data: zInsufficientBalanceCallFailedError },
   model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
   provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },

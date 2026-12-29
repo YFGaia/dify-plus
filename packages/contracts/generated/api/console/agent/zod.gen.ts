@@ -273,6 +273,18 @@ export const zSimpleResultResponse = z.object({
 })
 
 /**
+ * InsufficientBalanceCallFailedError
+ *
+ * 余额不足，调用失败！
+ */
+export const zInsufficientBalanceCallFailedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('Insufficient balance, call failed.'),
+    status: z.literal(403),
+  }),
+)
+
+/**
  * RateLimitError
  *
  * Rate Limit Error

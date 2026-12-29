@@ -288,6 +288,7 @@ class ChatMessageApi(Resource):
 @console_ns.route("/agent/<uuid:agent_id>/chat-messages")
 class AgentChatMessageApi(Resource):
     @error_responses(
+        AccountNoMoneyErrorExtend,
         AgentNotFoundError,
         AgentPreviewUnavailableError,
         AppUnavailableError,
@@ -314,13 +315,16 @@ class AgentChatMessageApi(Resource):
         payload = ChatMessagePayload.model_validate(raw)
         if _is_explicit_blocking_request(raw, payload):
             raise BadRequest("Agent App only supports streaming response mode.")
+        services = application_services()
+        if services.app_api_keys.account_limit_reached(context.account_id):
+            raise AccountNoMoneyErrorExtend()
         args = payload.model_dump(exclude_none=True, by_alias=True)
         args.update(response_mode="streaming", auto_generate_name=False)
         trace_id = get_external_trace_id(request)
         if trace_id:
             args["external_trace_id"] = trace_id
         with _chat_generation_errors():
-            _, stream = application_services().agent_apps.runtime.generate_chat(
+            _, stream = services.agent_apps.runtime.generate_chat(
                 context,
                 str(agent_id),
                 args=args,
@@ -334,6 +338,7 @@ class AgentChatMessageApi(Resource):
 @console_ns.route("/agent/<uuid:agent_id>/build-chat/finalize")
 class AgentBuildChatFinalizeApi(Resource):
     @error_responses(
+        AccountNoMoneyErrorExtend,
         AgentNotFoundError,
         AppUnavailableError,
         CompletionRequestError,
@@ -354,6 +359,9 @@ class AgentBuildChatFinalizeApi(Resource):
     )
     def post(self, context: RequestContext, agent_id: UUID) -> tuple[dict[str, str], HTTPStatus]:
         """Drain the admitted account's Build turn to the first message-end event."""
+        services = application_services()
+        if services.app_api_keys.account_limit_reached(context.account_id):
+            raise AccountNoMoneyErrorExtend()
         args: dict[str, Any] = {
             "query": _BUILD_CHAT_FINALIZATION_QUERY,
             "inputs": {},
@@ -365,7 +373,7 @@ class AgentBuildChatFinalizeApi(Resource):
         if trace_id:
             args["external_trace_id"] = trace_id
         with _chat_generation_errors():
-            conversation_id, stream = application_services().agent_apps.runtime.generate_chat(
+            conversation_id, stream = services.agent_apps.runtime.generate_chat(
                 context, str(agent_id), args=args, draft_type=AgentConfigDraftType.DEBUG_BUILD, conversation_id=None
             )
         if isinstance(stream, Mapping):

@@ -218,6 +218,11 @@ export type SimpleResultResponse = {
   result: string
 }
 
+export type InsufficientBalanceCallFailedError = ErrorResponse & {
+  code: 'Insufficient balance, call failed.'
+  status: 403
+}
+
 export type RateLimitError = ErrorResponse & {
   code: 'rate_limit_error'
   status: 429
@@ -3260,6 +3265,7 @@ export type PostAgentByAgentIdBuildChatFinalizeErrors = {
     | ProviderNotInitializeError
     | ProviderQuotaExceededError
     | ErrorResponse
+  403: InsufficientBalanceCallFailedError | ErrorResponse
   404: AgentNotFoundError | ErrorResponse
   429: RateLimitError | ErrorResponse
   default: ErrorResponse

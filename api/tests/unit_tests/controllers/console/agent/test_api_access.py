@@ -115,6 +115,7 @@ from libs.passport import PassportService
 from libs.token import _real_cookie_name, generate_csrf_token
 from models import Account, DifySetup, Tenant, TenantAccountJoin
 from models.account import AccountStatus, TenantAccountRole, TenantStatus
+from models.account_money_extend import AccountMoneyExtend
 from models.agent import (
     Agent,
     AgentConfigDraft,
@@ -3650,6 +3651,35 @@ def test_agent_chat_validates_payload_before_resolving_unavailable_agent(harness
 
         assert response.status_code == status, response.get_json()
         assert response.get_json()["code"] == code
+
+
+@pytest.mark.parametrize("endpoint", ["chat-messages", "build-chat/finalize"])
+def test_agent_build_checks_admitted_account_before_starting_turn(
+    harness: Harness, agent_generator: _AgentGenerator, endpoint: str
+) -> None:
+    """Reject an exhausted editor before creating a conversation or generating, then allow a funded turn."""
+    agent_id, _ = harness.create_agent()
+    path = f"/console/api/agent/{agent_id}/{endpoint}"
+    payload = {"inputs": {}, "query": "Build", "draft_type": "debug_build", "payer_account_id": str(uuid4())}
+    with harness.sessions.begin() as session:
+        session.add(AccountMoneyExtend(account_id=harness.account_id, total_quota=1, used_quota=1))
+
+    for used in (1, 2, 0):
+        with harness.sessions.begin() as session:
+            balance = session.scalars(select(AccountMoneyExtend).filter_by(account_id=harness.account_id)).one()
+            balance.used_quota = used
+        response = harness.client.post(path, headers=harness.headers, json=payload, buffered=True)
+        if used:
+            assert response.status_code == HTTPStatus.FORBIDDEN
+            assert response.get_json()["code"] == "Insufficient balance, call failed."
+            assert agent_generator.calls == []
+            with harness.sessions() as session:
+                assert session.scalar(select(AgentDebugConversation.id)) is None
+                assert session.scalar(select(Conversation.id)) is None
+        else:
+            assert response.status_code == HTTPStatus.OK
+            assert len(agent_generator.calls) == 1
+            assert agent_generator.calls[0].account_id == harness.account_id
 
 
 def test_agent_build_chat_reuses_build_conversation(
