@@ -8,6 +8,11 @@
 # testing
 /coverage
 
+# Local build files left by pre-Vite installations
+/.next/
+/.vinext/
+/next-env.d.ts
+
 # build output
 /dist/
 /out/
