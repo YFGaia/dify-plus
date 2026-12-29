@@ -16,7 +16,7 @@ For an existing project, copy `dify-client.php` into your project and merge the 
 ```json
 {
     "require": {
-        "guzzlehttp/guzzle": "^7.15.2"
+        "guzzlehttp/guzzle": "^7.19.1"
     },
     "autoload": {
         "files": ["path/to/dify-client.php"]

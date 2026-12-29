@@ -15,9 +15,9 @@ concurrency:
 jobs:
   check-changes:
     name: Check Changed Files
-    runs-on: depot-ubuntu-24.04
+    runs-on: ${{ github.repository == 'langgenius/dify' && 'depot-ubuntu-24.04' || 'ubuntu-24.04' }}
     outputs:
-      external-e2e-changed: ${{ steps.changes.outputs.external_e2e }}
+      run-external-e2e: ${{ steps.runtime.outputs.enabled }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
@@ -120,10 +120,21 @@ jobs:
               - 'web/package.json'
               - 'pnpm-workspace.yaml'
 
+      - name: Check external runtime availability
+        id: runtime
+        if: github.event_name == 'push' && steps.changes.outputs.external_e2e == 'true'
+        env:
+          ENABLED: ${{ github.repository == 'langgenius/dify' || secrets.E2E_MODEL_PROVIDER_CREDENTIALS_JSON != '' }}
+        run: |
+          echo "enabled=$ENABLED" >> "$GITHUB_OUTPUT"
+          if [[ "$ENABLED" != 'true' ]]; then
+            echo "::warning::External Runtime E2E skipped. Configure E2E_MODEL_PROVIDER_CREDENTIALS_JSON to run it on this fork."
+          fi
+
   external-e2e:
     name: External Runtime E2E
     needs: check-changes
-    if: github.event_name == 'workflow_dispatch' || needs.check-changes.outputs.external-e2e-changed == 'true'
+    if: github.event_name == 'workflow_dispatch' || needs.check-changes.outputs.run-external-e2e == 'true'
     permissions:
       actions: read
       contents: read
