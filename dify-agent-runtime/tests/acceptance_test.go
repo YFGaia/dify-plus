@@ -271,14 +271,14 @@ func TestRunWithCwd(t *testing.T) {
 		t.Run(tgt.name, func(t *testing.T) {
 			result := runJob(t, tgt, map[string]any{
 				"script":  "pwd",
-				"cwd":     "/tmp",
+				"cwd":     "/workspace",
 				"timeout": 10,
 			})
 			assertJobDone(t, result)
 			assertExitCode(t, result, 0)
 			output := result["output"].(string)
-			if !strings.Contains(output, "/tmp") {
-				t.Errorf("expected output to contain '/tmp', got %q", output)
+			if !strings.Contains(output, "/workspace") {
+				t.Errorf("expected output to contain '/workspace', got %q", output)
 			}
 		})
 	}

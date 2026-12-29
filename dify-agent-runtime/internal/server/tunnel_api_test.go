@@ -182,6 +182,7 @@ func TestRunJobRejectsUnknownTunnelID(t *testing.T) {
 	svc.db = db
 
 	cwd := t.TempDir()
+	svc.config.WorkspaceDir = cwd
 	_, err := svc.RunJob(&RunJobRequest{
 		Script:   "echo hi",
 		Cwd:      &cwd,
@@ -254,6 +255,7 @@ exit 1
 	}
 
 	cwd := t.TempDir()
+	svc.config.WorkspaceDir = cwd
 	origEnv := map[string]string{
 		"FOO":                         "bar",
 		envvar.EnvAgentStubAuthJWE:    "must-be-stripped",
@@ -315,6 +317,7 @@ exit 1
 func TestRunJobTunnelIDAndSuspendLatchInteraction(t *testing.T) {
 	svc, _ := newTunnelTestService(t, "")
 	cwd := t.TempDir()
+	svc.config.WorkspaceDir = cwd
 
 	// 1) Invalid tunnel_id must fail with 404 without interrupting an in-flight suspension save.
 	interrupted := false

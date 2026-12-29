@@ -87,28 +87,26 @@ func extractZip(archivePath string, targetDir string) error {
 	}
 	defer func() { _ = r.Close() }()
 
-	absTarget, err := filepath.Abs(targetDir)
+	root, err := os.OpenRoot(targetDir)
 	if err != nil {
 		return err
 	}
+	defer func() { _ = root.Close() }()
 
 	for _, f := range r.File {
-		destPath := filepath.Join(absTarget, f.Name)
-
-		// Safety: prevent path traversal
-		if !strings.HasPrefix(filepath.Clean(destPath)+string(os.PathSeparator), filepath.Clean(absTarget)+string(os.PathSeparator)) &&
-			filepath.Clean(destPath) != filepath.Clean(absTarget) {
-			return fmt.Errorf("archive entry escapes target directory: %s", f.Name)
+		destPath, err := filepath.Localize(strings.TrimSuffix(f.Name, "/"))
+		if err != nil || strings.Contains(f.Name, "\\") || f.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("invalid archive entry: %q", f.Name)
 		}
 
 		if f.FileInfo().IsDir() {
-			if err := os.MkdirAll(destPath, 0o755); err != nil {
+			if err := root.MkdirAll(destPath, 0o755); err != nil {
 				return err
 			}
 			continue
 		}
 
-		if err := os.MkdirAll(filepath.Dir(destPath), 0o755); err != nil {
+		if err := root.MkdirAll(filepath.Dir(destPath), 0o755); err != nil {
 			return err
 		}
 
@@ -117,7 +115,7 @@ func extractZip(archivePath string, targetDir string) error {
 			return err
 		}
 
-		outFile, err := os.Create(destPath)
+		outFile, err := root.Create(destPath)
 		if err != nil {
 			_ = rc.Close()
 			return err

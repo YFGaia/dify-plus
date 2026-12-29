@@ -922,12 +922,32 @@ func (s *Service) resolveCwd(rawCwd *string) (string, error) {
 		cwd = s.config.DefaultCwd
 	}
 
-	info, err := os.Stat(cwd)
-	if err != nil || !info.IsDir() {
-		return "", NewServerError(400, "invalid_cwd", fmt.Sprintf("cwd is not a directory: %s", cwd))
+	invalid := NewServerError(400, "invalid_cwd", "cwd must be a directory in Home or Workspace")
+	abs, err := filepath.Abs(cwd)
+	if err != nil || cwd == "" {
+		return "", invalid
 	}
-	abs, _ := filepath.Abs(cwd)
-	return abs, nil
+	// Authorize against configured roots, never against a job's environment.
+	for _, base := range []string{s.config.DefaultCwd, s.config.WorkspaceDir} {
+		base = filepath.Clean(base)
+		if !filepath.IsAbs(base) || filepath.Dir(base) == base {
+			continue
+		}
+		rel, err := filepath.Rel(base, abs)
+		if err != nil || !filepath.IsLocal(rel) {
+			continue
+		}
+		root, err := os.OpenRoot(base)
+		if err != nil {
+			continue
+		}
+		info, err := root.Stat(rel)
+		_ = root.Close()
+		if err == nil && info.IsDir() {
+			return abs, nil
+		}
+	}
+	return "", invalid
 }
 
 func (s *Service) allocateJobDir() (string, string, error) {

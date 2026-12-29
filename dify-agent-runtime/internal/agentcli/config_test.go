@@ -883,6 +883,35 @@ func makeConfigSkillSources(t *testing.T) []string {
 	return paths
 }
 
+func TestExtractZipConfinesEntries(t *testing.T) {
+	target := t.TempDir()
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(target, "link")); err != nil {
+		t.Fatal(err)
+	}
+	archive := filepath.Join(t.TempDir(), "skill.zip")
+	for _, name := range []string{"../entry", "/entry", "link/entry", "link/sub/entry", "nested/../entry"} {
+		if err := os.WriteFile(archive, zipFixture(t, map[string]string{name: "data"}), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := extractZip(archive, target); err == nil {
+			t.Errorf("accepted invalid entry %q", name)
+		}
+	}
+	if entries, err := os.ReadDir(outside); err != nil || len(entries) != 0 {
+		t.Fatalf("unexpected entries outside target: %v, err=%v", entries, err)
+	}
+	if err := os.WriteFile(archive, zipFixture(t, map[string]string{"docs/": "", "docs/guide.md": "ok"}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := extractZip(archive, target); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(target, "docs", "guide.md")); err != nil || string(got) != "ok" {
+		t.Fatalf("nested file = %q, err=%v", got, err)
+	}
+}
+
 func zipFixture(t *testing.T, files map[string]string) []byte {
 	t.Helper()
 	var buffer bytes.Buffer

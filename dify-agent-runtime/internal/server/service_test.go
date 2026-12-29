@@ -8,6 +8,35 @@ import (
 	"github.com/langgenius/dify/dify-agent-runtime/internal/jobmode"
 )
 
+func TestResolveCwdConfinedToConfiguredRoots(t *testing.T) {
+	home := t.TempDir()
+	workspace := t.TempDir()
+	service := NewService(&Config{DefaultCwd: home, WorkspaceDir: workspace + "/"})
+	nested := filepath.Join(workspace, "nested")
+	if err := os.Mkdir(nested, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := service.resolveCwd(nil); err != nil || got != home {
+		t.Fatalf("default cwd = %q, err=%v", got, err)
+	}
+	for _, dir := range []string{home, workspace, nested} {
+		if got, err := service.resolveCwd(&dir); err != nil || got != dir {
+			t.Errorf("resolveCwd(%q) = %q, err=%v", dir, got, err)
+		}
+	}
+	outside := t.TempDir()
+	link := filepath.Join(home, "link")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{outside, link, workspace + "/..", filepath.Join(home, "missing")} {
+		_, err := service.resolveCwd(&dir)
+		if e, ok := err.(*ServerError); !ok || e.StatusCode != 400 || e.Code != "invalid_cwd" {
+			t.Errorf("resolveCwd(%q) error = %v, want invalid_cwd", dir, err)
+		}
+	}
+}
+
 func TestMaterializeStdioStatusDoesNotRequirePanePipe(t *testing.T) {
 	service, row := setupModeTestService(t, jobmode.Stdio, StatusRunning)
 	pipeInactive := false
