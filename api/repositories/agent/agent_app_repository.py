@@ -162,7 +162,7 @@ from services.agent.build_session_store import (
 from services.agent.dsl_entities import AgentPackageMetadata
 from services.agent.package_store import PackageSoulFacts
 from services.app.audio.contracts import AudioAppRef, SpeechSource
-from services.app_creation_records import create_installed_app_record, create_site_record
+from services.app_creation_records import create_app_statistics_record, create_installed_app_record, create_site_record
 from services.entities.app_entities import (
     AppCreationSettings,
     AppDeletion,
@@ -357,6 +357,7 @@ class AgentAppRepository:
                         allow_premium_settings=allow_premium_site_settings,
                     )
                 create_installed_app_record(app=app, session=session)
+                create_app_statistics_record(app_id=app.id, session=session)
                 return app.id, agent.id
         except IntegrityError as exc:
             if "roster_unique_name" in str(exc):

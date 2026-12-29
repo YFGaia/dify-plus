@@ -1,10 +1,13 @@
 """Database records required for a newly created App."""
 
+from uuid import uuid4
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from models.enums import CustomizeTokenStrategy
 from models.model import App, InstalledApp, Site
+from models.model_extend import AppStatisticsExtend
 
 
 def create_site_record(*, app: App, interface_language: str | None, session: Session) -> None:
@@ -46,4 +49,15 @@ def create_installed_app_record(*, app: App, session: Session) -> None:
     session.flush()
 
 
-__all__ = ["create_installed_app_record", "create_site_record"]
+def create_app_statistics_record(*, app_id: str, session: Session) -> None:
+    """Stage zero usage for a new App without resetting existing counts on replay.
+
+    The caller owns the App transaction and must roll it back on flush failure.
+    """
+    if session.scalar(select(AppStatisticsExtend.id).where(AppStatisticsExtend.app_id == app_id).limit(1)):
+        return
+    session.add(AppStatisticsExtend(id=str(uuid4()), app_id=app_id, number=0))
+    session.flush()
+
+
+__all__ = ["create_app_statistics_record", "create_installed_app_record", "create_site_record"]

@@ -8,15 +8,17 @@ from sqlalchemy import event, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from events.app_event import app_was_created, app_was_deleted, app_was_updated
+from events.event_handlers.create_app_statistics_when_app_created_extend import handle as create_app_statistics
 from events.event_handlers.create_installed_app_when_app_created import handle as create_installed_app
 from events.event_handlers.create_site_record_when_app_created import handle as create_site
 from extensions.application_services.app import AppServices
 from machinery.context import RequestContext
-from models.account import Account
+from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.agent import Agent, AgentWorkspace
 from models.dataset import AppDatasetJoin, Dataset
 from models.model import App, AppMode, AppModelConfig, IconType, InstalledApp, Site
-from services.entities.app_entities import AppEvent, UpdateAppParams
+from models.model_extend import AppStatisticsExtend
+from services.entities.app_entities import AppEvent, CreateAppParams, UpdateAppParams
 
 
 @pytest.fixture
@@ -247,16 +249,55 @@ class TestAppModelConfigWasUpdatedSignal:
         assert [(row.app_id, row.dataset_id) for row in persisted] == [(app_model.id, "dataset-1")]
 
 
+@pytest.fixture
+def creator_context(account: Account, sqlite_session: Session) -> RequestContext:
+    tenant = Tenant(name="Workspace")
+    membership = TenantAccountJoin(tenant_id=tenant.id, account_id=account.id, role=TenantAccountRole.OWNER)
+    sqlite_session.add_all([tenant, membership])
+    sqlite_session.commit()
+
+    return RequestContext("request", None, account.id, tenant.id)
+
+
+def test_workflow_creation_commits_installation_and_statistics_once(
+    app_services: AppServices, creator_context: RequestContext, sqlite_session: Session
+) -> None:
+    app = app_services.console.create(creator_context, CreateAppParams(name="Workflow", mode="workflow"))
+
+    assert sqlite_session.scalars(select(Site.app_id)).all() == [app.id]
+    assert sqlite_session.scalars(select(InstalledApp.app_id)).all() == [app.id]
+    assert sqlite_session.execute(select(AppStatisticsExtend.app_id, AppStatisticsExtend.number)).all() == [(app.id, 0)]
+
+
+def test_workflow_creation_rolls_back_when_statistics_fail(
+    app_services: AppServices, creator_context: RequestContext, sqlite_session: Session
+) -> None:
+    def fail_insert(*_args: object) -> None:
+        raise RuntimeError("statistics insert failed")
+
+    event.listen(AppStatisticsExtend, "before_insert", fail_insert)
+    try:
+        with pytest.raises(RuntimeError, match="statistics insert failed"):
+            app_services.console.create(creator_context, CreateAppParams(name="Workflow", mode="workflow"))
+    finally:
+        event.remove(AppStatisticsExtend, "before_insert", fail_insert)
+
+    for model in (App, Site, InstalledApp, AppStatisticsExtend):
+        assert sqlite_session.scalar(select(model.id)) is None
+
+
 def test_initialized_app_creation_event_dispatches_without_a_session() -> None:
     results = app_was_created.send(
         AppEvent("app-id", "tenant-id", AppMode.COMPLETION),
         created_records_initialized=True,
     )
 
-    assert {create_installed_app, create_site}.issubset(receiver for receiver, _result in results)
+    assert {create_app_statistics, create_installed_app, create_site}.issubset(
+        receiver for receiver, _result in results
+    )
 
 
-@pytest.mark.parametrize("handler", [create_installed_app, create_site])
+@pytest.mark.parametrize("handler", [create_app_statistics, create_installed_app, create_site])
 def test_app_creation_record_handlers_require_a_session_for_initialization(handler: Callable[..., None]) -> None:
     with pytest.raises(TypeError, match="session is required"):
         handler(AppEvent("app-id", "tenant-id", AppMode.COMPLETION))

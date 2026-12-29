@@ -68,7 +68,7 @@ from services.app.audio.contracts import AudioAppRef, SpeechSource
 from services.app.console_service import ConsoleAppNotFoundError, ConsoleApps
 from services.app.draft_definition_contracts import DraftDefinitionApps
 from services.app.query_service import AppDescription, DiscoveryApps, RelatedApps
-from services.app_creation_records import create_installed_app_record, create_site_record
+from services.app_creation_records import create_app_statistics_record, create_installed_app_record, create_site_record
 from services.app_tracing_config_service import AppTraceSettings
 from services.consumer_service import (
     CONSUMER_APP_MODES,
@@ -1177,6 +1177,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
 
         create_site_record(app=app, interface_language=account.interface_language, session=session)
         create_installed_app_record(app=app, session=session)
+        create_app_statistics_record(app_id=app.id, session=session)
         return app
 
     @staticmethod

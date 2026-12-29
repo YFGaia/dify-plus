@@ -34,6 +34,7 @@ from models.agent import (
 from models.agent_config_entities import AgentSoulConfig
 from models.base import Base, TypeBase
 from models.model import App, AppMode, AppModelConfig, InstalledApp, Site, UploadFile
+from models.model_extend import AppStatisticsExtend
 from models.tools import ToolFile
 from repositories.agent.agent_package_resources import SQLAlchemyAgentPackageResourceRepository
 from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
@@ -788,6 +789,7 @@ def test_import_materializes_agent_resources_and_unpublished_draft(
         assert site is not None
         assert site.default_language == "ja-JP"
         assert _count(session, InstalledApp) == 1
+        assert session.execute(select(AppStatisticsExtend.app_id, AppStatisticsExtend.number)).all() == [(app.id, 0)]
         assert _count(session, AgentDebugConversation) == 1
 
 
@@ -974,14 +976,14 @@ def test_import_preserves_database_error_mapping(
         assert _count(session, UploadFile) == 1
 
 
-@pytest.mark.parametrize("failed_phase", ["files", "agent"])
+@pytest.mark.parametrize("failed_phase", ["files", "agent", "statistics"])
 def test_import_rolls_back_only_the_failed_transaction(
     sqlite_session_factory: sessionmaker[Session], failed_phase: str
 ) -> None:
     storage = _MemoryStorage()
 
     def fail_after_flush(session: Session, _flush_context) -> None:
-        target = ToolFile if failed_phase == "files" else Site
+        target = {"files": ToolFile, "agent": Site, "statistics": AppStatisticsExtend}[failed_phase]
         if any(isinstance(row, target) for row in session.new):
             raise RuntimeError("database write failed after flush")
 
@@ -1010,11 +1012,12 @@ def test_import_rolls_back_only_the_failed_transaction(
             AgentDebugConversation,
             Site,
             InstalledApp,
+            AppStatisticsExtend,
         ):
             assert _count(session, model) == 0
         assert _count(session, ToolFile) == (0 if failed_phase == "files" else 3)
         assert _count(session, UploadFile) == (0 if failed_phase == "files" else 1)
-        if failed_phase == "agent":
+        if failed_phase != "files":
             uploaded = session.scalar(select(UploadFile))
             assert uploaded is not None
             assert uploaded.used is False
