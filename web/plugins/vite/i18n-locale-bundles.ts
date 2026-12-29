@@ -16,6 +16,9 @@ export const getBundledLocale = (id: string) =>
 
 type Messages = Record<string, string>
 
+// A literal closing script tag terminates an inline script even inside a JSON string.
+const scriptString = (value: string) => JSON.stringify(value).replace(/</g, '\\u003c')
+
 type LocaleBundlesOptions = {
   /** Directory with one folder of namespace JSON files per locale. */
   localesDir: string
@@ -61,7 +64,7 @@ export function i18nLocaleBundlesPlugin({
       if (id === `\0${LOADERS_ID}`) {
         const loaders = locales.map(
           (locale) =>
-            `${JSON.stringify(locale)}: () => import(${JSON.stringify(BUNDLE_PREFIX + locale)}),`,
+            `${scriptString(locale)}: () => import(${scriptString(BUNDLE_PREFIX + locale)}),`,
         )
         return `export default {\n${loaders.join('\n')}\n}\n`
       }
@@ -87,7 +90,7 @@ export function i18nLocaleBundlesPlugin({
       )
       const json = JSON.stringify(Object.fromEntries(namespaces))
       // Browsers parse a JSON string faster than an object literal of this size.
-      return `export default JSON.parse(${JSON.stringify(json)})\n`
+      return `export default JSON.parse(${scriptString(json)})\n`
     },
   }
 }

@@ -11,7 +11,7 @@
  * Usage: node scripts/analyze-i18n-diff.ts
  */
 
-import { execSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -117,7 +117,7 @@ function getMainBranchFile(filePath: string): string | null {
   try {
     const relativePath = `./i18n/locales/${LOCALE}/${filePath}`
 
-    return execSync(`git show main:${relativePath}`, {
+    return execFileSync('git', ['show', `main:${relativePath}`], {
       encoding: 'utf-8',
       stdio: ['pipe', 'pipe', 'pipe'],
     })
@@ -141,10 +141,14 @@ function getMainBranchNamespaces(): string[] {
   try {
     const relativePath = `./i18n/locales/${LOCALE}`
 
-    const output = execSync(`git ls-tree --name-only main ${relativePath}/`, {
-      encoding: 'utf-8',
-      stdio: ['pipe', 'pipe', 'pipe'],
-    })
+    const output = execFileSync(
+      'git',
+      ['ls-tree', '--name-only', 'main', '--', `${relativePath}/`],
+      {
+        encoding: 'utf-8',
+        stdio: ['pipe', 'pipe', 'pipe'],
+      },
+    )
 
     return output
       .trim()

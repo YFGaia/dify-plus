@@ -1,6 +1,6 @@
 // @vitest-environment node
 
-import { fillMissingMessages } from '../i18n-locale-bundles'
+import { fillMissingMessages, i18nLocaleBundlesPlugin } from '../i18n-locale-bundles'
 
 describe('fillMissingMessages', () => {
   it('keeps translations and fills untranslated messages with English', () => {
@@ -27,4 +27,16 @@ describe('fillMissingMessages', () => {
       files_other: '{{count}} files',
     })
   })
+})
+
+it('keeps locale names inside the generated loader script', async () => {
+  const { load } = i18nLocaleBundlesPlugin({
+    localesDir: '.',
+    defaultLocale: 'en-US',
+    locales: ['en-US', 'x-</script>'],
+  })
+  if (typeof load !== 'function') throw new TypeError('Expected locale loader')
+  const code = await Reflect.apply(load, {}, ['\0virtual:i18n-locale-bundles'])
+  expect(code).toContain('virtual:i18n-locale-bundle/en-US')
+  expect(code).not.toContain('</script>')
 })

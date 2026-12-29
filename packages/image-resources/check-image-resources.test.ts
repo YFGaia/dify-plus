@@ -537,6 +537,9 @@ it('ignore validation and matching preserve full-path case-sensitive patterns', 
     assert.equal(ignoredReason(name, loaded), undefined)
   assert.ok(ignoredReason('icon(1).png', [{ pattern: 'icon(1).png', reason: 'test' }]))
   assert.equal(ignoredReason('icon1.png', [{ pattern: 'icon(1).png', reason: 'test' }]), undefined)
+  const escapedIcon = [{ pattern: 'icon\\(1).png', reason: 'test' }]
+  assert.ok(ignoredReason('icon\\(1).png', escapedIcon))
+  assert.equal(ignoredReason('icon(1).png', escapedIcon), undefined)
   assert.equal(ignoredReason('[ab].png', [{ pattern: '[ab].png', reason: 'test' }]), undefined)
   assert.ok(ignoredReason('b.png', [{ pattern: '[!a].png', reason: 'test' }]))
   assert.equal(ignoredReason('a.png', [{ pattern: '[!a].png', reason: 'test' }]), undefined)
@@ -546,6 +549,7 @@ it('ignore validation and matching preserve full-path case-sensitive patterns', 
     [{ pattern: '*.png' }],
     [{ pattern: '*.png', reason: ' ' }],
     [{ pattern: '/logo.png', reason: 'test' }],
+    [{ pattern: 'icons\\logo.png', reason: 'test' }],
     [{ pattern: '../logo.png', reason: 'test' }],
   ]) {
     config(invalid)

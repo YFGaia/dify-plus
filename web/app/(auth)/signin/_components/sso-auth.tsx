@@ -52,7 +52,7 @@ const SSOAuth = ({ protocol }: SSOAuthProps) => {
       consoleClient.enterprise.consoleSso
         .oidcLogin(ssoInput)
         .then((res) => {
-          document.cookie = `user-oidc-state=${res.state};Path=/`
+          document.cookie = `user-oidc-state=${res.state}; Path=/; Secure; SameSite=Lax`
           window.location.assign(res.url)
         })
         .catch(handleSSOError)
@@ -63,7 +63,7 @@ const SSOAuth = ({ protocol }: SSOAuthProps) => {
       consoleClient.enterprise.consoleSso
         .oAuth2Login(ssoInput)
         .then((res) => {
-          document.cookie = `user-oauth2-state=${res.state};Path=/`
+          document.cookie = `user-oauth2-state=${res.state}; Path=/; Secure; SameSite=Lax`
           window.location.assign(res.url)
         })
         .catch(handleSSOError)

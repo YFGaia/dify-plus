@@ -66,7 +66,9 @@ describe('SSOAuth', () => {
   it.each(['oidc', 'oauth2'] as const)(
     'should redirect to the %s provider url and set the state cookie on success without an invite token',
     async (protocol) => {
+      const writeCookie = vi.spyOn(document, 'cookie', 'set')
       await expectSSORedirectWithoutInvite(protocol)
+      expect(writeCookie).toHaveBeenCalledWith(expect.stringMatching(/;\s*Secure(?:;|$)/i))
       expect(document.cookie).toContain(`user-${protocol}-state=state`)
     },
   )

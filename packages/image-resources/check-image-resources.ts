@@ -89,7 +89,7 @@ export async function loadIgnoreRules(root = ROOT): Promise<IgnoreRule[]> {
 export function ignoredReason(name: string, rules: IgnoreRule[]) {
   const rule = rules.find((rule) =>
     picomatch
-      .makeRe(rule.pattern.replace(/[()+|^$"]/g, '\\$&'), {
+      .makeRe(rule.pattern.replace(/[\\()+|^$"]/g, '\\$&'), {
         bash: true,
         dot: true,
         posix: true,
