@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+import httpx
 import pytest
 from flask import Flask
 from werkzeug.exceptions import BadRequest, Forbidden, NotFound
@@ -19,6 +20,7 @@ from werkzeug.exceptions import BadRequest, Forbidden, NotFound
 from controllers.console.system_manage_extend import (
     CodeExecutionControlDetailExtend,
     CodeExecutionControlListExtend,
+    OAuth2TestExtend,
     system_admin_required_extend,
 )
 from models.account import AccountStatus, TenantAccountRole
@@ -110,6 +112,61 @@ class TestSystemAdminRequiredExtendDecorator:
 
         with pytest.raises(Forbidden):
             protected()
+
+
+@pytest.mark.usefixtures("admin_account")
+class TestOAuth2Connection:
+    def _probe(self, app: Flask, config: dict):
+        with app.test_request_context(
+            "/console/api/system-manage-extend/integration/oauth2/test", method="POST", json={"config": config}
+        ):
+            return OAuth2TestExtend().post()
+
+    @pytest.mark.parametrize(
+        ("config", "field"),
+        [
+            ({}, "token_url"),
+            ({"token_url": " /token "}, "server_url"),
+            ({"server_url": " ", "token_url": "token"}, "server_url"),
+            ({"server_url": "https://id.invalid", "token_url": "  "}, "token_url"),
+            ({"server_url": "https://id.invalid", "token_url": "ftp://other.invalid"}, "token_url"),
+            ({"server_url": "https://id.invalid", "token_url": "//other.invalid/token"}, "token_url"),
+            ({"server_url": "https://id.invalid", "token_url": "https://"}, "token_url"),
+            ({"token_url": "https://id.invalid:bad/token"}, "token_url"),
+            ({"server_url": "id.invalid", "token_url": "/token"}, "server_url"),
+            ({"authorize_url": "/login", "token_url": "https://id.invalid/token"}, "server_url"),
+        ],
+    )
+    def test_invalid_endpoint_fails_before_probe(self, app, monkeypatch, config, field):
+        def unexpected(*_args, **_kwargs):
+            pytest.fail("Invalid configuration must not reach the provider")
+
+        monkeypatch.setattr("core.helper.ssrf_proxy.make_request", unexpected)
+        with pytest.raises(BadRequest, match=field):
+            self._probe(app, config)
+
+    @pytest.mark.parametrize("status", [302, 400, 401, 403, 404, 429, 500, 503])
+    def test_http_errors_are_not_success(self, app, monkeypatch, status):
+        monkeypatch.setattr("core.helper.ssrf_proxy.make_request", lambda *_a, **_kw: httpx.Response(status))
+        with pytest.raises(BadRequest, match=f"HTTP {status}"):
+            self._probe(app, {"server_url": "https://id.invalid", "token_url": "/token"})
+
+    def test_unsupported_options_is_inconclusive(self, app, monkeypatch):
+        monkeypatch.setattr("core.helper.ssrf_proxy.make_request", lambda *_a, **_kw: httpx.Response(405))
+        body, status = self._probe(app, {"token_url": "https://id.invalid/token"})
+        assert status == 200
+        assert body["result"] == "warning"
+        assert "OPTIONS" in body["message"]
+        assert "405" in body["message"]
+
+    def test_timeout_does_not_echo_provider_details(self, app, monkeypatch):
+        def timeout(*_args, **_kwargs):
+            raise httpx.ReadTimeout("timeout at https://id.invalid/token?secret=private")
+
+        monkeypatch.setattr("core.helper.ssrf_proxy.make_request", timeout)
+        with pytest.raises(BadRequest, match="连接失败") as error:
+            self._probe(app, {"token_url": "https://id.invalid/token?secret=private"})
+        assert "private" not in error.value.description
 
 
 class TestCodeExecutionControlEndpoints:

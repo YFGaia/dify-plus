@@ -13,6 +13,7 @@ from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from configs import dify_config
 from constants.account_auth import LoginMode
+from core.helper import ssrf_proxy
 from core.helper.http_client_pooling import get_pooled_http_client
 from extensions.ext_database import db  # Extend OAuto third-party login
 from models.system_extend import SystemIntegrationClassify, SystemIntegrationExtend  # Extend OAuto third-party login
@@ -361,47 +362,72 @@ class OaOAuth(OAuth):
             raise ValueError("OAuth2 redirect_uri must be an absolute HTTP(S) URL without a fragment")
         return redirect_uri
 
-    def _is_absolute_url(self, url: str) -> bool:
-        return isinstance(url, str) and (url.startswith("http://") or url.startswith("https://"))
+    @staticmethod
+    def _join_url(base: object, endpoint: object, field: str) -> str:
+        """Keep absolute HTTP(S) URLs intact and resolve paths under the configured base prefix.
 
-    def _join_url(self, base: str, path_or_url: str) -> str:
-        if not path_or_url:
+        Missing fields stay empty for discovery. Reject ambiguous or invalid URLs without echoing their contents.
+        """
+        if endpoint is None:
             return ""
-        if self._is_absolute_url(path_or_url):
-            return path_or_url
-        return f"{base}{path_or_url}"
+        if not isinstance(endpoint, str):
+            raise ValueError(f"OAuth2 {field} 必须是 URL 或相对路径")
+        url = endpoint.strip()
+        if not url:
+            return ""
+        if url.startswith("//") or "#" in url or "\\" in url or any(c.isspace() for c in url):
+            raise ValueError(f"OAuth2 {field} 地址无效")
+        try:
+            parsed = urllib.parse.urlsplit(url)
+        except ValueError:
+            raise ValueError(f"OAuth2 {field} 地址无效") from None
+        if not parsed.scheme:
+            if not isinstance(base, str) or not base.strip():
+                raise ValueError(f"OAuth2 {field} 使用相对路径时必须填写 server_url")
+            prefix = base.strip().rstrip("/")
+            if any(c in prefix for c in "?#\\") or any(c.isspace() for c in prefix):
+                raise ValueError("OAuth2 server_url 必须是有效的 HTTP(S) 基址")
+            field = "server_url"
+            url = f"{prefix}/{url.lstrip('/')}"
+        try:
+            parsed = urllib.parse.urlsplit(url)
+            valid = parsed.scheme in {"http", "https"} and parsed.hostname and parsed.port != 0
+        except ValueError:
+            raise ValueError(f"OAuth2 {field} 地址无效") from None
+        if not valid or parsed.username is not None:
+            raise ValueError(f"OAuth2 {field} 必须是有效的 HTTP(S) 地址")
+        return url
 
-    def _resolve_endpoints(self, config: dict) -> dict:
-        """
-        Resolve authorize/token/userinfo endpoints from config or OIDC discovery.
-        """
-        if not isinstance(config, dict):
-            return {}
-        server_url = config.get("server_url") or ""
-        authorize_url = config.get("authorize_url") or ""
-        token_url = config.get("token_url") or ""
-        userinfo_url = config.get("userinfo_url") or ""
-        discovery_url = config.get("discovery_url") or ""
-
-        # If any endpoint missing and discovery available, fetch
-        if discovery_url and (not authorize_url or not token_url or not userinfo_url):
-            try:
-                discover_full = self._join_url(server_url, discovery_url)
-                resp = requests.get(discover_full, timeout=10)
-                if resp.ok:
-                    data = resp.json()
-                    authorize_url = authorize_url or data.get("authorization_endpoint", "")
-                    token_url = token_url or data.get("token_endpoint", "")
-                    userinfo_url = userinfo_url or data.get("userinfo_endpoint", "")
-            except Exception:
-                # 发现端点失败时静默回退到已配置的端点，不中断 OAuth 流程
-                logger.debug("Failed to fetch OIDC discovery document from %s", discovery_url, exc_info=True)
-
-        return {
-            "authorize_url": self._join_url(server_url, authorize_url),
-            "token_url": self._join_url(server_url, token_url),
-            "userinfo_url": self._join_url(server_url, userinfo_url),
+    @classmethod
+    def _resolve_endpoints(cls, config: dict) -> dict[str, str]:
+        """Resolve configured URLs first. Discovery may fill gaps but cannot replace an explicit endpoint."""
+        base = config.get("server_url")
+        fields = {
+            "authorize_url": "authorization_endpoint",
+            "token_url": "token_endpoint",
+            "userinfo_url": "userinfo_endpoint",
         }
+        endpoints = {key: cls._join_url(base, config.get(key), key) for key in fields}
+        if config.get("discovery_url") and not all(endpoints.values()):
+            discovery_url = cls._join_url(base, config["discovery_url"], "discovery_url")
+            try:
+                resp = ssrf_proxy.get(discovery_url, timeout=10, max_retries=0, follow_redirects=False)
+                data = resp.json() if resp.is_success else None
+            except (httpx.HTTPError, httpx.InvalidURL, ValueError):
+                data = None
+            if isinstance(data, dict):
+                for key, name in fields.items():
+                    if not endpoints[key]:
+                        endpoints[key] = cls._join_url(base, data.get(name), key)
+        return endpoints
+
+    @classmethod
+    def resolve_token_url(cls, config: dict) -> str:
+        """Return the same absolute token URL for probing and code exchange, or fail before sending either."""
+        url = cls._resolve_endpoints(config)["token_url"]
+        if not url:
+            raise ValueError("请填写 OAuth2 token_url，或检查 Discovery 配置")
+        return url
 
     def get_auto2_conf(self):
         # oauth start
@@ -498,8 +524,7 @@ class OaOAuth(OAuth):
         if integration is None:
             return ""
         config = auto2_conf.get("config")
-        endpoints = self._resolve_endpoints(config)
-        token_url = endpoints.get("token_url")
+        token_url = self.resolve_token_url(config)
         token_auth_method = str(config.get("token_auth_method") or "").strip().lower()
         use_basic = token_auth_method == "client_secret_basic"
 

@@ -11,16 +11,18 @@ import secrets
 import urllib.parse
 from datetime import UTC, datetime
 
+import httpx
 import requests
 from Crypto.Cipher import Blowfish
 from Crypto.Util.Padding import pad, unpad
 
-from core.helper import ssrf_proxy
-from services.dingtalk_email_lookup_extend import validate_email_lookup
 from configs import dify_config
+from core.helper import ssrf_proxy
 from extensions.ext_database import db
 from extensions.ext_redis import redis_client
+from libs.oauth import OaOAuth
 from models.system_extend import CodeExecutionControlExtend, SystemIntegrationClassify, SystemIntegrationExtend
+from services.dingtalk_email_lookup_extend import validate_email_lookup
 
 logger = logging.getLogger(__name__)
 
@@ -216,22 +218,22 @@ class SystemIntegrationManageService:
 
     @staticmethod
     def test_oauth2_connection(data: dict) -> dict:
-        """测试 OAuth2 连接"""
-        config = data.get("config", {})
-        server_url = config.get("server_url", "")
-        token_url = config.get("token_url", "")
+        """Probe the draft token URL without credentials or redirects. Never claim to verify login.
 
-        if not server_url or not token_url:
-            raise ValueError("请填写完整的 OAuth2 配置信息（server_url 和 token_url）")
-
-        # 简单测试 token endpoint 是否可达
-        full_url = f"{server_url.rstrip('/')}{token_url}"
+        Only 2xx confirms reachability. A POST-only provider may reject OPTIONS with 405.
+        Invalid settings, network failures and other HTTP statuses raise a safe validation error.
+        """
+        token_url = OaOAuth.resolve_token_url(data.get("config", {}))
         try:
-            resp = requests.options(full_url, timeout=10)
-            # 只要服务器有响应即认为连接成功（可能返回 405 但说明服务可达）
-            return {"result": "success", "message": f"OAuth2 服务可达 (HTTP {resp.status_code})"}
-        except requests.RequestException as e:
-            raise ValueError(f"OAuth2 服务连接失败: {e}")
+            resp = ssrf_proxy.make_request("OPTIONS", token_url, timeout=10, max_retries=0, follow_redirects=False)
+        except (httpx.HTTPError, httpx.InvalidURL, ValueError):
+            raise ValueError("OAuth2 Token 端点连接失败，请检查地址和网络配置") from None
+
+        if resp.status_code == 405:
+            return {"result": "warning", "message": "Token 端点不支持 OPTIONS (HTTP 405)，请通过实际登录验证"}
+        if not resp.is_success:
+            raise ValueError(f"OAuth2 Token 端点测试失败 (HTTP {resp.status_code})")
+        return {"result": "success", "message": f"OAuth2 Token 端点可达 (HTTP {resp.status_code})，未验证登录"}
 
     @staticmethod
     def test_email_api(api_url: str, api_key: str) -> dict:

@@ -4,6 +4,7 @@ import json
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
+import httpx
 import pytest
 import requests
 from sqlalchemy.orm import Session, sessionmaker
@@ -17,6 +18,7 @@ from services.account_errors import (
 )
 from services.account_oauth_gateway_extend import ForkOAuthProviderGateway
 from services.entities.account_oauth_entities import OAuthAuthorizationRequest
+from services.system_manage_extend import SystemIntegrationManageService
 
 
 @pytest.fixture
@@ -42,6 +44,57 @@ def gateway(sqlite_session_factory: sessionmaker[Session]) -> ForkOAuthProviderG
         )
         session.commit()
     return ForkOAuthProviderGateway(session_factory=sqlite_session_factory)
+
+
+def test_connection_probe_and_login_use_the_same_endpoints(gateway, sqlite_session_factory, monkeypatch):
+    calls = []
+
+    def probe(method, url, **kwargs):
+        calls.append((method, url))
+        assert kwargs == {"timeout": 10, "max_retries": 0, "follow_redirects": False}
+        return httpx.Response(204)
+
+    def post(url, **_kwargs):
+        calls.append(("POST", url))
+        return httpx.Response(200, json={"access_token": "token"})
+
+    def get(url, **_kwargs):
+        calls.append(("GET", url))
+        return httpx.Response(200, json={"sub": "user", "email": "user@example.com"})
+
+    monkeypatch.setattr("core.helper.ssrf_proxy.make_request", probe)
+    monkeypatch.setattr("libs.oauth.requests.post", post)
+    monkeypatch.setattr("libs.oauth.requests.get", get)
+    absolute = {
+        "authorize_url": "https://login.invalid/auth?tenant=a",
+        "token_url": "https://tokens.invalid/exchange?tenant=a",
+        "userinfo_url": "https://users.invalid/me",
+    }
+    for settings, expected_token, expected_user in [
+        (absolute, absolute["token_url"], absolute["userinfo_url"]),
+        ({**absolute, "server_url": "https://other.invalid/"}, absolute["token_url"], absolute["userinfo_url"]),
+        (
+            {**absolute, "server_url": " https://id.invalid/base/ ", "token_url": " /token ", "userinfo_url": "me"},
+            "https://id.invalid/base/token",
+            "https://id.invalid/base/me",
+        ),
+        (
+            {**absolute, "server_url": "http://id.invalid", "token_url": "token"},
+            "http://id.invalid/token",
+            absolute["userinfo_url"],
+        ),
+    ]:
+        with sqlite_session_factory() as session:
+            session.get(SystemIntegrationExtend, 1).config = json.dumps(settings)
+            session.commit()
+
+        result = SystemIntegrationManageService.test_oauth2_connection({"config": settings})
+        assert result["result"] == "success"
+        assert "204" in result["message"]
+        assert gateway.get_authorization_url(OAuthAuthorizationRequest()).startswith(absolute["authorize_url"] + "&")
+        assert gateway.get_identity("code").id == "user"
+        assert calls == [("OPTIONS", expected_token), ("POST", expected_token), ("GET", expected_user)]
+        calls.clear()
 
 
 def test_authorization_preserves_state_and_config_snapshot(gateway, config_overrides):

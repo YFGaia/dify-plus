@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { useSystemManagementAccess } from '@/features/system-management/access'
 import { consoleQuery } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 
 type OAuth2ConfigType = Awaited<
   ReturnType<typeof consoleClient.systemManageExtend.integration.oauth2.get>
@@ -14,6 +15,7 @@ type OAuth2ConfigFieldKey = keyof OAuth2ConfigType['config']
 
 const OAuth2Config = () => {
   const { t } = useTranslation(['extend', 'common'])
+  const describeError = useRequestErrorDescriber()
   const { accountId, workspaceId } = useSystemManagementAccess()
   const operation = consoleQuery.systemManageExtend.integration.oauth2
   const {
@@ -44,11 +46,19 @@ const OAuth2Config = () => {
     operation.test.post.mutationOptions({
       gcTime: 0,
       meta: { errorToast: false },
-      onSuccess() {
-        toast.success(t(($) => $['systemManage.common.testSuccess'], { ns: 'extend' }))
+      onSuccess({ result, message }) {
+        if (result === 'success') {
+          toast.success(message || t(($) => $['systemManage.common.testSuccess'], { ns: 'extend' }))
+          return
+        }
+        if (result === 'warning' && message) {
+          toast.warning(message)
+          return
+        }
+        toast.error(message || t(($) => $['systemManage.common.testFailed'], { ns: 'extend' }))
       },
-      onError() {
-        toast.error(t(($) => $['systemManage.common.testFailed'], { ns: 'extend' }))
+      onError(error) {
+        toast.error(describeError(error))
       },
     }),
   )
@@ -158,7 +168,7 @@ const OAuth2Config = () => {
             : t(($) => $['systemManage.common.save'], { ns: 'extend' })}
         </button>
         <button
-          onClick={() => test({ body: config })}
+          onClick={() => test({ body: { config: config.config } })}
           disabled={saving || testing}
           className="rounded-lg border border-components-button-secondary-border bg-components-button-secondary-bg px-4 py-2 text-sm font-medium text-components-button-secondary-text hover:bg-components-button-secondary-bg-hover disabled:opacity-50"
         >
