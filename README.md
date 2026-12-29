@@ -4,7 +4,7 @@
 
 [启用新版 Agent](docs/dify-plus/二开部署配置与运维说明.md#启用新版-agent-与开发工具) · [部署与升级](docs/dify-plus/二开部署配置与运维说明.md) · [全部文档](docs/dify-plus/README.md) · [GitHub 发布记录](https://github.com/YFGaia/dify-plus/releases) · [上游文档](https://docs.dify.ai/zh/home)
 
-> **1.21.1 源码候选版** · 本仓库的 Compose 默认关闭新版 Agent。试用时请从同一份源码构建四个组件。已发布的 `1.17.1-plus.3` 镜像适用于旧版部署。
+> **Dify-Plus 1.21.1** · 本仓库的 Compose 默认关闭新版 Agent。启用时请设置 `NEXT_PUBLIC_ENABLE_AGENT_V2=true`。已有部署请先阅读[升级与恢复](docs/dify-plus/二开部署配置与运维说明.md#已有环境升级与恢复)，特别是旧 Chroma 数据、工作流暂停任务和计费迁移。
 
 ## 新版 Agent 能做什么
 
@@ -145,10 +145,10 @@ WebApp 登录控制独立于服务 API 密钥鉴权。具有应用监控权限�
 
 ## 部署
 
-部署候选版使用本分支的 [fork Compose](docker/docker-compose.dify-plus.yaml) 和同一份源码构建的四个 `:local` 镜像。
+请使用 [fork Compose](docker/docker-compose.dify-plus.yaml)。从 [GitHub Releases](https://github.com/YFGaia/dify-plus/releases) 获取同一版本的四组件镜像清单，按[多架构部署指南](docs/dify-plus/容器镜像发布与多架构部署.md#部署镜像变量)配置镜像摘要和拉取策略。也可以从源码构建四个 `:local` 镜像。
 
 1. 新环境将 `docker/.env.example` 复制为 `docker/.env`，分别配置 `DIFY_AGENT_SERVER_SECRET_KEY`、`DIFY_AGENT_API_TOKEN` 和 `DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN`，再配置地址、存储和服务凭据。
-2. 从 `docker/` 执行 `docker compose -f docker-compose.dify-plus.yaml -f docker-compose.local-build.yaml build api web agent_backend local_sandbox`。API、WebSocket、各 worker、密钥初始化和迁移共用同一个 API 镜像。
+2. 如需本地构建，从 `docker/` 执行 `docker compose -f docker-compose.dify-plus.yaml -f docker-compose.local-build.yaml build api web agent_backend local_sandbox`。API、WebSocket、各 worker、密钥初始化和迁移共用同一个 API 镜像。
 3. 已有环境先排空旧工作流与扣费任务，保留一致恢复点。由一个迁移服务依次执行 `flask db upgrade` 和 `flask extend_db upgrade`。核对双链后先启动恢复消费者，再开放触发与调度。详细配置和回退条件见[部署与运维](docs/dify-plus/二开部署配置与运维说明.md#已有环境升级与恢复)。
 
 初次安装访问部署域名的 `/install` 创建管理员和初始化空间。首次管理员应保留可用的本地登录方式，随后在初始化空间配置系统集成。
