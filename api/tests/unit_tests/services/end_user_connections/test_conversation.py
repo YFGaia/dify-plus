@@ -353,3 +353,32 @@ def test_changed_authorization_requirements_need_explicit_saved_choice_confirmat
         harness.run(conversation_id)
     harness.save(conversation_id, {"tool-1": selected.id})
     assert harness.run(conversation_id).selections[0].connection_id == selected.id
+
+
+def test_dual_owned_chatflow_requires_the_same_verified_console_actor(harness: ConversationHarness) -> None:
+    """A Console login protects Web chat history without changing the browser's connection owner."""
+    from services.errors.conversation import ConversationNotExistsError
+    from services.webapp_actor_extend import admitted_webapp_actor
+
+    base = harness.oauth.base
+    with harness.sessions.begin() as session:
+        session.execute(sa.update(EndUser).where(EndUser.id == base.context.end_user_id).values(account_id=None))
+    base.context = replace(base.context, account_id=None)
+    credential = base.service.create_api_key(base.context, base.command())
+    entity = generate_entity(harness, credential.id)
+    app_id, browser = base.context.app_id, base.context.end_user_id
+    with admitted_webapp_actor(app_id, browser, "owner"), harness.sessions() as session:
+        conversation, _ = MessageBasedAppGenerator()._init_generate_records(entity, session=session)
+        assert conversation.from_account_id == "owner"
+        assert harness.saved(conversation.id) == {"tool-1": credential.id}
+        assert harness.run(conversation.id).account_id is None
+        base.repository.validate_execution_identity(base.context, conversation.id)
+    for account in (None, "other"):
+        with admitted_webapp_actor(app_id, browser, account), pytest.raises(ConversationNotExistsError):
+            base.repository.validate_execution_identity(base.context, conversation.id)
+    with harness.sessions.begin() as session:
+        session.execute(
+            sa.update(Conversation).where(Conversation.id == conversation.id).values(invoke_from=InvokeFrom.SERVICE_API)
+        )
+    with admitted_webapp_actor(app_id, browser, "owner"), pytest.raises(ConversationNotExistsError):
+        base.repository.validate_execution_identity(base.context, conversation.id)

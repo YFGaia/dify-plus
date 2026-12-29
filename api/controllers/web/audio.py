@@ -1,7 +1,7 @@
 from collections.abc import Callable
 from functools import wraps
 
-from flask import Response
+from flask import Response, request
 from flask_restx import Resource
 from pydantic import field_validator
 
@@ -31,6 +31,8 @@ from libs.external_api import error_responses
 from libs.helper import dump_response, uuid_value
 from services.app.audio.contracts import SpeechRequest, WebAudioAppRef
 from services.entities.message_entities import MessageEndUser
+from services.webapp_actor_extend import admitted_webapp_actor
+from services.webapp_console_identity_extend import get_console_account_extend
 
 _AUDIO_ERRORS = AudioErrors(
     AppUnavailableError,
@@ -52,7 +54,8 @@ def _admit_audio[R](view: Callable[[WebAudioAppRef, str | None], R]) -> Callable
         app, user = identity.value
         set_web_identity(user)
         ref = WebAudioAppRef(app.id, app.tenant_id, app.mode, identity.app_code, user.id, identity.grant)
-        return view(ref, user.external_user_id)
+        with admitted_webapp_actor(app.id, user.id, get_console_account_extend(request) or user.account_id):
+            return view(ref, user.external_user_id)
 
     return admitted
 

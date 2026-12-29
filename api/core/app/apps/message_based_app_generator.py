@@ -51,6 +51,7 @@ from services.errors.app_model_config import AppModelConfigBrokenError
 from services.errors.conversation import ConversationNotExistsError
 from services.errors.message import MessageNotExistsError
 from services.file_reference_parser import trusted_upload_file_ids
+from services.webapp_actor_extend import admitted_webapp_actor, verified_console_account
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +67,19 @@ def _input_upload_file_ids(value: object) -> set[str]:
     if isinstance(value, (list, tuple)):
         return {file_id for item in value for file_id in _input_upload_file_ids(item)}
     return set()
+
+
+def _web_chat_stream[T](events: Generator[T], app_id: str, end_user_id: str, account_id: str) -> Generator[T]:
+    """Restore the verified actor only while the delayed pipeline reads or saves a chat turn."""
+    try:
+        while True:
+            with admitted_webapp_actor(app_id, end_user_id, account_id):
+                event = next(events, None)
+            if event is None:
+                return
+            yield event
+    finally:
+        events.close()
 
 
 class MessageBasedAppGenerator(BaseAppGenerator):
@@ -100,7 +114,19 @@ class MessageBasedAppGenerator(BaseAppGenerator):
         )
 
         try:
-            return generate_task_pipeline.process()
+            response = generate_task_pipeline.process()
+            if (
+                isinstance(response, Generator)
+                and application_generate_entity.invoke_from == InvokeFrom.WEB_APP
+                and message.from_account_id
+                and dify_config.WEBAPP_ACCOUNT_PASSPORT_ENABLED
+            ):
+                app_id = application_generate_entity.app_config.app_id
+                user_id = application_generate_entity.user_id
+                actor = verified_console_account(app_id, user_id)
+                if actor is not None and actor == message.from_account_id:
+                    return _web_chat_stream(response, app_id, user_id, actor)
+            return response
         except ValueError as e:
             if len(e.args) > 0 and e.args[0] == "I/O operation on closed file.":  # ignore this error
                 raise GenerateTaskStoppedError() from e
@@ -247,6 +273,32 @@ class MessageBasedAppGenerator(BaseAppGenerator):
                         )
                 except ConversationAccessDeniedError as exc:
                     raise ConversationNotExistsError() from exc
+            # Keep the Web Passport as the file owner. Only an admitted Console identity
+            # can additionally protect browser history. Never claim an existing guest thread.
+            history_account_id = account_id
+            if application_generate_entity.invoke_from == InvokeFrom.WEB_APP:
+                console_id = verified_console_account(app_config.app_id, end_user_id)
+                if conversation is not None:
+                    if conversation.from_account_id and (
+                        conversation.from_account_id != console_id
+                        or conversation.from_end_user_id != end_user_id
+                        or conversation.app_id != app_config.app_id
+                    ):
+                        raise ConversationNotExistsError()
+                    history_account_id = conversation.from_account_id
+                elif console_id:
+                    actor = session.scalar(
+                        select(EndUser).where(
+                            EndUser.id == end_user_id,
+                            EndUser.tenant_id == app_config.tenant_id,
+                            EndUser.app_id == app_config.app_id,
+                        )
+                    )
+                    if actor is None or actor.account_id not in (None, console_id):
+                        raise ConversationNotExistsError()
+                    if actor.account_id is None:
+                        history_account_id = console_id
+
             if not conversation:
                 conversation = Conversation(
                     app_id=app_config.app_id,
@@ -264,7 +316,7 @@ class MessageBasedAppGenerator(BaseAppGenerator):
                     invoke_from=ModelInvokeFrom(application_generate_entity.invoke_from.value),
                     from_source=from_source,
                     from_end_user_id=end_user_id,
-                    from_account_id=account_id,
+                    from_account_id=history_account_id,
                 )
 
                 session.add(conversation)
@@ -301,7 +353,7 @@ class MessageBasedAppGenerator(BaseAppGenerator):
                 invoke_from=ModelInvokeFrom(application_generate_entity.invoke_from.value),
                 from_source=from_source,
                 from_end_user_id=end_user_id,
-                from_account_id=account_id,
+                from_account_id=history_account_id,
                 app_mode=app_config.app_mode,
             )
 

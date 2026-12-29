@@ -1359,7 +1359,7 @@ class AgentAppRunner:
 
     @staticmethod
     def _persist_message_usage(*, message_id: str, usage: LLMUsage | None, payer_account_id: str | None = None) -> None:
-        """Persist terminal usage and the first positive cost under the message lock, even after SSE stops."""
+        """Persist terminal usage and its charge under the message lock. Roll both back on failure."""
         if usage is None or (usage.total_tokens <= 0 and usage.total_price <= 0):
             return
         try:
@@ -1371,7 +1371,7 @@ class AgentAppRunner:
             if message is None:
                 logger.warning("Cannot persist Agent App usage: message not found: %s", message_id)
                 return
-            first_charge = not message.total_price and usage.total_price > 0
+            previous_price = message.total_price
             message.message_tokens = usage.prompt_tokens
             message.message_unit_price = usage.prompt_unit_price
             message.message_price_unit = usage.prompt_price_unit
@@ -1391,7 +1391,13 @@ class AgentAppRunner:
                 metadata = {}
             metadata["usage"] = usage.model_dump(mode="json")
             message.message_metadata = json.dumps(metadata, ensure_ascii=False)
-            if first_charge and payer_account_id:
+            # Only the new stop path writes an unbilled estimate. Older positive
+            # messages may already have been charged before receipts existed.
+            if (
+                payer_account_id
+                and usage.total_price > 0
+                and (not previous_price or metadata.get("agent_stop_requested") is True)
+            ):
                 from events.event_handlers.update_account_money_when_messaeg_created_extend import charge_message
 
                 charge_message(db.session, message=message, payer_account_id=payer_account_id)

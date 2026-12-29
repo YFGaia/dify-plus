@@ -294,23 +294,27 @@ class _AppRunner:
                 workflow=workflow,
                 node_id=None,
             )
-        if exec_params.connection_context is not None:
-            validate_connection_execution(
-                exec_params.connection_context,
-                app=app,
-                user=user,
-                workflow=workflow,
-                conversation_id=exec_params.args.get("conversation_id"),
-                repository=EndUserConnectionRepository(session_factory=self._session_factory),
-            )
-        if exec_params.app_mode == AppMode.ADVANCED_CHAT:
-            actor = None
-            if exec_params.invoke_from == InvokeFrom.WEB_APP and exec_params.billing is not None:
-                account = session.get(Account, exec_params.billing.payer_account_id)
-                if account is None or account.status not in {AccountStatus.ACTIVE, AccountStatus.UNINITIALIZED}:
-                    raise ValueError("WebApp account is unavailable.")
-                actor = account.id
-            with admitted_webapp_actor(app.id, user.id, actor):
+        actor = None
+        if (
+            exec_params.app_mode == AppMode.ADVANCED_CHAT
+            and exec_params.invoke_from == InvokeFrom.WEB_APP
+            and exec_params.billing is not None
+        ):
+            account = session.get(Account, exec_params.billing.payer_account_id)
+            if account is None or account.status not in {AccountStatus.ACTIVE, AccountStatus.UNINITIALIZED}:
+                raise ValueError("WebApp account is unavailable.")
+            actor = account.id
+        with admitted_webapp_actor(app.id, user.id, actor):
+            if exec_params.connection_context is not None:
+                validate_connection_execution(
+                    exec_params.connection_context,
+                    app=app,
+                    user=user,
+                    workflow=workflow,
+                    conversation_id=exec_params.args.get("conversation_id"),
+                    repository=EndUserConnectionRepository(session_factory=self._session_factory),
+                )
+            if exec_params.app_mode == AppMode.ADVANCED_CHAT:
                 return AdvancedChatAppGenerator(
                     execution_driver=WorkflowRunAgg.run, knowledge_retrieval=self._knowledge_retrieval
                 ).generate(
@@ -790,18 +794,30 @@ def _resume_app_execution(
                 and generate_entity.invoke_from != InvokeFrom.EXPLORE
             ):
                 raise ConnectionIdentityError()
-            validate_connection_execution(
-                generate_entity.connection_context,
-                app=app_model,
-                user=user,
-                workflow=workflow,
-                conversation_id=(
-                    generate_entity.conversation_id
-                    if isinstance(generate_entity, AdvancedChatAppGenerateEntity)
-                    else None
-                ),
-                repository=EndUserConnectionRepository(session_factory=session_factory),
-            )
+            actor = None
+            if (
+                isinstance(generate_entity, AdvancedChatAppGenerateEntity)
+                and generate_entity.invoke_from == InvokeFrom.WEB_APP
+            ):
+                actor = _restore_run_attribution(
+                    session_factory=session_factory,
+                    app_model=app_model,
+                    workflow_run=workflow_run,
+                    generate_entity=generate_entity,
+                )
+            with admitted_webapp_actor(app_model.id, user.id, actor):
+                validate_connection_execution(
+                    generate_entity.connection_context,
+                    app=app_model,
+                    user=user,
+                    workflow=workflow,
+                    conversation_id=(
+                        generate_entity.conversation_id
+                        if isinstance(generate_entity, AdvancedChatAppGenerateEntity)
+                        else None
+                    ),
+                    repository=EndUserConnectionRepository(session_factory=session_factory),
+                )
         except (ConnectionError, ServiceApiEndUserAuthError) as exc:
             failed_run = workflow_run_repo.fail_workflow_pause(
                 tenant_id=workflow_run.tenant_id,

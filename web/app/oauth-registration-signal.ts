@@ -1,4 +1,6 @@
+import { isEndUserSignIn } from './(auth)/signin/_utils/end-user-login'
 import {
+  ATTRIBUTION_KEYS,
   clearOAuthRegistrationSignal,
   storeOAuthRegistrationSignal,
 } from './components/base/amplitude/registration-session-state'
@@ -16,7 +18,16 @@ export function captureOAuthRegistrationSignal() {
   if (marker === null) return
 
   url.searchParams.delete(OAUTH_NEW_USER_PARAM)
-  if (marker === 'true') storeOAuthRegistrationSignal(url.search)
-  else clearOAuthRegistrationSignal()
+  url.searchParams.delete('id_token')
+  if (marker === 'true') {
+    // Keep provider credentials and navigation parameters out of registration storage.
+    const signal = new URLSearchParams()
+    for (const key of ATTRIBUTION_KEYS) {
+      const value = url.searchParams.get(key)
+      if (value !== null) signal.set(key, value)
+    }
+    if (isEndUserSignIn(url.searchParams)) signal.set('mode', 'end_user')
+    storeOAuthRegistrationSignal(signal.toString())
+  } else clearOAuthRegistrationSignal()
   window.history.replaceState(window.history.state, '', url)
 }

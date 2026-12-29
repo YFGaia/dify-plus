@@ -90,12 +90,14 @@ from core.workflow.nodes.agent_v2.dify_tools_builder import WorkflowAgentToolLay
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.model_runtime.entities.message_entities import PromptMessageContentUnionTypes
 from graphon.model_runtime.errors.invoke import InvokeRateLimitError
+from models.account_money_extend import AccountMoneyExtend
 from models.agent_config_entities import (
     AgentKnowledgeSpaceConfig,
     AgentSoulConfig,
     AgentSoulToolsConfig,
     AppVariableConfig,
 )
+from models.billing_receipt_extend import BillingReceiptExtend
 from models.enums import ConversationFromSource
 from models.enums import InvokeFrom as ModelInvokeFrom
 from models.model import AppMode, Message, MessageAgentThought
@@ -1249,6 +1251,21 @@ def test_stopped_task_persists_partial_usage(sqlite_session: Session) -> None:
     _assert_persisted_usage(
         sqlite_session, prompt_tokens=13, answer_tokens=8, total_price=Decimal("0.21"), total_tokens=21
     )
+
+
+def test_terminal_usage_does_not_rebill_a_legacy_positive_message(sqlite_session: Session) -> None:
+    message = _message_record()
+    message.total_price = Decimal("0.21")
+    sqlite_session.add(message)
+    sqlite_session.commit()
+
+    AgentAppRunner._persist_message_usage(
+        message_id=message.id,
+        usage=LLMUsage.from_metadata({"total_price": "0.21"}),
+        payer_account_id="owner",
+    )
+    assert sqlite_session.scalar(select(AccountMoneyExtend)) is None
+    assert sqlite_session.scalar(select(BillingReceiptExtend)) is None
 
 
 def test_cancel_and_wait_failure_preserves_stopped_app_outcome() -> None:

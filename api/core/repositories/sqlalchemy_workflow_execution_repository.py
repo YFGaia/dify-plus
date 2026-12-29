@@ -317,7 +317,9 @@ class SQLAlchemyWorkflowExecutionRepository(WorkflowExecutionRepository):
                 and existing_model.workflow_id == db_model.workflow_id
                 and existing_model.created_by_role == db_model.created_by_role == CreatorUserRole.END_USER
                 and existing_model.created_by == db_model.created_by
-                and self._from_account_id is not None
+                # An admitted anonymous run also needs its immutable, explicit NULL actor.
+                and existing_model.triggered_from == db_model.triggered_from == WorkflowRunTriggeredFrom.APP_RUN
+                and self._app_token_id is None
             )
             persisted_model = session.merge(db_model)
             if (existing_model is None or admitted_web_run) and attribution is None and self._app_id is not None:

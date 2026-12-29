@@ -994,9 +994,19 @@ class WorkflowRunBundleArchiveMaintenance:
             ),
             "workflow_trigger_logs": self._load_records_by_run_ids(session, WorkflowTriggerLog, run_ids),
         }
+        # V2 bundles written before the 1.21.1 upgrade lack these nullable columns.
+        # Only fill absent values for comparison, preserving archived values and object checksums.
+        null_defaults = {
+            "workflow_runs": {"task_id": None, "stop_requested_at": None, "connection_context": None},
+            "workflow_node_executions": {"triggered_from_workflow_id": None, "triggered_from_node_execution_id": None},
+        }
         for table_name in ARCHIVED_TABLES:
+            records = table_records[table_name]
+            defaults = null_defaults.get(table_name)
+            if defaults and records and not defaults.keys() <= records[0].keys():
+                records = [defaults | record for record in records]
             live_checksum = self._records_checksum(live_records[table_name])
-            archive_checksum = self._records_checksum(table_records[table_name])
+            archive_checksum = self._records_checksum(records)
             if live_checksum != archive_checksum:
                 raise ValueError(
                     f"Live/archive content checksum mismatch for {table_name}: "

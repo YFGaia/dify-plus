@@ -1140,6 +1140,7 @@ class AdvancedChatAppGenerateTaskPipeline(GraphRuntimeStateSupport):
         metadata = self._task_state.metadata.model_dump()
         message.message_metadata = json.dumps(jsonable_encoder(metadata))
         message_files: list[MessageFile] = []
+        account_created = message.invoke_from in {InvokeFrom.EXPLORE, InvokeFrom.DEBUGGER}
         for file, file_id in resolved_files:
             if file_id is not None and file["transfer_method"] != FileTransferMethod.TOOL_FILE:
                 file_id = locked_upload_files[file_id].id
@@ -1151,10 +1152,8 @@ class AdvancedChatAppGenerateTaskPipeline(GraphRuntimeStateSupport):
                     url=file["remote_url"],
                     belongs_to=MessageFileBelongsTo.ASSISTANT,
                     upload_file_id=file_id,
-                    created_by_role=CreatorUserRole.ACCOUNT
-                    if message.invoke_from in {InvokeFrom.EXPLORE, InvokeFrom.DEBUGGER}
-                    else CreatorUserRole.END_USER,
-                    created_by=message.from_account_id or message.from_end_user_id or "",
+                    created_by_role=CreatorUserRole.ACCOUNT if account_created else CreatorUserRole.END_USER,
+                    created_by=(message.from_account_id if account_created else message.from_end_user_id) or "",
                 )
             )
         session.add_all(message_files)

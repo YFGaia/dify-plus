@@ -11,8 +11,12 @@ vi.mock('react-router', async (importOriginal) => ({
   createBrowserRouter,
 }))
 
-it('takes the new-account marker out of the landing URL before it creates the router', () => {
-  window.history.replaceState(null, '', '/apps?oauth_new_user=true&tab=all')
+it('keeps navigation out of registration storage and removes OAuth credentials before routing', () => {
+  window.history.replaceState(
+    null,
+    '',
+    '/apps?oauth_new_user=true&tab=all&id_token=synthetic&utm_source=blog',
+  )
   onTestFinished(() => {
     clearOAuthRegistrationSignal()
     window.history.replaceState(null, '', '/')
@@ -20,6 +24,8 @@ it('takes the new-account marker out of the landing URL before it creates the ro
 
   createAppRouter()
 
-  expect(createBrowserRouter).toHaveReturnedWith('?tab=all')
-  expect(readOAuthRegistrationSignal()).toBe('?tab=all')
+  expect(createBrowserRouter).toHaveReturnedWith('?tab=all&utm_source=blog')
+  expect([...new URLSearchParams(readOAuthRegistrationSignal() ?? '')]).toEqual([
+    ['utm_source', 'blog'],
+  ])
 })

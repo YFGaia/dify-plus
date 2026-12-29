@@ -233,3 +233,25 @@ def test_persisted_generation_matrix(
             sqlite_session.refresh(user)
             assert user.external_user_id == "old-bound-account"
             assert user.account_id is None
+
+
+def test_audio_access_uses_the_same_verified_console_actor(
+    app: Flask, persisted: Account, sqlite_session: Session
+) -> None:
+    """The audio handler must admit the owner of a dual-identity answer and clear it after dispatch."""
+    from controllers.web.audio import _admit_audio
+
+    model, user = _publish(sqlite_session, persisted.id, AppMode.CHAT, "audio-site", False)
+    token = PassportService().issue(
+        {
+            "sub": "Web API Passport",
+            "app_id": model.id,
+            "app_code": "audio-site",
+            "end_user_id": user.id,
+            "exp": datetime.now(UTC) + timedelta(minutes=5),
+        }
+    )
+    headers = {"X-App-Code": "audio-site", "X-App-Passport": token, "Cookie": _cookie(persisted.id)}
+    with app.test_request_context("/", method="POST", headers=headers):
+        assert _admit_audio(lambda ref, _: verified_console_account(ref.app_id, ref.end_user_id))() == persisted.id
+        assert verified_console_account(model.id, user.id) is None

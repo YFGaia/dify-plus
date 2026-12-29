@@ -13,8 +13,9 @@ from sqlalchemy import delete, event
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from libs.archive_storage import ArchiveStorage, ArchiveStorageError
-from models.workflow import WorkflowRunArchiveBundle
+from models.workflow import WorkflowRun, WorkflowRunArchiveBundle
 from services.retention.workflow_run import bundle_archive_maintenance
+from services.retention.workflow_run.archive_paid_plan_workflow_run import WorkflowRunArchiver
 from services.retention.workflow_run.bundle_archive_maintenance import (
     ARCHIVED_TABLES,
     ArchiveBundleCatalogEntry,
@@ -782,6 +783,73 @@ def test_delete_bundle_rows_use_only_verified_primary_keys(
     assert [call.args[1].__tablename__ for call in delete_by_column.call_args_list] == expected_table_order
     assert all(call.args[2].key == "id" for call in delete_by_column.call_args_list)
     assert deleted_counts == {table_name: len(live_records[table_name]) for table_name in ARCHIVED_TABLES}
+
+
+def test_restore_pre_upgrade_bundle_validates_new_nullable_columns_only(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    maintenance = WorkflowRunBundleArchiveMaintenance(session_factory=sqlite_session_factory)
+    common = {
+        "tenant_id": TENANT_ID,
+        "app_id": CATALOG_ID,
+        "workflow_id": CATALOG_ID,
+        "created_by_role": "account",
+        "created_by": CATALOG_ID,
+        "created_at": datetime.datetime(2025, 3, 1),
+        "finished_at": datetime.datetime(2025, 3, 1),
+        "inputs": None,
+        "outputs": "{}",
+        "error": None,
+        "elapsed_time": 0.0,
+        "status": "succeeded",
+    }
+    run = dict(
+        common,
+        id=CATALOG_ID,
+        type="workflow",
+        version="1",
+        triggered_from="app-run",
+        graph="{}",
+        total_tokens=0,
+        total_steps=1,
+        exceptions_count=0,
+    )
+    node = dict(
+        common,
+        id=TENANT_ID,
+        workflow_run_id=run["id"],
+        triggered_from="workflow-run",
+        index=1,
+        node_id="start",
+        node_type="start",
+        title="Start",
+        agent_workspace_binding_id=None,
+        node_execution_id=None,
+        predecessor_node_id=None,
+        process_data=None,
+        execution_metadata=None,
+    )
+    records = _table_records(
+        workflow_runs=maintenance._deserialize_parquet(WorkflowRunArchiver._serialize_to_parquet([run])),
+        workflow_node_executions=maintenance._deserialize_parquet(WorkflowRunArchiver._serialize_to_parquet([node])),
+    )
+    maintenance._restore_bundle_rows(sqlite_session, records)
+    maintenance._validate_live_content(sqlite_session, records)
+
+    missing_input = {key: value for key, value in run.items() if key != "inputs"}
+    for changed_run in (missing_input, dict(run, unknown_column=None), dict(run, status="failed")):
+        with pytest.raises(ValueError, match="content checksum mismatch for workflow_runs"):
+            maintenance._validate_live_content(sqlite_session, {**records, "workflow_runs": [changed_run]})
+    with pytest.raises(ValueError, match="content checksum mismatch for workflow_node_executions"):
+        maintenance._validate_live_content(sqlite_session, {**records, "workflow_node_executions": []})
+
+    restored = sqlite_session.get_one(WorkflowRun, CATALOG_ID)
+    restored.task_id = TENANT_ID
+    sqlite_session.flush()
+    with pytest.raises(ValueError, match="content checksum mismatch for workflow_runs"):
+        maintenance._validate_live_content(sqlite_session, records)
+    current_run = dict(run, task_id=TENANT_ID, stop_requested_at=None, connection_context=None)
+    maintenance._validate_live_content(sqlite_session, {**records, "workflow_runs": [current_run]})
 
 
 def test_restore_does_not_skip_an_interrupted_delete_without_deleted_marker(

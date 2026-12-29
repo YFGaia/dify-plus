@@ -12,6 +12,7 @@ from typing import Any, override
 
 from dify_trace_sdk.emitter import TraceScope
 from dify_trace_sdk.events import WorkflowRunCompleted
+from kombu.exceptions import OperationalError as BrokerOperationalError
 
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, UserFrom, WorkflowAppGenerateEntity
 from core.tools.workflow_as_tool.repository import WorkflowToolSource
@@ -106,6 +107,7 @@ class WorkflowPersistenceLayer(Layer):
 
         self._workflow_execution: WorkflowExecution | None = None
         self._node_execution_cache: dict[str, WorkflowNodeExecution] = {}
+        self._failed_billing_dispatches: set[str] = set()
         self._node_run_indices: Mapping[str, int] = {}
         self._workflow_tool_layers: dict[tuple[str, str], WorkflowPersistenceLayer] = {}
 
@@ -346,11 +348,14 @@ class WorkflowPersistenceLayer(Layer):
             node_id=domain_execution.node_id,
             status="succeeded",
         )
-        if not already_succeeded and domain_execution.node_type == BuiltinNodeTypes.LLM:
+        # Restored successes can predate receipts. Only retry a failed handoff observed in this run.
+        if domain_execution.node_type == BuiltinNodeTypes.LLM and (
+            not already_succeeded or event.id in self._failed_billing_dispatches
+        ):
             self._dispatch_node_billing(event, domain_execution)
 
     def _dispatch_node_billing(self, event: NodeRunSucceededEvent, execution: WorkflowNodeExecution) -> None:
-        """Enqueue only scalar usage for an attributed, persisted LLM node. A broker failure cannot fail the run."""
+        """Enqueue persisted LLM usage, retrying a transient handoff once. Log failures without failing the run."""
         # 二开部分Begin - the engine actor and the admitted payer are distinct for EndUser calls.
         entity = self._application_generate_entity
         if self._user_from == UserFrom.ACCOUNT:
@@ -373,22 +378,27 @@ class WorkflowPersistenceLayer(Layer):
         else:
             return
         run_id = self._get_workflow_execution().id_
+        payload = {
+            "id": execution.id,
+            "node_execution_id": event.id,
+            "node_type": execution.node_type,
+            "workflow_run_id": run_id,
+            "app_id": entity.app_config.app_id,
+            "tenant_id": entity.app_config.tenant_id,
+            "created_by": entity.user_id,
+            "created_by_role": role.value,
+            "payer_account_id": payer,
+            "outputs": {"usage": {"total_price": str(total_price), "currency": currency}},
+        }
         try:
-            update_account_money_when_workflow_node_execution_created_extend.delay(
-                {
-                    "id": execution.id,
-                    "node_execution_id": event.id,
-                    "node_type": execution.node_type,
-                    "workflow_run_id": run_id,
-                    "app_id": entity.app_config.app_id,
-                    "tenant_id": entity.app_config.tenant_id,
-                    "created_by": entity.user_id,
-                    "created_by_role": role.value,
-                    "payer_account_id": payer,
-                    "outputs": {"usage": {"total_price": str(total_price), "currency": currency}},
-                }
-            )
+            try:
+                update_account_money_when_workflow_node_execution_created_extend.delay(payload)
+            except (BrokerOperationalError, OSError):
+                # The broker may have received the first attempt. Both deliveries share one charge key.
+                update_account_money_when_workflow_node_execution_created_extend.delay(payload)
+            self._failed_billing_dispatches.discard(event.id)
         except Exception:
+            self._failed_billing_dispatches.add(event.id)
             logger.exception("Failed to enqueue billing for workflow run %s, node execution %s", run_id, event.id)
         # 二开部分End
 

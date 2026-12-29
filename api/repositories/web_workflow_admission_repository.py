@@ -9,10 +9,10 @@ from graphon.enums import WorkflowExecutionStatus
 from libs.datetime_utils import naive_utc_now
 from models.account import Account, AccountStatus
 from models.end_user_connection import EndUserConnection
-from models.enums import AppStatus, ConversationFromSource, CreatorUserRole, EndUserType, MessageStatus
+from models.enums import AppStatus, CreatorUserRole, EndUserType, InvokeFrom, MessageStatus
 from models.model import App, Conversation, Message
 from models.workflow import Workflow, WorkflowRun
-from repositories.conversation_access import conversation_owner_scope
+from repositories.conversation_access import conversation_owner_scope, message_sender_scope
 from repositories.end_user_execution_lock import lock_end_user, translate_end_user_lock_errors
 from repositories.entities.web_execution import EndUserBusyError, WebExecutionResourcesChangedError
 from repositories.web_execution_file_access import require_execution_file_ownership
@@ -28,10 +28,8 @@ class WebWorkflowAdmissionRepository:
             session.execute(
                 sa.update(Message)
                 .where(
-                    Message.app_id == app_id,
-                    Message.from_end_user_id == end_user_id,
-                    Message.from_source == ConversationFromSource.API,
-                    Message.from_account_id.is_(None),
+                    message_sender_scope(app_id, end_user_id=end_user_id, account_id=None),
+                    sa.or_(Message.invoke_from == InvokeFrom.WEB_APP, Message.invoke_from.is_(None)),
                     Message.workflow_run_id == run_id,
                     sa.exists(sa.select(App.id).where(App.id == app_id, App.tenant_id == tenant_id)),
                     ~sa.exists(sa.select(WorkflowRun.id).where(WorkflowRun.id == run_id)),
@@ -227,11 +225,9 @@ class WebWorkflowAdmissionRepository:
                 session.execute(
                     sa.update(Message)
                     .where(
-                        Message.app_id == app_id,
                         Message.workflow_run_id == run_id,
-                        Message.from_end_user_id == end_user_id,
-                        Message.from_source == ConversationFromSource.API,
-                        Message.from_account_id.is_(None),
+                        message_sender_scope(app_id, end_user_id=end_user_id, account_id=None),
+                        sa.or_(Message.invoke_from == InvokeFrom.WEB_APP, Message.invoke_from.is_(None)),
                     )
                     .values(status=MessageStatus.ERROR, error="Workflow execution ended before completion.")
                 )

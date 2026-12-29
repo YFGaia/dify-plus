@@ -21,7 +21,7 @@ from blinker import Signal
 from dify_agent.protocol.tool_call_limits import AGENT_TOOL_ACTIVITY_META_KEY, AgentToolActivity, ToolCallLimitMetadata
 from dify_trace_sdk.emitter import TraceScope
 from dify_trace_sdk.events import MessageCompleted, TraceCorrelation, TraceEvent
-from sqlalchemy import Connection, Engine, event
+from sqlalchemy import Connection, Engine, event, select
 from sqlalchemy.engine.interfaces import DBAPICursor, ExecutionContext
 from sqlalchemy.orm import Session
 
@@ -33,10 +33,16 @@ from core.app.app_config.entities import (
     PromptTemplateEntity,
     SensitiveWordAvoidanceEntity,
 )
+from core.app.apps.agent_app.app_runner import AgentAppRunner
 from core.app.apps.base_app_queue_manager import PublishFrom
 from core.app.apps.execution_coordinator import AppExecutionState
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
-from core.app.entities.app_invoke_entities import ChatAppGenerateEntity, CompletionAppGenerateEntity, InvokeFrom
+from core.app.entities.app_invoke_entities import (
+    AgentAppGenerateEntity,
+    ChatAppGenerateEntity,
+    CompletionAppGenerateEntity,
+    InvokeFrom,
+)
 from core.app.entities.queue_entities import (
     AppQueueEvent,
     MessageQueueMessage,
@@ -83,7 +89,9 @@ from core.entities.provider_entities import CustomConfiguration, CustomProviderC
 from core.moderation.output_moderation import ModerationRule, OutputModeration
 from core.plugin.impl.model_runtime import PluginModelRuntime
 from core.workflow.file_reference import build_file_reference
+from events.event_handlers.update_account_money_when_messaeg_created_extend import handle
 from extensions.ext_code_based_extension import code_based_extension
+from extensions.ext_database import db
 from fields.conversation_fields import AgentThought
 from graphon.file import FileTransferMethod, FileType
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMResultChunk, LLMResultChunkDelta, LLMUsage
@@ -97,6 +105,9 @@ from graphon.model_runtime.entities.message_entities import (
 )
 from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelType, PriceConfig
 from models.account import Account
+from models.account_money_extend import AccountMoneyExtend
+from models.api_token_money_extend import ApiTokenMessageJoinsExtend, ApiTokenMoneyExtend
+from models.billing_receipt_extend import BillingReceiptExtend
 from models.enums import ConversationFromSource, CreatorUserRole, MessageFileBelongsTo, MessageStatus
 from models.model import AppMode, Message, MessageAgentThought, MessageAnnotation, MessageFile
 from repositories.conversation_access import ConversationAccessDeniedError
@@ -798,6 +809,51 @@ class TestTransactionOrder:
 
 
 class TestSaveMessage:
+    def test_agent_stop_estimate_precedes_one_terminal_charge(
+        self,
+        sqlite_session: Session,
+        stored_message: _StoreMessage,
+        created_messages: Signal,
+        priced_model: Callable[[EasyUIBasedGenerateTaskPipeline], None],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(db, "session", sqlite_session)
+        created_messages.connect(handle)
+        sqlite_session.add_all(
+            [
+                ApiTokenMessageJoinsExtend(app_token_id="key", record_id="msg"),
+                ApiTokenMoneyExtend(app_token_id="key", day_used_quota=0, month_used_quota=0, accumulated_quota=0),
+            ]
+        )
+        stored_message()
+        entity = AgentAppGenerateEntity(
+            **vars(_make_entity(ChatAppGenerateEntity, AppMode.AGENT)),
+            agent_id="agent",
+            agent_config_snapshot_id="snapshot",
+        )
+        entity.invoke_from = InvokeFrom.SERVICE_API
+        entity.extras.update(payer_account_id="owner", app_token_id="key")
+        pipeline = _make_pipeline(entity)
+        priced_model(pipeline)
+        _stream(pipeline, _llm("partly"), QueueStopEvent(stopped_by=QueueStopEvent.StopBy.USER_MANUAL))
+
+        saved = _saved(sqlite_session)
+        assert _metadata(saved)["agent_stop_requested"] is True
+        assert saved.total_price == Decimal("0.024")
+        assert sqlite_session.scalar(select(BillingReceiptExtend)) is None
+
+        actual = Decimal("0.21")
+        usage = LLMUsage.from_metadata({"prompt_tokens": 13, "completion_tokens": 8, "total_price": actual})
+        for _ in range(2):
+            AgentAppRunner._persist_message_usage(message_id="msg", usage=usage, payer_account_id="owner")
+        assert _saved(sqlite_session).total_price == actual
+        receipt = sqlite_session.scalars(select(BillingReceiptExtend)).one()
+        assert (receipt.charge_key, receipt.price_usd) == ("message:msg", actual)
+        payer = sqlite_session.scalars(select(AccountMoneyExtend)).one()
+        assert (payer.account_id, payer.used_quota) == ("owner", actual)
+        key = sqlite_session.scalars(select(ApiTokenMoneyExtend)).one()
+        assert (key.day_used_quota, key.month_used_quota, key.accumulated_quota) == (actual, actual, actual)
+
     def test_finished_message_is_persisted_with_its_usage(
         self, sqlite_session: Session, stored_message: _StoreMessage
     ) -> None:

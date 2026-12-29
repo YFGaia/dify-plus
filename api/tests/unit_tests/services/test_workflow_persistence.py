@@ -10,6 +10,7 @@ import pytest
 from dify_trace_sdk.emitter import TraceScope
 from dify_trace_sdk.events import TraceCorrelation, TraceEvent, WorkflowRunCompleted
 from flask import Flask
+from kombu.exceptions import OperationalError
 from sqlalchemy import event as sqlalchemy_event
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
@@ -222,6 +223,78 @@ def _tool_source():
         environment_variables=[],
         workflow_kind=WorkflowKind.STANDARD,
     )
+
+
+def _start_billable_node() -> tuple[WorkflowPersistenceLayer, NodeRunSucceededEvent]:
+    layer, _, _, _ = _make_layer(user_from=UserFrom.ACCOUNT, node_run_indices={"exec": 1})
+    layer.on_event(GraphRunStartedEvent())
+    started_at = _naive_utc_now()
+    layer.on_event(
+        NodeRunStartedEvent(
+            id="exec", node_id="model", node_type=BuiltinNodeTypes.LLM, start_at=started_at, node_title="LLM"
+        )
+    )
+    return layer, NodeRunSucceededEvent(
+        id="exec",
+        node_id="model",
+        node_type=BuiltinNodeTypes.LLM,
+        start_at=started_at,
+        node_run_result=NodeRunResult(outputs={"usage": {"total_price": "1", "currency": "USD"}}),
+    )
+
+
+# spec: workflow-node-billing/retry-after-a-failed-charge
+def test_billing_retries_a_broker_failure_without_replaying_successful_history(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    deliveries = []
+
+    def publish(payload: dict) -> None:
+        deliveries.append(payload)
+        if len(deliveries) == 1:
+            raise OperationalError("broker unavailable")
+
+    monkeypatch.setattr(
+        persistence_mod.update_account_money_when_workflow_node_execution_created_extend, "delay", publish
+    )
+    layer, success = _start_billable_node()
+    layer.on_event(success)
+    layer.on_event(GraphRunSucceededEvent(outputs={"answer": "ok"}))
+    assert layer.workflow_execution.status == WorkflowExecutionStatus.SUCCEEDED
+    assert len(deliveries) == 2
+    assert deliveries[0] == deliveries[1]
+    layer.on_event(success)
+
+    resumed, _, _, _ = _make_layer(user_from=UserFrom.ACCOUNT)
+    resumed.set_node_execution_history([layer._get_node_execution(success.id)])
+    resumed.on_event(GraphRunStartedEvent(reason=WorkflowStartReason.RESUMPTION))
+    resumed.on_event(success)
+    assert len(deliveries) == 2
+
+
+def test_exhausted_billing_dispatch_is_visible_and_a_local_replay_can_recover(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    deliveries = []
+
+    def publish(payload: dict) -> None:
+        deliveries.append(payload)
+        if len(deliveries) <= 2:
+            raise OperationalError("broker unavailable")
+
+    monkeypatch.setattr(
+        persistence_mod.update_account_money_when_workflow_node_execution_created_extend, "delay", publish
+    )
+    layer, success = _start_billable_node()
+    layer.on_event(success)
+    assert len(deliveries) == 2
+    assert "Failed to enqueue billing for workflow run run-id, node execution exec" in caplog.text
+    assert layer._get_node_execution(success.id).status == WorkflowNodeExecutionStatus.SUCCEEDED
+
+    layer.on_event(success)
+    layer.on_event(success)
+    assert len(deliveries) == 3
+    assert deliveries[2] == deliveries[0]
 
 
 class TestInspectorPublishing:

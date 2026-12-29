@@ -9,8 +9,24 @@ import { logoutMutationOptions } from '@/service/common-queries'
 import { consoleQuery } from '@/service/console'
 import { getAvatarInitial } from '@/utils/avatar'
 
-export default function AppSelector() {
+function LogoutMenuItem() {
   const { t } = useTranslation(['common'])
+  const { mutate: logout } = useMutation(logoutMutationOptions())
+
+  return (
+    <MenuItem className="h-9 justify-start px-3" onClick={() => logout()}>
+      <span
+        aria-hidden="true"
+        className="me-1 i-custom-vender-line-general-log-out-01 flex size-4 text-text-tertiary"
+      />
+      <span className="text-[14px] font-normal text-text-secondary">
+        {t(($) => $['userProfile.logout'], { ns: 'common' })}
+      </span>
+    </MenuItem>
+  )
+}
+
+export default function AppSelector() {
   const { data: userProfileResp } = useSuspenseQuery(userProfileQueryOptions())
   const userProfile = userProfileResp.profile
   const { data: enableEducationPlan } = useQuery(
@@ -24,8 +40,6 @@ export default function AppSelector() {
       select: ({ is_student }) => is_student ?? false,
     }),
   )
-
-  const { mutate: logout } = useMutation(logoutMutationOptions())
 
   if (!userProfile) return null
 
@@ -67,15 +81,7 @@ export default function AppSelector() {
           </div>
         </div>
         <div className="p-1">
-          <MenuItem className="h-9 justify-start px-3" onClick={() => logout()}>
-            <span
-              aria-hidden="true"
-              className="me-1 i-custom-vender-line-general-log-out-01 flex size-4 text-text-tertiary"
-            />
-            <span className="text-[14px] font-normal text-text-secondary">
-              {t(($) => $['userProfile.logout'], { ns: 'common' })}
-            </span>
-          </MenuItem>
+          <LogoutMenuItem />
         </div>
       </MenuContent>
     </Menu>

@@ -4,6 +4,7 @@ import Cookies from 'js-cookie'
 import { createBrowserRouter, Navigate, RouterProvider } from 'react-router'
 import {
   discardRegistrationSessionState,
+  readOAuthRegistrationSignal,
   REGISTRATION_SUCCESS_STORAGE_KEY,
 } from '@/app/components/base/amplitude/registration-session-state'
 import { setAnalyticsConsent } from '@/app/components/base/analytics-consent/consent-store'
@@ -123,10 +124,25 @@ it('reports without attribution when the cookie is malformed', async () => {
   expect(Cookies.get('utm_info')).toBeUndefined()
 })
 
+it('keeps only attribution in the registration signal and removes provider tokens before routing', () => {
+  window.history.replaceState(
+    null,
+    '',
+    '/apps?oauth_new_user=true&id_token=synthetic&utm_source=blog&tab=all&id_token=second#section',
+  )
+
+  captureOAuthRegistrationSignal()
+
+  expect([...new URLSearchParams(readOAuthRegistrationSignal() ?? '')]).toEqual([
+    ['utm_source', 'blog'],
+  ])
+  expect(currentUrl()).toBe('/apps?utm_source=blog&tab=all#section')
+})
+
 it('drops the marker of a returning user without reporting', async () => {
   Cookies.set('utm_info', JSON.stringify({ utm_source: 'blog' }))
 
-  await land('/apps?oauth_new_user=false')
+  await land('/apps?oauth_new_user=false&id_token=synthetic')
 
   expect(currentUrl()).toBe('/apps')
   expect(sendGAEvent).not.toHaveBeenCalled()

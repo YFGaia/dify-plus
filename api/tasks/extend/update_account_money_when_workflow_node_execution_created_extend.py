@@ -3,7 +3,7 @@ import logging
 from decimal import Decimal
 
 from celery import shared_task
-from sqlalchemy import insert
+from sqlalchemy import func, insert
 
 from configs import dify_config
 from extensions.ext_database import db
@@ -111,9 +111,9 @@ def update_account_money_when_workflow_node_execution_created_extend(self, workf
                 app_token_id = api_token_id_result.app_token_id
                 db.session.query(ApiTokenMoneyExtend).filter(ApiTokenMoneyExtend.app_token_id == app_token_id).update(
                     {
-                        "accumulated_quota": ApiTokenMoneyExtend.accumulated_quota + price,
-                        "day_used_quota": ApiTokenMoneyExtend.day_used_quota + price,
-                        "month_used_quota": ApiTokenMoneyExtend.month_used_quota + price,
+                        "accumulated_quota": func.coalesce(ApiTokenMoneyExtend.accumulated_quota, 0) + price,
+                        "day_used_quota": func.coalesce(ApiTokenMoneyExtend.day_used_quota, 0) + price,
+                        "month_used_quota": func.coalesce(ApiTokenMoneyExtend.month_used_quota, 0) + price,
                     },
                     synchronize_session=False,
                 )

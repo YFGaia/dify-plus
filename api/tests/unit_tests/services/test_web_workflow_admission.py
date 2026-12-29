@@ -543,6 +543,7 @@ def test_engine_persistence_completes_the_admitted_run_without_losing_task_ident
     from graphon.enums import WorkflowType as RuntimeWorkflowType
     from libs.datetime_utils import naive_utc_now
     from models.enums import WorkflowRunTriggeredFrom
+    from models.workflow_account_extend import WorkflowRunAccountExtend
     from repositories.entities.workflow_execution import WorkflowExecution
 
     with admission.launch():
@@ -576,6 +577,9 @@ def test_engine_persistence_completes_the_admitted_run_without_losing_task_ident
         assert run.status == WorkflowExecutionStatus.SUCCEEDED
         assert run.inputs_dict == {"value": "prepared"}
         assert run.outputs_dict == {"result": "done"}
+        attribution = session.get(WorkflowRunAccountExtend, run.id)
+        assert attribution is not None
+        assert attribution.from_account_id is None
 
 
 def test_rejected_resume_does_not_settle_another_active_attempt(admission: Admission) -> None:
@@ -661,3 +665,61 @@ def test_non_browser_end_user_rejected_when_connection_context_or_account_presen
         pytest.fail("Non-browser EndUsers must not be admitted for account or connection runs")
     with admission.sessions() as session:
         assert session.get(WorkflowRun, admission.entity.workflow_execution_id) is None
+
+
+def test_chatflow_failure_marks_only_the_admitted_web_message(admission: Admission) -> None:
+    """Failure settlement must check both identities, the tenant, and the original Web conversation."""
+    from models.enums import ConversationFromSource, MessageStatus
+    from models.model import Conversation, Message
+    from repositories.web_workflow_admission_repository import WebWorkflowAdmissionRepository
+    from services.webapp_actor_extend import admitted_webapp_actor
+
+    store = WebWorkflowAdmissionRepository(admission.sessions)
+    app_id, browser, tenant = admission.workflow.app_id, admission.guest.id, admission.workflow.tenant_id
+    with admission.sessions.begin() as session:
+        conversation = Conversation(
+            app_id=app_id,
+            mode=AppMode.ADVANCED_CHAT,
+            name="Private",
+            from_source=ConversationFromSource.API,
+            invoke_from=InvokeFrom.WEB_APP,
+            from_end_user_id=browser,
+            from_account_id="owner",
+        )
+        session.add(conversation)
+        session.flush()
+        ids = []
+        for source in (InvokeFrom.WEB_APP, InvokeFrom.SERVICE_API):
+            message = Message(
+                app_id=app_id,
+                conversation_id=conversation.id,
+                query="hi",
+                message="",
+                answer="",
+                workflow_run_id=admission.entity.workflow_execution_id,
+                from_source=ConversationFromSource.API,
+                from_end_user_id=browser,
+                from_account_id="owner",
+                invoke_from=source,
+            )
+            session.add(message)
+            session.flush()
+            ids.append(message.id)
+
+    def status():
+        with admission.sessions() as session:
+            return [session.scalar(sa.select(Message.status).where(Message.id == key)) for key in ids]
+
+    run_id = admission.entity.workflow_execution_id
+    for actor, workspace in ((None, tenant), ("wrong", tenant), ("owner", "other")):
+        with admitted_webapp_actor(app_id, browser, actor):
+            store.fail_unstarted_message(tenant_id=workspace, app_id=app_id, end_user_id=browser, run_id=run_id)
+            assert status() == [MessageStatus.NORMAL, MessageStatus.NORMAL]
+    with admitted_webapp_actor(app_id, browser, "owner"):
+        store.fail_unstarted_message(tenant_id=tenant, app_id=app_id, end_user_id=browser, run_id=run_id)
+        assert status() == [MessageStatus.ERROR, MessageStatus.NORMAL]
+        with admission.sessions.begin() as session:
+            session.execute(sa.update(Message).where(Message.id == ids[0]).values(status=MessageStatus.NORMAL))
+        with admission.launch(), web_workflow_worker(admission.entity):
+            pass
+        assert status() == [MessageStatus.ERROR, MessageStatus.NORMAL]

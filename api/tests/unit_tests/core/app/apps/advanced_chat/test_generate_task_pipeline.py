@@ -1061,6 +1061,7 @@ class TestAdvancedChatGenerateTaskPipeline:
         pipeline._task_state.last_token_time = pipeline._base_task_pipeline.start_at + 0.2
 
         message = _persist_message(sqlite_session)
+        message.from_account_id = "console-owner"
 
         graph_runtime_state = RuntimeState(
             workflow_id="test-workflow",
@@ -1081,7 +1082,9 @@ class TestAdvancedChatGenerateTaskPipeline:
         assert message.status == MessageStatus.NORMAL
         assert message.answer == "![img](http://example.com/file.png) hello ![inline](http://llm.com/img.jpg)"
         assert message.message_metadata
-        assert sqlite_session.query(MessageFile).filter_by(message_id=message.id).count() == 1
+        attachment = sqlite_session.scalars(select(MessageFile).where(MessageFile.message_id == message.id)).one()
+        assert attachment.created_by_role == CreatorUserRole.END_USER
+        assert attachment.created_by == message.from_end_user_id
 
     def test_output_moderation_finishes_the_reply_before_the_workflow(self, monkeypatch: pytest.MonkeyPatch) -> None:
         pipeline = _make_pipeline()

@@ -622,6 +622,8 @@ class TestCelerySslCases:
 
             # Mock all the scheduler configs
             mock_config.CELERY_BEAT_SCHEDULER_TIME = 1
+            mock_config.ENABLE_CASDOOR_AVATAR_INITIAL_RECOVERY_TASK = False
+            mock_config.ENABLE_EXTEND_QUOTA_RESET_TASKS = True
             mock_config.EXTERNAL_AGENTS_ENABLED = False
             mock_config.EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED = False
             mock_config.EXTERNAL_AGENTS_QUEUE = "external_agents"
@@ -686,6 +688,8 @@ class TestCelerySslCases:
             mock_config.CELERY_TASK_ANNOTATIONS = dict[str, _CeleryTaskAnnotation]()
 
             mock_config.CELERY_BEAT_SCHEDULER_TIME = 1
+            mock_config.ENABLE_CASDOOR_AVATAR_INITIAL_RECOVERY_TASK = False
+            mock_config.ENABLE_EXTEND_QUOTA_RESET_TASKS = True
             mock_config.EXTERNAL_AGENTS_ENABLED = False
             mock_config.EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED = False
             mock_config.EXTERNAL_AGENTS_QUEUE = "external_agents"

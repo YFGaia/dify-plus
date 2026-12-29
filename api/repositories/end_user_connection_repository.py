@@ -35,6 +35,7 @@ from models.provider_ids import ToolProviderID
 from models.tools import ToolOAuthSystemClient, ToolOAuthTenantClient
 from models.types import StringUUID
 from models.workflow import Workflow
+from repositories.conversation_access import conversation_actor_scope
 from repositories.end_user_execution_lock import lock_end_user
 from repositories.entities.web_execution import EndUserBusyError
 from services.consumer_service import (
@@ -75,6 +76,7 @@ from services.end_user_connections.revision import (
 )
 from services.end_user_connections.selections import SavedConnectionSelection
 from services.errors.conversation import ConversationNotExistsError
+from services.webapp_actor_extend import verified_console_account
 from services.workflow.tool_credentials import (
     get_tool_authorization_requirements,
     get_tool_connection_requirements,
@@ -821,12 +823,8 @@ class EndUserConnectionRepository:
             raise ConnectionConfigurationError()
         query = sa.select(Conversation.id).where(
             Conversation.id == conversation_id,
-            Conversation.app_id == context.app_id,
+            *conversation_actor_scope(context.app_id, end_user_id=context.end_user_id, account_id=None),
             Conversation.mode == AppMode.ADVANCED_CHAT,
-            Conversation.from_source == ConversationFromSource.API,
-            Conversation.from_end_user_id == context.end_user_id,
-            Conversation.from_account_id.is_(None),
-            Conversation.is_deleted.is_(False),
             Conversation.status == ConversationStatus.NORMAL,
             sa.or_(Conversation.invoke_from.is_(None), Conversation.invoke_from == InvokeFrom.WEB_APP),
         )
@@ -1063,7 +1061,13 @@ class EndUserConnectionRepository:
         if (
             conversation.app_id != execution.app_id
             or conversation.from_end_user_id != execution.end_user_id
-            or conversation.from_account_id is not None
+            or (
+                conversation.from_account_id is not None
+                and (
+                    conversation.invoke_from != InvokeFrom.WEB_APP
+                    or conversation.from_account_id != verified_console_account(execution.app_id, execution.end_user_id)
+                )
+            )
             or conversation.from_source != ConversationFromSource.API
             or conversation.mode != AppMode.ADVANCED_CHAT
         ):

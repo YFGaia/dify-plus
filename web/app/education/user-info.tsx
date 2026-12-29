@@ -6,14 +6,23 @@ import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { logoutMutationOptions } from '@/service/common-queries'
 import { getAvatarInitial } from '@/utils/avatar'
 
+const LogoutButton = () => {
+  const { t } = useTranslation(['common'])
+  const { mutate: logout } = useMutation(logoutMutationOptions())
+
+  return (
+    <Button variant="secondary" onClick={() => logout()}>
+      {t(($) => $['userProfile.logout'], { ns: 'common' })}
+    </Button>
+  )
+}
+
 const UserInfo = () => {
-  const { t } = useTranslation(['common', 'education'])
+  const { t } = useTranslation(['education'])
   const { data: userProfile } = useSuspenseQuery({
     ...userProfileQueryOptions(),
     select: (data) => data.profile,
   })
-
-  const { mutate: logout } = useMutation(logoutMutationOptions())
 
   return (
     <div className="relative flex items-center justify-between rounded-xl border-4 border-components-panel-on-panel-item-bg bg-linear-to-r from-background-gradient-bg-fill-chat-bg-2 to-background-gradient-bg-fill-chat-bg-1 ps-6 pe-8 pt-9 pb-6 shadow-shadow-shadow-5">
@@ -36,9 +45,7 @@ const UserInfo = () => {
           <div className="system-sm-regular text-text-secondary">{userProfile.email}</div>
         </div>
       </div>
-      <Button variant="secondary" onClick={() => logout()}>
-        {t(($) => $['userProfile.logout'], { ns: 'common' })}
-      </Button>
+      <LogoutButton />
     </div>
   )
 }

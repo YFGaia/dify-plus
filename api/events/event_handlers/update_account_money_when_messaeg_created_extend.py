@@ -2,7 +2,7 @@
 
 from decimal import Decimal
 
-from sqlalchemy import insert
+from sqlalchemy import func, insert
 from sqlalchemy.orm import Session, object_session, scoped_session
 
 from configs import dify_config
@@ -45,9 +45,9 @@ def charge_message(session: Session | scoped_session, *, message: Message, payer
     if key and key.app_token_id:
         session.query(ApiTokenMoneyExtend).filter(ApiTokenMoneyExtend.app_token_id == key.app_token_id).update(
             {
-                "accumulated_quota": ApiTokenMoneyExtend.accumulated_quota + price,
-                "day_used_quota": ApiTokenMoneyExtend.day_used_quota + price,
-                "month_used_quota": ApiTokenMoneyExtend.month_used_quota + price,
+                "accumulated_quota": func.coalesce(ApiTokenMoneyExtend.accumulated_quota, 0) + price,
+                "day_used_quota": func.coalesce(ApiTokenMoneyExtend.day_used_quota, 0) + price,
+                "month_used_quota": func.coalesce(ApiTokenMoneyExtend.month_used_quota, 0) + price,
             },
             synchronize_session=False,
         )

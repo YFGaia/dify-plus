@@ -7,15 +7,18 @@ from sqlalchemy.orm import Session
 
 from core.app.entities.app_invoke_entities import AppGenerateEntity, InvokeFrom
 from events.event_handlers.update_account_money_when_messaeg_created_extend import handle
+from extensions.ext_application_services import ApplicationServices
 from extensions.ext_database import db
 from models.account_money_extend import AccountMoneyExtend
 from models.api_token_money_extend import ApiTokenMessageJoinsExtend, ApiTokenMoneyExtend
 from models.billing_receipt_extend import BillingReceiptExtend
-from models.enums import ConversationFromSource, CreatorUserRole
+from models.enums import ApiTokenType, ConversationFromSource, CreatorUserRole
+from models.model import ApiToken
+from services.app.api_key_service import AppApiKeyDayLimitError, AppApiKeyMonthLimitError
 from tasks.extend.update_account_money_when_workflow_node_execution_created_extend import (
     update_account_money_when_workflow_node_execution_created_extend as task,
 )
-from tests.helpers.unit.model_factories import make_conversation, make_message
+from tests.helpers.unit.model_factories import make_app, make_conversation, make_message
 
 
 @pytest.fixture
@@ -98,6 +101,42 @@ def test_message_replay_is_independent_of_node_billing(billing: Session) -> None
     _assert_usage(billing, 1)
     task.run(_node(id="r", node_execution_id="r"))
     _assert_usage(billing, 2)
+
+
+def test_legacy_null_counters_start_at_zero_and_reach_the_configured_limit(
+    billing: Session, application_service_graph: ApplicationServices
+) -> None:
+    app = make_app()
+    key = ApiToken(id="key", type=ApiTokenType.APP, token="legacy", app_id=app.id, tenant_id=None)
+    billing.add_all([app, key, ApiTokenMessageJoinsExtend(app_token_id=key.id, record_id="msg")])
+    quota = billing.scalars(select(ApiTokenMoneyExtend)).one()
+    service = application_service_graph.app_api_keys
+    message = make_message(message_id="msg", from_end_user_id="end-user", total_price=Decimal(1))
+    entity = AppGenerateEntity(
+        task_id="task",
+        user_id="end-user",
+        inputs={},
+        files=[],
+        stream=False,
+        invoke_from=InvokeFrom.SERVICE_API,
+        extras={"payer_account_id": "payer"},
+    )
+    for charge, day_limit, month_limit, error in [
+        (lambda: handle(message, application_generate_entity=entity), 1, None, AppApiKeyDayLimitError),
+        (lambda: task.run(_node()), -1, 1, AppApiKeyMonthLimitError),
+    ]:
+        quota.day_limit_quota, quota.month_limit_quota = day_limit, month_limit
+        quota.day_used_quota = quota.month_used_quota = quota.accumulated_quota = None
+        billing.commit()
+        service.require_available_key(app.tenant_id, app.id, key.id)
+        charge()
+        charge()
+        billing.refresh(quota)
+        assert (quota.day_used_quota, quota.month_used_quota, quota.accumulated_quota) == (1, 1, 1)
+        assert (quota.day_limit_quota, quota.month_limit_quota) == (day_limit, month_limit)
+        with pytest.raises(error):
+            service.require_available_key(app.tenant_id, app.id, key.id)
+    assert billing.scalars(select(AccountMoneyExtend)).one().used_quota == 7
 
 
 def test_new_console_account_is_charged_once_without_a_key(
