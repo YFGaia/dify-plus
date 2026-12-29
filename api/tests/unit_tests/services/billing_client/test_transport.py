@@ -118,15 +118,12 @@ def test_unknown_reason_is_kept_apart_and_reported(
     [record] = caplog.records
     assert record.levelno == logging.ERROR
     assert (
-        record.getMessage()
-        == "Unknown saas error reason SHIPPED_LATER from GET /probe: regenerate the billing client, "
+        record.getMessage() == "Unknown billing client error reason from GET /probe: regenerate the billing client, "
         "or the billing service returned a reason outside this service's declared set"
     )
 
 
-def test_unknown_reason_is_logged_without_foreign_characters(
-    respond_with: RespondWith, caplog: pytest.LogCaptureFixture
-) -> None:
+def test_unknown_reason_is_not_logged(respond_with: RespondWith, caplog: pytest.LogCaptureFixture) -> None:
     reason = "SHIPPED_LATER\nERROR forged entry <script>" + "X" * 100
     respond_with(httpx.Response(409, json={"code": 409, "reason": reason}))
 
@@ -138,8 +135,8 @@ def test_unknown_reason_is_logged_without_foreign_characters(
 
     assert exc_info.value.reason == UnknownErrorReason(reason)
     [record] = caplog.records
-    logged = record.getMessage().removeprefix("Unknown saas error reason ").partition(" ")[0]
-    assert logged == ("SHIPPED_LATERERROR" + "X" * 100)[:64]
+    assert "SHIPPED_LATER" not in record.getMessage()
+    assert "forged entry" not in record.getMessage()
 
 
 @pytest.mark.parametrize(
@@ -310,7 +307,8 @@ def test_invalid_body_is_reported_and_kept_raw_while_observed(
         )
 
     assert "GET /probe" in caplog.text
-    assert caplog.records[0].exc_info is not None
+    assert caplog.records[0].exc_info is None
+    assert "enterprise" not in caplog.text
     assert info.subscription is not None
     assert info.subscription.plan == "enterprise"
     assert info.subscription.interval == "month"

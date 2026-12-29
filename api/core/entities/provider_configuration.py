@@ -439,6 +439,7 @@ class ProviderConfiguration(BaseModel):
     def _get_specific_provider_credential(self, credential_id: str) -> dict[str, Any] | None:
         """
         Get a specific provider credential by ID.
+        Never log decryption inputs or exception details, even for invalid stored credentials.
         :param credential_id: Credential ID
         :return:
         """
@@ -472,7 +473,7 @@ class ProviderConfiguration(BaseModel):
                 try:
                     credentials[key] = encrypter.decrypt_token(tenant_id=self.tenant_id, token=credentials[key])
                 except Exception:
-                    logger.exception("Failed to decrypt credential secret variable %s", key)
+                    logger.log(logging.ERROR, "Failed to decrypt provider credential")
 
         return self.obfuscated_credentials(
             credentials=credentials,
@@ -621,7 +622,7 @@ class ProviderConfiguration(BaseModel):
             return f"API KEY {next_number}"
 
         except Exception:
-            logger.warning("Error generating next credential name", exc_info=True)
+            logger.warning("Error generating next credential name")
             return "API KEY 1"
 
     def _get_provider_names(self):
@@ -1062,6 +1063,7 @@ class ProviderConfiguration(BaseModel):
     ) -> dict[str, Any] | None:
         """
         Get a specific provider credential by ID.
+        Never log decryption inputs or exception details, even for invalid stored credentials.
         :param credential_id: Credential ID
         :return:
         """
@@ -1096,7 +1098,7 @@ class ProviderConfiguration(BaseModel):
                 try:
                     credentials[key] = encrypter.decrypt_token(tenant_id=self.tenant_id, token=credentials[key])
                 except Exception:
-                    logger.exception("Failed to decrypt model credential secret variable %s", key)
+                    logger.log(logging.ERROR, "Failed to decrypt model credential")
 
         current_credential_id = credential_record.id
         current_credential_name = credential_record.credential_name
@@ -2068,8 +2070,8 @@ class ProviderConfiguration(BaseModel):
             schema = self.get_model_schema(
                 model_type=deployment.model_type, model=deployment.model, credentials=credentials
             )
-        except Exception as ex:
-            logger.warning("get custom model schema failed, %s", ex)
+        except Exception:
+            logger.warning("get custom model schema failed")
             return None
         return schema.model_copy(update={"fetch_from": FetchFrom.PREDEFINED_MODEL}) if schema else None
 
@@ -2159,8 +2161,8 @@ class ProviderConfiguration(BaseModel):
                     model=model_configuration.model,
                     credentials=model_configuration.credentials,
                 )
-            except Exception as ex:
-                logger.warning("get custom model schema failed, %s", ex)
+            except Exception:
+                logger.warning("get custom model schema failed")
                 continue
 
             if not custom_model_schema:

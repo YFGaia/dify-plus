@@ -1,4 +1,4 @@
-from threading import Event
+from threading import Event, current_thread
 from typing import override
 
 import httpx
@@ -78,6 +78,7 @@ class StubRedisLock:
         self.reacquire_calls = 0
         self.release_calls = 0
         self.reacquired = Event()
+        self.renewal_thread_name: str | None = None
 
     def acquire(self) -> bool:
         self.acquire_calls += 1
@@ -85,6 +86,7 @@ class StubRedisLock:
 
     def reacquire(self) -> bool:
         self.reacquire_calls += 1
+        self.renewal_thread_name = current_thread().name
         self.reacquired.set()
         if self.reacquire_error is not None:
             raise self.reacquire_error
@@ -156,6 +158,7 @@ def test_account_claim_lock_renews_both_leases_while_the_flow_is_running(monkeyp
 
     with account_claims.acquire(provider="github", open_id="provider-user", email="user@example.com"):
         assert all(lock.reacquired.wait(timeout=1) for lock in locks)
+        assert all(lock.renewal_thread_name == "OAuthAccountClaimLock" for lock in locks)
 
     assert all(lock.reacquire_calls >= 1 for lock in locks)
     assert all(lock.release_calls == 1 for lock in locks)

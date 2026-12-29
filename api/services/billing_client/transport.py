@@ -8,14 +8,14 @@ timeouts, throttling, and 5xx raise that service's `<Service>UpstreamUnavailable
 model validation raises its `<Service>UpstreamInvalidResponseError` (a
 `BillingUpstreamInvalidResponseError`). For a non-200 status, the error carries the status code,
 the parsed Kratos error body, and its reason typed by the service's `<Service>ErrorReason`. A
-reason outside it is kept as `UnknownErrorReason` and logged with `logger.error` (reported to
+reason outside it is kept as `UnknownErrorReason`. Only the operation is logged (reported to
 Sentry): either the billing service shipped a reason before this client was regenerated, or it
 returned a reason outside the declared set of that service. Callers map reasons to their own
 errors; this module branches on none.
 
 Response validation is observed before it is enforced. For a path not in
-`ENFORCED_RESPONSE_PATHS`, a body that fails validation is logged with `logger.exception`
-(reported to Sentry) and rebuilt from the raw payload: fields that validate are coerced,
+`ENFORCED_RESPONSE_PATHS`, a validation failure is logged without the payload or traceback.
+The response is then rebuilt from the raw payload: fields that validate are coerced,
 the rest keep their raw value, and missing fields read as `None`. Migrated single-response
 reads and quota operations are enforced before their results reach business decisions.
 Batch subscription plans remain observed here; `BillingService.get_plan_bulk` validates
@@ -24,7 +24,6 @@ each item before returning it.
 
 import json
 import logging
-import re
 import types
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -88,7 +87,6 @@ _http_client: httpx.Client = get_pooled_http_client(
 )
 
 _UNAVAILABLE_STATUSES = frozenset({httpx.codes.REQUEST_TIMEOUT, httpx.codes.TOO_MANY_REQUESTS})
-_NON_REASON_CHARACTERS = re.compile(r"[^A-Z0-9_]")
 
 
 class Upstream(StrEnum):
@@ -158,7 +156,7 @@ def request[ResponseT: BillingModel](
     if response.status_code != httpx.codes.OK:
         message = f"{method} {path} returned {response.status_code}"
         status_code = response.status_code
-        error_body, reason = _error_details(response, errors.is_reason, upstream, method, path)
+        error_body, reason = _error_details(response, errors.is_reason, method, path)
         error_type = (
             errors.unavailable
             if status_code in _UNAVAILABLE_STATUSES or status_code >= 500
@@ -176,13 +174,14 @@ def request[ResponseT: BillingModel](
     except ValidationError as error:
         if path in ENFORCED_RESPONSE_PATHS or not isinstance(payload, dict):
             raise errors.invalid_response(invalid_body) from error
-        logger.exception("Billing response failed validation: %s %s", method, path)
+        logger.log(logging.ERROR, "Billing response failed validation: %s %s", method, path)
         return _salvage_model(response_model, payload)
 
 
 def _error_details(
-    response: httpx.Response, is_reason: Callable[[str], bool], upstream: Upstream, method: HTTPMethod, path: str
+    response: httpx.Response, is_reason: Callable[[str], bool], method: HTTPMethod, path: str
 ) -> tuple[UpstreamErrorBody | None, str | UnknownErrorReason | None]:
+    """Parse an upstream failure, preserving unknown reasons for callers but logging only the operation template."""
     try:
         payload = json.loads(response.content)
     except ValueError:
@@ -195,10 +194,8 @@ def _error_details(
     if is_reason(reason):
         return body, reason
     logger.error(
-        "Unknown %s error reason %s from %s %s: regenerate the billing client, "
+        "Unknown billing client error reason from %s %s: regenerate the billing client, "
         "or the billing service returned a reason outside this service's declared set",
-        upstream,
-        _NON_REASON_CHARACTERS.sub("", reason)[:64],
         method,
         path,
     )

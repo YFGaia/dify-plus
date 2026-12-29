@@ -116,8 +116,16 @@ def _parse_bearer_access_token() -> tuple[str | None, str | None]:
     return access_token, None
 
 
-def _unauthorized_response(error: str) -> Response:
-    response = jsonify({"error": error})
+def _unauthorized_response(header_error: str | None, error: OAuthServerUnauthorizedError) -> Response:
+    """Return a 401 Bearer challenge after client validation, preserving only public error messages."""
+    message = "access_token or client_id is invalid"
+    if header_error is not None:
+        message = header_error
+    elif error.args == ("Account is banned.",):
+        message = "Account is banned."
+    elif error.args == ("Account is not active.",):
+        message = "Account is not active."
+    response = jsonify({"error": message})
     response.status_code = HTTPStatus.UNAUTHORIZED
     response.headers["WWW-Authenticate"] = "Bearer"
     return response
@@ -194,5 +202,5 @@ class OAuthServerUserAccountApi(Resource):
         except OAuthServerClientNotFoundError as error:
             _raise_application_error(error)
         except OAuthServerUnauthorizedError as error:
-            return _unauthorized_response(header_error or str(error))
+            return _unauthorized_response(header_error, error)
         return dump_response(OAuthProviderAccountResponse, account), HTTPStatus.OK

@@ -33,15 +33,15 @@ MAX_OAUTH_REFRESH_TOKEN_IDLE_DAYS: Final = 365
 
 
 def _clamp_days(name: str, value: object, *, default: int, minimum: int, maximum: int) -> int:
-    # Clamp and warn instead of failing startup, so deployments with a bad value keep booting.
+    """Normalize a configured lifetime to its bounds or default, warning without exposing input values."""
     try:
         days = int(str(value))
     except ValueError:
-        logger.warning("%s=%r is not an int; falling back to %d", name, value, default)
+        logger.warning("%s is not an integer. Using the default.", name)
         return default
     clamped = min(max(days, minimum), maximum)
     if clamped != days:
-        logger.warning("%s=%d outside %d-%d; clamping to %d", name, days, minimum, maximum, clamped)
+        logger.warning("%s is outside the allowed range. Using the nearest bound.", name)
     return clamped
 
 

@@ -152,6 +152,10 @@ class RedisOAuthAccountClaimLock(OAuthAccountClaimLock):
 
     @contextmanager
     def _acquire(self, *, lock_names: tuple[str, ...]) -> Generator[OAuthAccountClaimLease]:
+        """Hold the requested locks for the lease, keeping identity data out of thread names.
+
+        Raise OAuthIdentityLockUnavailableError on contention or lease loss and release held locks on exit.
+        """
         sorted_lock_names = sorted(set(lock_names))
         locks: list[_RedisLock] = []
         try:
@@ -178,7 +182,7 @@ class RedisOAuthAccountClaimLock(OAuthAccountClaimLock):
             target=self._renew_while_held,
             args=(lease, stop_heartbeat),
             daemon=True,
-            name=f"OAuthAccountClaimLock({sha256(''.join(sorted_lock_names).encode()).hexdigest()[:12]})",
+            name="OAuthAccountClaimLock",
         )
         heartbeat.start()
         try:

@@ -309,8 +309,8 @@ def test_unknown_reason_falls_back_to_status_and_is_reported(
     assert cause.reason == UnknownErrorReason("NETWORK_ACCESS_SHIPPED_LATER")
     [record] = [record for record in caplog.records if record.name == transport.__name__]
     assert record.levelname == "ERROR"
-    assert "network_access" in record.getMessage()
-    assert "NETWORK_ACCESS_SHIPPED_LATER" in record.getMessage()
+    assert "Unknown billing client error reason" in record.getMessage()
+    assert "NETWORK_ACCESS_SHIPPED_LATER" not in record.getMessage()
     assert "/tenants/{tenant_id}/network-access-groups/{group_id}" in record.getMessage()
 
 

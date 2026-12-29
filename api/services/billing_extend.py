@@ -44,7 +44,7 @@ def thread_billing_write(key: str, billing_info: ForwardingAddressExtend):
 def thread_billing_read(forwarding_id: str, path: str) -> ForwardingAddressExtend | None:
     global billing
     url_path = "/".join(path.split("/")[1:])
-    key = "{}_{}".format(forwarding_id, url_path)
+    key = f"{forwarding_id}_{url_path}"
     info = billing.get(key)
     if info is not None and info[1] < int(time.time()) + 600:
         if info[0] is not None:
@@ -165,30 +165,24 @@ class AiDrawBilling:
 
     @classmethod
     def billing_forward(cls, forwarding, path_list, kwargs, auth_header, path):
-        # Get request method
+        """Charge an authenticated request and return the upstream payload without trusting its headers."""
         method = request.method
+        if method not in {"GET", "POST", "PUT", "DELETE"}:
+            return Response("Method not allowed", status=405, mimetype="text/plain")
         target_url = f"{forwarding.address}{'/'.join(path_list[1:])}"
 
-        # Get request data
-        try:
-            data = request.get_data()
-        except:
-            data = ""
-        try:
-            cache_data = request.get_json()
-        except:
-            cache_data = {}
+        data = request.get_data()
+        payload = request.get_json(silent=True)
+        cache_data = payload if isinstance(payload, dict) else {}
         # calculate user deduction information
         for key, value in request.args.items():
             cache_data[key] = value
         for key, value in request.form.items():
             cache_data[key] = value
-        # Wait for an asynchronous task to complete and get the return value
         headers = {key: value for key, value in request.headers if key != "Host"}
-        # Wait for an asynchronous task to complete and get the return value
         money, err = cls.calculate_user_billing_information(kwargs.get("account", ""), forwarding.id, path, cache_data)
         if len(err) > 0 and money == 500:
-            return Response(err, status=500)
+            return Response(err, status=500, mimetype="text/plain")
         for key, value in json.loads(forwarding.header):
             headers[key] = value
         # Set Cookie - 移除Bearer前缀
@@ -196,52 +190,42 @@ class AiDrawBilling:
         headers["cookie"] = f"x-token={token};"
         # Disable gzip compression
         headers["Accept-Encoding"] = "identity"
-        # Forward the request according to the request method
-        logging.warning("target_url: %s. json: %s", target_url, json.dumps(request.args))
-        logging.warning("headers: %s", json.dumps(headers))
         try:
-            if method == "GET":
-                resp = requests.get(target_url, headers=headers, params=request.args, allow_redirects=False)
-            elif method == "POST":
-                resp = requests.post(target_url, headers=headers, data=data, params=request.args)
-            elif method == "PUT":
-                resp = requests.put(target_url, headers=headers, data=data, params=request.args)
-            elif method == "DELETE":
-                resp = requests.delete(target_url, headers=headers, data=data, params=request.args)
-            else:
-                return Response("Method not allowed", status=405)
+            resp = requests.request(
+                method,
+                target_url,
+                headers=headers,
+                data=None if method == "GET" else data,
+                params=request.args,
+                allow_redirects=False,
+                timeout=30,
+            )
+        except requests.RequestException:
+            logging.warning("Draw forwarding request failed")
+            return Response("Forward request failed", status=500, mimetype="text/plain")
 
-            logging.warning("Response status: %s, content: %s", resp.status_code, resp.text[:500])
-        except Exception as e:
-            logging.exception("Request failed")
-            return Response("Forward request failed: {}".format(str(e)), status=500)
-
-        # Create response
-        response = Response(resp.content, status=resp.status_code)
-        for key, value in resp.headers.items():
-            response.headers[key] = value
+        # Only local policy sets response headers. Never render upstream markup on the Console origin.
+        response = Response(resp.content, status=resp.status_code, content_type="application/octet-stream")
+        media_type = resp.headers.get("Content-Type", "").partition(";")[0].strip().lower()
+        if media_type == "application/json" or (media_type.startswith("application/") and media_type.endswith("+json")):
+            response.mimetype = "application/json"
+            body = response.get_json(silent=True)
+            if isinstance(body, dict):
+                metadata = body.setdefault("metadata", {})
+                if isinstance(metadata, dict):
+                    usage = metadata.setdefault("usage", {})
+                    if isinstance(usage, dict):
+                        usage["total_price"] = money
+                        response.data = json.dumps(body)
+        elif media_type in {"image/png", "image/jpeg", "image/gif", "image/webp", "text/plain", "text/event-stream"}:
+            response.mimetype = media_type
+        else:
+            response.headers["Content-Disposition"] = "attachment"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
         response.headers["Access-Control-Allow-Origin"] = "*"
         response.headers["Access-Control-Allow-Methods"] = "POST, GET, OPTIONS, DELETE"
         response.headers["Access-Control-Max-Age"] = "3600"
         response.headers["Access-Control-Allow-Headers"] = "x-requested-with,Authorization,token, content-type"
         response.headers["Access-Control-Allow-Credentials"] = "true"
-        response.headers["X-Accel-Redirect"] = ""
-        try:
-            # Compatible processing
-            body = response.get_json()
-            if body is not None and isinstance(body, dict):
-                if "metadata" in body:
-                    if "usage" in body["metadata"]:
-                        body["metadata"]["usage"]["total_price"] = money
-                    else:
-                        body["metadata"]["usage"] = {"total_price": money}
-                else:
-                    body["metadata"] = {"usage": {"total_price": money}}
-                # json encode
-                body = json.dumps(body)
-                if body is not None and body not in ("null", any):
-                    response.data = body
-        except:  # noqa: S110
-            # 有意忽略：响应体不是 JSON 时保持原样返回，不做计费信息注入
-            pass
         return response

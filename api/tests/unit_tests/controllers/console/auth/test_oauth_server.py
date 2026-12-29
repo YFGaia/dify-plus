@@ -213,6 +213,35 @@ def test_account_endpoint_returns_bearer_challenge_for_missing_header() -> None:
     service.get_account.assert_called_once_with(client_id="client-1", access_token=None)
 
 
+@pytest.mark.parametrize(
+    ("reason", "message"),
+    [
+        ("Account is banned.", "Account is banned."),
+        ("Account is not active.", "Account is not active."),
+        ("internal diagnostic\nTraceback: private detail", "access_token or client_id is invalid"),
+    ],
+)
+def test_account_endpoint_returns_only_public_challenge_messages(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, reason: str, message: str
+) -> None:
+    class DenyingServer:
+        def get_account(self, *, client_id: str, access_token: str | None) -> None:
+            assert (client_id, access_token) == ("client-1", "access-1")
+            raise OAuthServerUnauthorizedError(reason)
+
+    class Services:
+        oauth_server = DenyingServer()
+
+    monkeypatch.setitem(app.extensions, "application_services", Services())
+    monkeypatch.setattr("controllers.console.wraps._is_setup_completed", lambda: True)
+    with app.test_request_context(json={"client_id": "client-1"}, headers={"Authorization": "Bearer access-1"}):
+        response = OAuthServerUserAccountApi().post()
+
+    assert response.status_code == HTTPStatus.UNAUTHORIZED
+    assert response.get_json() == {"error": message}
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+
+
 def test_account_endpoint_preserves_client_validation_before_bearer_challenge() -> None:
     app = Flask(__name__)
     service = MagicMock()

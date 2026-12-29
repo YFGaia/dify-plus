@@ -36,7 +36,6 @@ NEGATIVE_TTL_SECONDS = 10
 # A token's uses within this window record its last use once.
 USE_RECORD_INTERVAL_SECONDS = 300
 _USE_RECORDED_KEY_FMT = "auth:token-used:{token_id}"
-AUDIT_OAUTH_EXPIRED = "oauth.token_expired"
 _NEGATIVE_ENTRY = "invalid"
 _NEGATIVE_ENTRIES = (_NEGATIVE_ENTRY, _NEGATIVE_ENTRY.encode())
 
@@ -278,12 +277,8 @@ class SQLAlchemyOAuthAccessTokenRepository(TokenLookup, AccountSessionRepository
         )
         session.commit()
         if isinstance(result, CursorResult) and result.rowcount == 1:
-            logger.warning(
-                "audit: %s token_id=%s",
-                AUDIT_OAUTH_EXPIRED,
-                row_id,
-                extra={"audit": True, "token_id": str(row_id)},
-            )
+            # Keep the database row identifier in structured audit data, never the bearer or its hash.
+            logger.warning("audit: oauth.token_expired", extra={"audit": True, "token_id": str(row_id)})
         self._cache_set_negative(token_hash)
 
     @staticmethod

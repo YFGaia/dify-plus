@@ -198,12 +198,18 @@ def test_token_lookup_recovers_from_malformed_cache(sqlite_session_factory: sess
     assert redis.sent[-1] == ("SETEX", KEY, POSITIVE_TTL_SECONDS, json.dumps(entry))
 
 
-def test_an_expired_row_is_revoked_and_cached_as_invalid(sqlite_session_factory: sessionmaker[Session]) -> None:
+def test_an_expired_row_is_revoked_and_cached_as_invalid(
+    sqlite_session_factory: sessionmaker[Session], caplog: pytest.LogCaptureFixture
+) -> None:
     token_id = _seed(sqlite_session_factory, expires_at=datetime.now(UTC) - timedelta(seconds=1))
     redis = FakeTokenCache()
 
     assert _lookup(sqlite_session_factory, redis).find_live(TOKEN_HASH) is None
 
+    [audit] = [record for record in caplog.records if getattr(record, "audit", False)]
+    assert audit.getMessage() == "audit: oauth.token_expired"
+    assert vars(audit)["token_id"] == token_id
+    assert TOKEN_HASH not in caplog.text
     with sqlite_session_factory() as session:
         row = session.get(OAuthAccessToken, token_id)
         assert row is not None
