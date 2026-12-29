@@ -24,7 +24,7 @@ import type {
 } from '@/models/debug'
 import type { VisionSettings } from '@/types/app'
 import { noop } from 'es-toolkit/function'
-import { createContext, useContextSelector } from 'use-context-selector'
+import { createContext, use } from 'react'
 import {
   ANNOTATION_DEFAULT,
   DEFAULT_AGENT_SETTING,
@@ -279,7 +279,6 @@ const DebugConfigurationContext = createContext<IDebugConfiguration>({
   setRetentionNumber: noop,
 })
 
-export const useDebugConfigurationContext = () =>
-  useContextSelector(DebugConfigurationContext, (v) => v)
+export const useDebugConfigurationContext = () => use(DebugConfigurationContext)
 
 export default DebugConfigurationContext

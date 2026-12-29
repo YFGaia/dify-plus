@@ -1,63 +1,34 @@
 """Real account creation paths must commit their quota atomically."""
 
 from decimal import Decimal
-from unittest.mock import MagicMock
+from unittest.mock import Mock
 
 import pytest
 from sqlalchemy import event, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from enums import DeploymentEdition
-from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole
+from machinery.context import RequestContext
+from models.account import Account, AccountStatus, Tenant, TenantAccountJoin
 from models.account_money_extend import AccountMoneyExtend
-from repositories.account_oauth_repository import AccountServiceOAuthAccountRegistrationGateway
-from services import account_service
-from services.account_email_registration_adapters import AccountServiceRegistrationGateway
+from repositories.installation_state_repository import InstallationStateRepository
+from services.account.contracts import SetupInput
+from services.account.email_registration_adapters import AccountLifecycleRegistrationGateway
+from services.account.oauth_adapters import AccountLifecycleOAuthRegistrationGateway
+from services.account.service import AccountSetupProvisioner
+from services.account_errors import AccountNormalizedEmailAlreadyInUseError, SeatsLimitExceededError
 from services.account_quota_service_extend import ensure_account_quota_extend
-from services.account_service import AccountService, RegisterService, TenantService
 from services.entities.account_oauth_entities import OAuthAccountRegistration
-from services.errors.account import AccountNormalizedEmailAlreadyInUseError, SeatsLimitExceededError
-from tests.unit_tests.services.test_invitation_publication_transport_extend import Wire, client_for
+from tests.helpers.unit.account_domain import AccountDomain
 
 
 @pytest.fixture(autouse=True)
-def dependencies(monkeypatch, config_overrides):
-    config_overrides(
-        DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, RBAC_ENABLED=False, ACCOUNT_TOTAL_QUOTA=Decimal(15)
-    )
-    features = MagicMock()
-    features.is_registration_allowed.return_value = True
-    features.is_workspace_creation_allowed.return_value = False
-    features.get_license.return_value.seats.is_available.return_value = True
-    monkeypatch.setattr(account_service, "SystemFeatureService", features)
-
-    def create_owner_workspace(*, account, session, **_kwargs):
-        # Keep setup's real owner membership and initialization-scope contract;
-        # only unrelated workspace provisioning side effects stay offline.
-        tenant = Tenant(name=f"{account.name}'s Workspace")
-        session.add(tenant)
-        session.flush()
-        session.add(
-            TenantAccountJoin(account_id=account.id, tenant_id=tenant.id, role=TenantAccountRole.OWNER, current=True)
-        )
-        session.flush()
-        account.set_current_tenant_with_session(tenant, session=session)
-        session.commit()
-
-    monkeypatch.setattr(TenantService, "create_owner_tenant_if_not_exist", create_owner_workspace)
-    monkeypatch.setattr(account_service.CommunityTelemetryService, "report_install", lambda **_kwargs: None)
-    monkeypatch.setattr("libs.workspace_permission.check_workspace_member_invite_permission", lambda *_args: None)
-    monkeypatch.setattr(TenantService, "check_member_permission", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(account_service.send_invite_member_mail_task, "delay", lambda **_kwargs: None)
-    # Keep the original issuer/publisher and redis-py transport; only socket I/O is offline.
-    invitation_redis, _, _ = client_for(Wire(), monkeypatch)
-    monkeypatch.setattr(account_service, "redis_client", invitation_redis)
-    return features
+def quota_default(config_overrides):
+    config_overrides(ACCOUNT_TOTAL_QUOTA=Decimal(15))
 
 
-def _create(path: str, factory: sessionmaker[Session]) -> str:
+def _create(path: str, factory: sessionmaker[Session], domain: AccountDomain) -> str:
     if path == "email":
-        return AccountServiceRegistrationGateway(session_factory=factory).create(
+        return AccountLifecycleRegistrationGateway(accounts=domain.accounts).create(
             email="new@example.com",
             password="password123",
             interface_language="en-US",
@@ -65,28 +36,38 @@ def _create(path: str, factory: sessionmaker[Session]) -> str:
             ip_address="127.0.0.1",
         )
     if path == "oauth":
-        return AccountServiceOAuthAccountRegistrationGateway(session_factory=factory).register(
+        return AccountLifecycleOAuthRegistrationGateway(accounts=domain.accounts).register(
             OAuthAccountRegistration(
                 email="new@example.com", name="New", language="en-US", timezone=None, ip_address="127.0.0.1"
             )
         )
-    with factory() as session:
-        if path == "setup":
-            RegisterService.setup("new@example.com", "New", "password123", "127.0.0.1", "en-US", session=session)
-        else:
-            inviter = Account(name="Inviter", email="inviter@example.com", status=AccountStatus.ACTIVE)
-            tenant = Tenant(name="Invitation workspace")
-            session.add_all([inviter, tenant])
-            session.commit()
-            session.add(TenantAccountJoin(tenant_id=tenant.id, account_id=inviter.id, role="owner", current=True))
-            session.commit()
-            RegisterService.invite_new_member(tenant, "new@example.com", "en-US", inviter=inviter, session=session)
-        return session.scalar(select(Account.id).where(Account.email == "new@example.com"))
+    if path == "setup":
+        provisioner = AccountSetupProvisioner(
+            accounts=domain.accounts,
+            workspaces=domain.provisioning,
+            installation=InstallationStateRepository(session_factory=factory),
+            telemetry=Mock(),
+            credential_keys=Mock(),
+        )
+        provisioner.provision(
+            SetupInput(
+                email="new@example.com", name="New", password="password123", ip_address="127.0.0.1", language="en-US"
+            )
+        )
+        return domain.repository.find_by_email("new@example.com").id
+    with factory.begin() as session:
+        inviter = Account(name="Inviter", email="inviter@example.com", status=AccountStatus.ACTIVE)
+        tenant = Tenant(name="Invitation workspace")
+        session.add_all([inviter, tenant])
+        session.flush()
+        session.add(TenantAccountJoin(tenant_id=tenant.id, account_id=inviter.id, role="owner", current=True))
+        owner = RequestContext("request", None, inviter.id, tenant.id)
+    return domain.invitations.invite(owner, "new@example.com", "en-US").account_id
 
 
 @pytest.mark.parametrize("path", ["setup", "email", "oauth", "invitation"])
-def test_each_creation_path_creates_one_quota(path, sqlite_session_factory):
-    account_id = _create(path, sqlite_session_factory)
+def test_each_creation_path_creates_one_quota(path, sqlite_session_factory, account_domain):
+    account_id = _create(path, sqlite_session_factory, account_domain)
     with sqlite_session_factory() as session:
         quota = session.scalar(select(AccountMoneyExtend).where(AccountMoneyExtend.account_id == account_id))
         assert quota is not None
@@ -103,14 +84,14 @@ def test_each_creation_path_creates_one_quota(path, sqlite_session_factory):
 
 
 @pytest.mark.parametrize("path", ["setup", "email", "oauth", "invitation"])
-def test_quota_insert_failure_never_persists_new_account(path, sqlite_session_factory):
+def test_quota_insert_failure_never_persists_new_account(path, sqlite_session_factory, account_domain):
     def fail(*_args):
         raise RuntimeError("quota insert failed")
 
     event.listen(AccountMoneyExtend, "before_insert", fail)
     try:
         with pytest.raises(Exception, match="quota insert failed"):
-            _create(path, sqlite_session_factory)
+            _create(path, sqlite_session_factory, account_domain)
     finally:
         event.remove(AccountMoneyExtend, "before_insert", fail)
     with sqlite_session_factory() as session:
@@ -118,9 +99,8 @@ def test_quota_insert_failure_never_persists_new_account(path, sqlite_session_fa
         assert session.scalar(select(func.count()).select_from(AccountMoneyExtend)) == 0
 
 
-def test_existing_login_and_repeated_invitation_do_not_reset_quota(sqlite_session_factory, monkeypatch):
-    account_id = _create("invitation", sqlite_session_factory)
-    monkeypatch.setattr(AccountService, "issue_token_pair", lambda _account_id: "session-tokens")
+def test_existing_login_and_repeated_invitation_do_not_reset_quota(sqlite_session_factory, account_domain):
+    account_id = _create("invitation", sqlite_session_factory, account_domain)
     with sqlite_session_factory() as session:
         quota = session.scalar(select(AccountMoneyExtend).where(AccountMoneyExtend.account_id == account_id))
         quota.total_quota, quota.used_quota = Decimal(99), Decimal(7)
@@ -128,28 +108,31 @@ def test_existing_login_and_repeated_invitation_do_not_reset_quota(sqlite_sessio
         account = session.get(Account, account_id)
         tenant = session.scalar(select(Tenant))
         inviter = session.scalar(select(Account).where(Account.email == "inviter@example.com"))
-        RegisterService.invite_new_member(tenant, account.email, "en-US", inviter=inviter, session=session)
-        AccountService.login(account, session=session)
+        account_domain.invitations.invite(
+            RequestContext("request", None, inviter.id, tenant.id), account.email, "en-US"
+        )
+        account_domain.accounts.login(account.id, ip_address="127.0.0.1")
+        session.expire_all()
         assert quota.total_quota == Decimal(99)
         assert quota.used_quota == Decimal(7)
         assert session.scalar(select(func.count()).select_from(AccountMoneyExtend)) == 1
 
 
-def test_alias_and_seat_rejections_leave_no_additional_quota(sqlite_session_factory, dependencies):
+def test_alias_and_seat_rejections_leave_no_additional_quota(sqlite_session_factory, account_domain):
     with sqlite_session_factory() as session:
-        AccountService.create_account("n.e.w@gmail.com", "Original", "en-US", session=session)
+        account_domain.accounts.create_account("n.e.w@gmail.com", "Original", "en-US")
         with pytest.raises(AccountNormalizedEmailAlreadyInUseError):
-            AccountService.create_account(
-                "new+tag@googlemail.com", "Alias", "en-US", check_normalized_email=True, session=session
+            account_domain.accounts.create_account(
+                "new+tag@googlemail.com", "Alias", "en-US", check_normalized_email=True
             )
-        dependencies.get_license.return_value.seats.is_available.return_value = False
+        account_domain.policy.has_account_capacity.return_value = False
         with pytest.raises(SeatsLimitExceededError):
-            AccountService.create_account("another@example.com", "No seat", "en-US", session=session)
+            account_domain.accounts.create_account("another@example.com", "No seat", "en-US")
         assert session.scalar(select(func.count()).select_from(AccountMoneyExtend)) == 1
         assert session.scalar(select(func.count()).select_from(Account)) == 1
 
 
-def test_dingtalk_new_account_supplies_session_and_gets_quota(sqlite_session_factory, monkeypatch, app):
+def test_dingtalk_new_account_supplies_session_and_gets_quota(sqlite_session_factory, monkeypatch, app, account_domain):
     from types import SimpleNamespace
 
     from sqlalchemy.orm import scoped_session
@@ -170,39 +153,38 @@ def test_dingtalk_new_account_supplies_session_and_gets_quota(sqlite_session_fac
     monkeypatch.setattr(
         ding_talk_extend.TenantExtendService, "get_super_admin_tenant_id", lambda: SimpleNamespace(id=None)
     )
-    observed = []
-
-    def login(account, *, session, ip_address):
-        assert ip_address
-        assert session is sessions()
-        quota = session.scalar(select(AccountMoneyExtend).where(AccountMoneyExtend.account_id == account.id))
-        assert quota is not None
-        assert quota.used_quota == 0
-        assert quota.total_quota == 15
-        observed.append(account.id)
-        return "session-tokens"
-
-    monkeypatch.setattr(AccountService, "login", login)
+    account_domain.sessions.issue.return_value = "session-tokens"
+    monkeypatch.setitem(
+        app.extensions,
+        "application_services",
+        SimpleNamespace(accounts=SimpleNamespace(lifecycle=account_domain.accounts)),
+    )
     try:
         with app.test_request_context("/", environ_base={"REMOTE_ADDR": "127.0.0.1"}):
             assert ding_talk_extend.DingTalkService.auto_create_user("ding-id") == ("session-tokens", "")
-        assert len(observed) == 1
+        account = account_domain.repository.find_by_email("ding@example.com")
+        account_domain.sessions.issue.assert_called_once_with(account.id)
+        with sqlite_session_factory() as session:
+            quota = session.scalar(select(AccountMoneyExtend).where(AccountMoneyExtend.account_id == account.id))
+            assert quota is not None
+            assert quota.used_quota == 0
+            assert quota.total_quota == 15
     finally:
         sessions.remove()
 
 
-def test_disabled_registration_creates_neither_account_nor_quota(sqlite_session_factory, dependencies):
-    from services.errors.account import AccountNotFoundError
+def test_disabled_registration_creates_neither_account_nor_quota(sqlite_session_factory, account_domain):
+    from services.account_errors import AccountNotFoundError
 
-    dependencies.is_registration_allowed.return_value = False
+    account_domain.policy.is_registration_allowed.return_value = False
     with sqlite_session_factory() as session:
         with pytest.raises(AccountNotFoundError):
-            AccountService.create_account("disabled@example.com", "Disabled", "en-US", session=session)
+            account_domain.accounts.create_account("disabled@example.com", "Disabled", "en-US")
         assert session.scalar(select(func.count()).select_from(Account)) == 0
         assert session.scalar(select(func.count()).select_from(AccountMoneyExtend)) == 0
 
 
-def test_setup_late_failure_cleans_only_its_new_quota(sqlite_session_factory, monkeypatch):
+def test_setup_late_failure_cleans_only_its_new_quota(sqlite_session_factory, account_domain, monkeypatch):
     from uuid import uuid4
 
     unrelated_id = str(uuid4())
@@ -212,10 +194,9 @@ def test_setup_late_failure_cleans_only_its_new_quota(sqlite_session_factory, mo
     def fail_workspace(*_args, **_kwargs):
         raise RuntimeError("workspace failed")
 
-    monkeypatch.setattr(TenantService, "create_owner_tenant_if_not_exist", fail_workspace)
-    with sqlite_session_factory() as session:
-        with pytest.raises(ValueError, match="workspace failed"):
-            RegisterService.setup("new@example.com", "New", "password123", "127.0.0.1", "en-US", session=session)
+    monkeypatch.setattr(account_domain.provisioning, "create_owner_workspace", fail_workspace)
+    with pytest.raises(ValueError, match="workspace failed"):
+        _create("setup", sqlite_session_factory, account_domain)
     with sqlite_session_factory() as session:
         rows = session.scalars(select(AccountMoneyExtend)).all()
         assert len(rows) == 1

@@ -22,12 +22,15 @@ const navigation = createTestNavigation({ url: '/explore/apps' })
 const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 vi.unmock('react-i18next')
+vi.mock('@/i18n/locale-files', () => import('@/test/locale-files'))
 vi.mock('../app', () => ({ default: () => null }))
 vi.mock('../preview', () => ({ default: () => null }))
 vi.mock('../app-info', () => ({ default: () => null }))
 vi.mock('@/app/notifications', () => ({ toast: { error: vi.fn() } }))
 
 it('shows the unified error inside a dismissible trial dialog, retaining the parent page', async () => {
+  // Load the error view before the interaction so Vite's cold transform is outside the DOM wait.
+  await import('@/features/app-access-error/view')
   vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['en-US'])
   const i18n = createInstance()
   await i18n.init({

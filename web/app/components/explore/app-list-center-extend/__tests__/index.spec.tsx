@@ -1,11 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createTestNavigation } from '@/test/navigation'
 import { renderWithNuqs } from '@/test/nuqs-testing'
 import Apps from '..'
 
-const { push } = vi.hoisted(() => ({ push: vi.fn() }))
-vi.mock('@/next/navigation', () => ({ useRouter: () => ({ push }) }))
+const { NavigationProvider, router } = createTestNavigation()
 vi.mock('@/context/permission-state', async () => {
   const { createPermissionStateModuleMock } = await import('@/test/console/state-fixture')
   return createPermissionStateModuleMock(() => ({ workspacePermissionKeys: [] }))
@@ -56,7 +56,9 @@ const renderApps = (
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return renderWithNuqs(
     <QueryClientProvider client={client}>
-      <Apps />
+      <NavigationProvider>
+        <Apps />
+      </NavigationProvider>
     </QueryClientProvider>,
     { searchParams: options.searchParams },
   )
@@ -72,7 +74,7 @@ describe('installed app center', () => {
     await screen.findByText('Writer app')
     expect(screen.getAllByText('Writer app')).toHaveLength(1)
     await user.click(screen.getByRole('button', { name: 'extend.appCard.newConversation' }))
-    expect(push).toHaveBeenCalledWith('/installed/installed-writer')
+    expect(router.push).toHaveBeenCalledWith('/installed/installed-writer')
   })
 
   it('reads category from the URL and updates it through the category control', async () => {

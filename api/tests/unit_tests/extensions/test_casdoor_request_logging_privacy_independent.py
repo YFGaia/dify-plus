@@ -2,10 +2,11 @@
 
 import logging
 
-from extensions import ext_request_logging
 from flask import Flask, Response, request
-from tests.helpers.unit.config_override import apply_config_overrides
 from werkzeug.exceptions import BadRequest
+
+from extensions import ext_request_logging
+from tests.helpers.unit.config_override import apply_config_overrides
 
 SENTINEL = "F13_INDEPENDENT_SYNTHETIC_MARKER"
 
@@ -14,7 +15,7 @@ def test_malformed_config_body_and_error_response_are_omitted_from_signal_logs(m
     path = "/console/api/system-manage-extend/integration/casdoor/validate"
     apply_config_overrides(monkeypatch, ENABLE_REQUEST_LOGGING=True)
     caplog.set_level(logging.DEBUG, logger=ext_request_logging.logger.name)
-    monkeypatch.setattr(ext_request_logging, "get_trace_id_from_otel_context", lambda: "independent-trace")
+    monkeypatch.setattr(ext_request_logging, "get_trace_id", lambda: "independent-trace")
 
     app = Flask(__name__)
     app.config["TESTING"] = True
@@ -36,8 +37,8 @@ def test_malformed_config_body_and_error_response_are_omitted_from_signal_logs(m
     records = [r for r in caplog.records if r.name == ext_request_logging.logger.name]
     assert [record.levelno for record in records] == [logging.DEBUG, logging.INFO, logging.DEBUG]
     assert records[0].msg == "Received Request %s -> %s"
-    assert records[0].args == ("POST", path)
-    assert records[1].args[:3] == ("POST", path, 400)
+    assert records[0].args == ("POST", path.rsplit("/", 1)[0])
+    assert records[1].args[:3] == ("POST", path.rsplit("/", 1)[0], 400)
     assert isinstance(records[1].args[3], float)
     assert records[1].args[3] >= 0
     assert records[1].args[4] == "independent-trace"
@@ -74,8 +75,8 @@ def test_malformed_auth_callback_body_and_error_response_are_omitted_from_signal
     assert SENTINEL in response.get_data(as_text=True)
     records = [r for r in caplog.records if r.name == ext_request_logging.logger.name]
     assert len(records) == 3
-    assert records[0].args == ("POST", path)
-    assert records[1].args[:3] == ("POST", path, 400)
+    assert records[0].args == ("POST", path.rsplit("/", 1)[0])
+    assert records[1].args[:3] == ("POST", path.rsplit("/", 1)[0], 400)
     assert records[2].msg == "Response %s %s"
     for record in records:
         assert SENTINEL not in record.getMessage()

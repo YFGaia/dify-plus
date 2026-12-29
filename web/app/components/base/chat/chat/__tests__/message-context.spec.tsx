@@ -19,7 +19,6 @@ vi.mock('../answer', () => ({
 }))
 vi.mock('../question', () => ({ default: ({ item }: { item: ChatItem }) => <p>{item.content}</p> }))
 vi.mock('../chat-input-area', () => ({ default: () => null }))
-vi.mock('../chat-log-modals', () => ({ default: () => null }))
 
 const fetchMock = vi.fn<typeof fetch>()
 const restoreName = 'extend.configuration.restoreContext'

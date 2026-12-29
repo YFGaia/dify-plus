@@ -73,6 +73,7 @@ def seed(session, prior=None, *, existing=False, epoch=7):
             workspace_name=tenant.name,
             role="admin",
             requires_setup=True,
+            membership_exists=existing,
         ),
     )
 

@@ -520,6 +520,9 @@ class TestWorkspaceRepositoryCases:
 
         assert repository.member_workspace_ids("member") == ["w-old", "w-tie-a", "w-tie-b"]
         assert repository.member_workspace_ids("nobody") == []
+        assert repository.get_active_account_role(account_id="member", tenant_id="w-old") == TenantAccountRole.EDITOR
+        assert repository.get_active_account_role(account_id="member", tenant_id="w-archived") is None
+        assert repository.get_active_account_role(account_id="member", tenant_id="w-other") is None
 
     @staticmethod
     @pytest.mark.parametrize("status", [AccountStatus.BANNED, AccountStatus.CLOSED, AccountStatus.PENDING])
@@ -529,6 +532,7 @@ class TestWorkspaceRepositoryCases:
         repository = TestWorkspaceRepositoryCases._memberships(sqlite_session_factory, status)
 
         assert repository.member_workspace_ids("member") == []
+        assert repository.get_active_account_role(account_id="member", tenant_id="w-old") is None
 
     @staticmethod
     @pytest.fixture

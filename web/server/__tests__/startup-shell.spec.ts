@@ -20,6 +20,11 @@ describe('resolveStartupShell', () => {
     ['/datasets/1/documents', 'detail-expand'],
     ['/skills/1', undefined],
     ['/signin', 'auth'],
+    ['/signin/casdoor-result', 'auth'],
+    ['/signin/casdoor-logout', 'auth'],
+    ['/explore/apps-center-extend', 'main'],
+    ['/system-manage-extend/system-integration', 'main'],
+    ['/app/1/user_overview_extend', 'detail-expand'],
     ['/account/oauth/authorize', 'auth'],
     ['/account', undefined],
     ['/chat/token', undefined],
@@ -47,6 +52,20 @@ describe('resolveStartupShell', () => {
 
     expect(resolveStartupShell('/apps', new Headers({ host: 'web.test:3000' }))).toBe(shell)
   })
+
+  it('outlines the sign-in page without a session for console shell-none pages, but not 404 paths', () => {
+    Object.assign(env, {
+      NEXT_PUBLIC_COOKIE_DOMAIN: undefined,
+      NEXT_PUBLIC_API_PREFIX: '/console/api',
+    })
+    const unauthenticatedHeaders = new Headers({ host: 'web.test:3000' })
+
+    expect(resolveStartupShell('/skills/1', unauthenticatedHeaders)).toBe('auth')
+    expect(resolveStartupShell('/datasets/new/create', unauthenticatedHeaders)).toBe('auth')
+    expect(resolveStartupShell('/datasets/new/1/documents', unauthenticatedHeaders)).toBe('auth')
+    expect(resolveStartupShell('/collaboration-demo', unauthenticatedHeaders)).toBe('auth')
+    expect(resolveStartupShell('/nonexistent', unauthenticatedHeaders)).toBeUndefined()
+  })
 })
 
 it.each([
@@ -60,6 +79,9 @@ it.each([
   ['/datasets/1/pipeline', false],
   ['/datasets/1/hitTesting', false],
   ['/datasets/new/1/documents', false],
+  ['/datasets/new', false],
+  ['/datasets/1', false],
+  ['/app/1', false],
   ['/datasets/create', false],
   ['/apps', false],
 ])('draws a content panel for %s: %s', (pathname, expected) => {

@@ -1,11 +1,13 @@
 """Synthetic Flask signal regression cases for the bounded Casdoor body exclusion."""
 
 import logging
+from contextvars import Context
 
 import flask
 import pytest
-from extensions import ext_request_logging
 from flask import Flask, Request, Response
+
+from extensions import ext_request_logging
 from tests.helpers.unit.config_override import apply_config_overrides
 
 MANAGEMENT = "/console/api/system-manage-extend/integration/casdoor"
@@ -19,7 +21,7 @@ PROTECTED_PATHS = (MANAGEMENT, MANAGEMENT + "/", MANAGEMENT + "/validate", AUTH,
 def configured_logging(monkeypatch, caplog):
     apply_config_overrides(monkeypatch, ENABLE_REQUEST_LOGGING=True)
     caplog.set_level(logging.DEBUG, logger=ext_request_logging.logger.name)
-    monkeypatch.setattr(ext_request_logging, "get_trace_id_from_otel_context", lambda: "f13-trace")
+    monkeypatch.setattr(ext_request_logging, "get_trace_id", lambda: "f13-trace")
 
 
 def _app(path, *, body=JSON_BODY, content_type="application/json", status=200):
@@ -39,6 +41,8 @@ def _records(caplog):
 
 
 def _assert_private(caplog, path, status):
+    if path in PROTECTED_PATHS or path in (MANAGEMENT + "/missing", AUTH + "/missing"):
+        path = MANAGEMENT if path.startswith(MANAGEMENT) else AUTH
     records = _records(caplog)
     assert len(records) == 3
     for record in records:
@@ -120,7 +124,7 @@ def test_unmatched_and_wrong_method_descendants_stay_private(prefix, status, cap
 
 @pytest.mark.usefixtures("configured_logging")
 @pytest.mark.parametrize("path", PROTECTED_PATHS)
-def test_protected_signals_do_not_access_or_serialize_bodies(path, monkeypatch, caplog):
+def test_protected_signals_do_not_access_or_serialize_bodies(path, caplog):
     class UnreadableRequest(Request):
         @property
         def data(self):
@@ -130,9 +134,6 @@ def test_protected_signals_do_not_access_or_serialize_bodies(path, monkeypatch, 
         def get_data(self, *args, **kwargs):
             pytest.fail("response body was read")
 
-    def forbidden_json(*args, **kwargs):
-        pytest.fail("JSON parser or serializer was called")
-
     app = Flask(__name__)
     app.config["TESTING"] = True
     app.request_class = UnreadableRequest
@@ -140,8 +141,6 @@ def test_protected_signals_do_not_access_or_serialize_bodies(path, monkeypatch, 
         path, view_func=lambda: UnreadableResponse(JSON_BODY, mimetype="application/json"), methods=["POST"]
     )
     ext_request_logging.init_app(app)
-    monkeypatch.setattr(ext_request_logging.json, "loads", forbidden_json)
-    monkeypatch.setattr(ext_request_logging.json, "dumps", forbidden_json)
     assert app.test_client().post(path, data=JSON_BODY, content_type="application/json").status_code == 200
     _assert_private(caplog, path, 200)
 
@@ -158,31 +157,25 @@ def test_protected_signals_do_not_access_or_serialize_bodies(path, monkeypatch, 
         "/other" + AUTH,
     ],
 )
-def test_other_routes_and_prefix_lookalikes_keep_body_logs(path, caplog):
+def test_other_routes_and_prefix_lookalikes_also_hide_bodies(path, caplog):
     app = _app(path)
     response = app.test_client().post(path, data=JSON_BODY, content_type="application/json")
     assert response.status_code == 200
-    started, access, finished = _records(caplog)
-    assert "Request Body" in started.getMessage()
-    assert SENTINEL in started.getMessage()
-    assert SENTINEL in started.args[2]
-    assert access.args[:3] == ("POST", path, 200)
-    assert "Response Body" in finished.getMessage()
-    assert SENTINEL in finished.getMessage()
-    assert SENTINEL in finished.args[2]
+    _assert_private(caplog, path, 200)
 
 
 @pytest.mark.usefixtures("configured_logging")
-def test_finished_without_any_active_context_keeps_original_body_and_trace_fallback(monkeypatch, caplog):
-    assert not flask.has_request_context()
-    assert not flask.has_app_context()
-    monkeypatch.setattr(ext_request_logging, "get_trace_id_from_otel_context", lambda: None)
+def test_finished_without_any_active_context_omits_body_and_untrusted_trace_header(monkeypatch, caplog):
+    context = Context()
+    assert not context.run(flask.has_request_context)
+    assert not context.run(flask.has_app_context)
+    monkeypatch.setattr(ext_request_logging, "get_trace_id", lambda: "")
     response = Response(JSON_BODY, mimetype="application/json", headers={"X-Trace-Id": "fallback-trace"})
-    ext_request_logging._log_request_finished(None, response)
+    context.run(ext_request_logging._log_request_finished, None, response)
     access, finished = _records(caplog)
-    assert access.args == ("-", "-", 200, "-", "fallback-trace")
-    assert SENTINEL in finished.getMessage()
-    assert SENTINEL in finished.args[2]
+    assert access.args == ("-", "-", 200, "-", "")
+    assert SENTINEL not in finished.getMessage()
+    assert SENTINEL not in repr(finished.args)
 
 
 @pytest.mark.usefixtures("configured_logging")
@@ -209,7 +202,8 @@ def test_management_put_keeps_payload_for_controller_without_logging_it(caplog):
 
 @pytest.mark.usefixtures("configured_logging")
 def test_none_response_without_any_active_context_does_not_log(caplog):
-    assert not flask.has_request_context()
-    assert not flask.has_app_context()
-    ext_request_logging._log_request_finished(None, None)
+    context = Context()
+    assert not context.run(flask.has_request_context)
+    assert not context.run(flask.has_app_context)
+    context.run(ext_request_logging._log_request_finished, None, None)
     assert not _records(caplog)

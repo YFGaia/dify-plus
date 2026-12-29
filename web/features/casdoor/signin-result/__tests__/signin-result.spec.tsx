@@ -218,23 +218,10 @@ describe('one-use Casdoor result page with native Console transport', () => {
     expect(fetch).not.toHaveBeenCalled()
   })
 
-  it('does not consume during server rendering, metadata generation or repeated route render preparation', async () => {
+  it('does not consume during server rendering or repeated route render preparation', async () => {
     const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(response(payload))
     await loadFeature()
-    vi.doMock('@/i18n/translation', async () => {
-      const { withSelectorKey } = await import('@/test/i18n-mock')
-      return {
-        getTranslation: async () => ({
-          t: withSelectorKey((key) => en[key as keyof typeof en], 'extend'),
-        }),
-      }
-    })
-    const { default: Page, generateMetadata } =
-      await import('@/app/(auth)/signin/casdoor-result/page')
-    expect(await generateMetadata()).toEqual({
-      title: copy('casdoorSigninResult.title'),
-      referrer: 'no-referrer',
-    })
+    const { Component: Page } = await import('@/app/routes/auth/signin/casdoor-result.route')
     expect(renderToString(<Page />)).toContain(copy('casdoorSigninResult.loading'))
     expect(renderToString(<Page />)).not.toContain(handoff)
     expect(fetch).not.toHaveBeenCalled()
@@ -440,7 +427,7 @@ describe('one-use Casdoor result page with native Console transport', () => {
     vi.doMock('@/app/components/auth-shell/header', () => ({
       default: () => <header>Brand</header>,
     }))
-    const { default: Layout } = await import('@/app/(auth)/layout')
+    const { AuthShell: Layout } = await import('@/app/components/auth-shell')
     const { systemFeaturesQueryOptions } = await import('@/features/system-features/client')
     const queryClient = new QueryClient()
     const options = systemFeaturesQueryOptions()

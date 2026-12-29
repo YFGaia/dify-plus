@@ -270,7 +270,9 @@ class CasdoorSelfIdentityApi(Resource):
         200, "Private local observations", console_ns.models[CasdoorSelfIdentityStatusResponse.__name__]
     )
     @console_ns.response(400, "Invalid query", console_ns.models[CasdoorSelfErrorResponse.__name__])
+    @console_ns.response(401, "Request rejected", console_ns.models[CasdoorSelfErrorResponse.__name__])
     @console_ns.response(409, "Read conflict", console_ns.models[CasdoorSelfErrorResponse.__name__])
+    @console_ns.response(500, "Request failed", console_ns.models[CasdoorSelfErrorResponse.__name__])
     @console_ns.response(503, "Read unavailable", console_ns.models[CasdoorSelfErrorResponse.__name__])
     @console_account_admission(require_valid_enterprise_license=True)
     def get(self, request_context: RequestContext):

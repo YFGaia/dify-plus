@@ -8,15 +8,15 @@ import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { useState } from 'react'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
-import { createTrialAppDetailFixture } from '@/test/fixtures/app'
+import { createTrialAppDetailFixture } from '@/test/fixtures/trial-app'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import TryApp from '../index'
+// Compile the lazy Markdown renderer before the first streamed response reaches the DOM.
+import '@/app/components/base/markdown/streamdown-wrapper'
 
 const navigation = createTestNavigation({ url: '/apps' })
 const renderWithConsoleQuery = createRouterTestRenderer(

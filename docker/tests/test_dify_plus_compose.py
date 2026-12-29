@@ -23,8 +23,8 @@ class PlusComposeTests(unittest.TestCase):
         self.env = {key: os.environ[key] for key in ("PATH", "HOME") if key in os.environ}
         self.env.update({key: f"test-{index}" for index, key in enumerate(TOKENS)})
 
-    def render(self, overlay=None, missing=None):
-        command = ["docker", "compose", "--profile", "*", "-f", "dify-plus.yaml"]
+    def render(self, overlay=None, missing=None, *, base="dify-plus.yaml"):
+        command = ["docker", "compose", "--profile", "*", "-f", base]
         if overlay:
             command.extend(["-f", f"{overlay}.yaml"])
         result = subprocess.run(
@@ -36,6 +36,15 @@ class PlusComposeTests(unittest.TestCase):
             return
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)["services"]
+
+    def test_postgres_image_matches_upstream(self):
+        shutil.copyfile(DOCKER_DIR / "docker-compose.yaml", self.project / "upstream.yaml")
+        for source in (DOCKER_DIR / "envs").rglob("*.defaults"):
+            target = self.project / source.relative_to(DOCKER_DIR)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, target)
+        upstream = self.render(base="upstream.yaml")["db_postgres"]
+        self.assertEqual(self.render()["db_postgres"]["image"], upstream["image"])
 
     def test_missing_agent_secrets_block_startup(self):
         for name in TOKENS:
@@ -87,6 +96,20 @@ class PlusComposeTests(unittest.TestCase):
         self.assertEqual(migration["deploy"]["replicas"], 1)
         script = migration["command"][0]
         self.assertLess(script.index("flask db upgrade"), script.index("flask extend_db upgrade"))
+
+    def test_agent_call_settings_are_shared_by_api_workers_and_beat(self):
+        self.env.update(AGENT_CALL_CONCURRENT_LIMIT="3", ENABLE_AGENT_CALL_RECOVERY_TASK="false")
+        services = self.render()
+        for name in ("api", "worker", "worker_beat"):
+            env = services[name]["environment"]
+            self.assertEqual(env["AGENT_CALL_CONCURRENT_LIMIT"], "3")
+            self.assertEqual(env["AGENT_CALL_EXECUTION_TIMEOUT_SECONDS"], "900")
+            self.assertEqual(env["AGENT_CALL_DISPATCH_LEASE_SECONDS"], "120")
+            self.assertEqual(env["AGENT_CALL_RECOVERY_INTERVAL_SECONDS"], "5")
+            self.assertEqual(env["ENABLE_AGENT_CALL_RECOVERY_TASK"], "false")
+            self.assertNotIn("DIFY_BUILDER_ENABLED", env)
+            self.assertNotIn("ENABLE_DIFY_BUILDER_RECONCILER", env)
+        self.assertNotIn("SERVER_CONSOLE_API_URL", services["web"]["environment"])
 
     def test_chroma_uses_only_explicit_external_client_settings(self):
         services = self.render()

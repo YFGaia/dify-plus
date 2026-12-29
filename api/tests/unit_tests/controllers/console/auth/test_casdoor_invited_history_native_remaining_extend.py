@@ -7,7 +7,7 @@ adoption, consumption and D/F rows are produced by their original owners.
 from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import Mock
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
 import pytest
@@ -153,9 +153,12 @@ def test_actual_generation_zero_link_then_manager_adopt_before_public_invitation
     with Session(d.f.local.engine) as session:
         history = session.scalar(sa.select(CasdoorManagedMembershipExtend))
         assert history.desired_generation == 0 and history.source.value == "adopt"
+        assert session.scalar(sa.select(sa.func.count()).select_from(CasdoorIdentityExtend)) == 1
     case = public_invitation(d, monkeypatch)
+    issued = len(d.f.control.tokens)
     result = finish(case, new_attempt(case, token=case.token))
     assert result.status_code == 302 and result.location.endswith("/apps/invited"), getattr(d, "errors", ())
+    assert len(d.f.control.tokens) == issued + 2
 
 
 @pytest.mark.parametrize("writer", ["local-role", "withdraw", "regrant", "new-member"])
@@ -216,14 +219,32 @@ def test_actual_generation_zero_read_does_not_open_original_writer(lifecycle, mo
 
 
 def test_actual_namespace_reset_link_adopt_ordinary_then_public_invitation(lifecycle, monkeypatch):
+    from models.casdoor_extend import CasdoorSyncIntentExtend
+    from tests.unit_tests.controllers.console.auth.test_casdoor_restricted_result_extend import redeem
+    from tests.unit_tests.services.test_casdoor_namespace_reset_flow_extend import MODELS, rows
+
     d = lifecycle
     create_adoption(d, monkeypatch)
     ordinary(d, 1)
     with Session(d.f.local.engine) as session:
         assert len(tuple(session.scalars(sa.select(CasdoorIdentityExtend)))) == 2
+    # Ordinary login can reconcile archived history, but invitation admission requires one identity.
     case = public_invitation(d, monkeypatch)
+    models = (*MODELS, CasdoorSyncIntentExtend)
+    before = rows(d, models)
+    issued = len(d.f.control.tokens)
     result = finish(case, new_attempt(case, token=case.token))
-    assert result.status_code == 302 and result.location.endswith("/apps/invited"), getattr(d, "errors", ())
+    assert result.status_code == 302
+    location = urlsplit(result.location)
+    assert location.path == "/signin/casdoor-result"
+    denied = redeem(case.m, parse_qs(location.query)["handoff"][0])
+    assert denied.status_code == 200 and denied.json["code"] == "authorization_pending"
+    assert denied.json["retry_allowed"] is False
+    assert rows(d, models) == before
+    with Session(d.f.local.engine) as session:
+        assert session.scalars(sa.select(InvitationAuthorityIssuanceExtend.state)).one() == "issued"
+    assert len(d.f.control.tokens) == issued
+    assert not any(call[0] == adapters._INVITATION_CONSUME for call in case.wire.calls)
 
 
 @pytest.mark.parametrize("default_role", ["normal", "admin", "editor"])

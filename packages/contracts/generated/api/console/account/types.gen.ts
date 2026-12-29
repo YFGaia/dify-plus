@@ -655,7 +655,9 @@ export type GetAccountCasdoorIdentityData = {
 
 export type GetAccountCasdoorIdentityErrors = {
   400: CasdoorSelfErrorResponse | ErrorResponse
+  401: CasdoorSelfErrorResponse | ErrorResponse
   409: CasdoorSelfErrorResponse | ErrorResponse
+  500: CasdoorSelfErrorResponse | ErrorResponse
   503: CasdoorSelfErrorResponse | ErrorResponse
   default: ErrorResponse
 }

@@ -27,6 +27,7 @@ def test_login_configuration_materializes_only_public_fields(sqlite_session: Ses
     sqlite_session.commit()
     snapshot = SystemFeatureModel(
         deployment_edition=DeploymentEdition.COMMUNITY,
+        agent_tracing_api_collection_enabled=False,
         license=LicenseModel(status=LicenseStatus.ACTIVE, expired_at="2099-01-01"),
     )
     result = get_login_config_extend(snapshot, session=sqlite_session)
@@ -44,7 +45,10 @@ def test_login_configuration_materializes_only_public_fields(sqlite_session: Ses
 
 
 def test_empty_integrations_have_safe_defaults(sqlite_session: Session) -> None:
-    snapshot = SystemFeatureModel(deployment_edition=DeploymentEdition.COMMUNITY)
+    snapshot = SystemFeatureModel(
+        deployment_edition=DeploymentEdition.COMMUNITY,
+        agent_tracing_api_collection_enabled=False,
+    )
     result = get_login_config_extend(snapshot, session=sqlite_session)
     assert result.ding_talk is False
     assert result.is_custom_auth2 is False

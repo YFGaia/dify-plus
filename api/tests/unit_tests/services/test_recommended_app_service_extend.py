@@ -45,7 +45,6 @@ def context_db(sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> Sess
                 app_id=app_id,
                 mode=AppMode.CHAT,
                 name="Context",
-                inputs={},
                 from_source=ConversationFromSource.CONSOLE,
                 is_deleted=deleted,
             )

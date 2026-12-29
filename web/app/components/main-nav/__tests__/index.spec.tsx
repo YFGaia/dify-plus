@@ -13,7 +13,6 @@ import { createStore, Provider as JotaiProvider } from 'jotai'
 import { queryClientAtom } from 'jotai-tanstack-query'
 import Cookies from 'js-cookie'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
-import SystemManageLayout from '@/app/(console)/system-manage-extend/layout'
 import { DETAIL_SIDEBAR_COOKIE_NAME } from '@/app/components/detail-sidebar/cookie'
 import { LEARN_DIFY_HIDDEN_STORAGE_KEY } from '@/app/components/explore/learn-dify/storage'
 import { GotoAnything } from '@/app/components/goto-anything'
@@ -24,15 +23,14 @@ import {
   stepByStepTourSkipRecoveryVisibleAtom,
 } from '@/app/components/step-by-step-tour/state'
 import { toast } from '@/app/notifications'
+import SystemManageLayout from '@/app/routes/console/system-manage-extend/layout'
 import { getWorkspaceRoleFlags } from '@/context/app-context-normalizers'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { loginConfigQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithoutPricingWithoutRouter,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutPricingWithoutRouter } from '@/test/console/render'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
 import { createStepByStepTourService } from '@/test/fixtures/onboarding'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'

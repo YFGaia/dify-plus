@@ -218,7 +218,7 @@ def test_sql_failure_never_publishes_or_retries(sqlite_session_factory, monkeypa
                     original_commit()
                 raise RuntimeError("private raw database failure")
 
-            monkeypatch.setattr(sqlite_session_factory.class_, "commit", fail_commit)
+            monkeypatch.setattr(session, "commit", fail_commit)
         elif failure == "flush":
             original_flush = session.flush
 

@@ -2,6 +2,7 @@
 
 import re
 from dataclasses import FrozenInstanceError, dataclass, fields
+from functools import cache
 from io import BytesIO
 from unittest.mock import MagicMock, patch
 from uuid import UUID
@@ -54,10 +55,18 @@ def certificate():
     return fixtures.certificate.__wrapped__()
 
 
+@cache
+def _display_app():
+    app = Flask(__name__)
+    app.config.update(TESTING=True, SERVER_NAME="display.example.test")
+    app.register_blueprint(bp)
+    return app
+
+
 @pytest.fixture
 def harness(database, monkeypatch):
     factory, workspace_id = database
-    actor = fixtures.actor.__wrapped__()
+    actor = fixtures.actor.__wrapped__(database)
     monkeypatch.setattr(dify_config, "SECRET_KEY", "synthetic-display-deployment-key")
     monkeypatch.setattr(dify_config, "CASDOOR_CONFIG_ADMIN_ACCOUNT_IDS", actor.id)
     monkeypatch.setattr(dify_config, "RBAC_ENABLED", False)
@@ -69,11 +78,9 @@ def harness(database, monkeypatch):
             initialization_password="",
             redis=redis,
         )
-    app = Flask(__name__)
-    app.config.update(TESTING=True, SERVER_NAME="display.example.test")
-    app.extensions["application_services"] = registry
-    app.register_blueprint(bp)
-    app.login_manager = MagicMock()
+    app = _display_app()
+    monkeypatch.setitem(app.extensions, "application_services", registry)
+    monkeypatch.setattr(app, "login_manager", MagicMock(), raising=False)
     app.login_manager.load_user_from_request_context.side_effect = AssertionError("unexpected authentication")
     app.login_manager.unauthorized.side_effect = AssertionError("unexpected authentication")
     redis.reset_mock()
@@ -230,7 +237,7 @@ def test_bad_draft_does_not_change_active_display(harness, certificate, bad_draf
         ("archived", 409, "config_conflict"),
     ],
 )
-def test_invalid_active_metadata_fails_safely(harness, certificate, fault, status, code, request, caplog):
+def test_invalid_active_metadata_fails_safely(harness, certificate, fault, status, code, request, caplog, monkeypatch):
     revision_id = seed(harness, certificate)
     with harness.factory.begin() as session:
         integration = session.scalar(sa.select(CasdoorIntegrationExtend))
@@ -267,7 +274,25 @@ def test_invalid_active_metadata_fails_safely(harness, certificate, fault, statu
                 .where(CasdoorConfigRevisionExtend.id == revision_id)
                 .values(**revision_values)
             )
-    request.getfixturevalue("readonly")
+    statements = request.getfixturevalue("readonly")
+    if fault in {"namespace-core", "namespace-fingerprint", "digest", "policy-shape"} or fault.endswith("-json"):
+        # Public metadata intentionally ignores private configuration. The full reader must still reject it.
+        success(harness.client.get(PATH), enabled=True)
+        for field in (
+            "client_id",
+            "core_fingerprint",
+            "config_digest",
+            "policy_json",
+            "mappings_json",
+            "certificates_json",
+        ):
+            assert all(field not in statement for statement in statements)
+
+        def full_display():
+            with harness.factory() as session:
+                return harness.owner._repository(session).display()
+
+        monkeypatch.setattr(harness.owner, "display", full_display)
     first = harness.client.get(PATH)
     second = harness.client.get(PATH)
     error_response(first, code, status)
@@ -328,14 +353,18 @@ def test_method_matrix_never_runs_get(harness, method, readonly, monkeypatch):
 def test_original_key_and_sql_errors_are_safe(harness, failure, readonly, monkeypatch, caplog):
     if failure == "empty-key":
         monkeypatch.setattr(harness.owner, "_secret_key", "")
+        success(harness.client.get(PATH))
+        with harness.factory() as session, pytest.raises(CryptoError):
+            harness.owner._repository(session)
+        assert not caplog.records
+        return
     else:
 
         def driver_failure(*args, **kwargs):
             raise sa.exc.OperationalError("synthetic-sql-secret", {}, RuntimeError("synthetic-driver-private"))
 
-        monkeypatch.setattr(Session, "scalar", driver_failure)
-    expected = ("invalid_transaction", 400) if failure == "empty-key" else ("provider_unavailable", 503)
-    error_response(harness.client.get(PATH), *expected)
+        monkeypatch.setattr(Session, "execute", driver_failure)
+    error_response(harness.client.get(PATH), "provider_unavailable", 503)
     assert not caplog.records
 
 
@@ -373,7 +402,7 @@ def test_exact_known_error_mapping_and_unknown_properties_are_never_inspected(ha
         def fail(*args, error=fault, **kwargs):
             raise error
 
-        monkeypatch.setattr(Session, "scalar", fail)
+        monkeypatch.setattr(Session, "execute", fail)
         expected = format_public_error(fault.code if type(fault) is CasdoorConfigurationError else fault)
         error_response(harness.client.get(PATH), expected.code.value, expected.status)
     assert not caplog.records
@@ -422,10 +451,15 @@ def test_actual_openapi_public_get_original_response_refs(harness):
     expected = {"200": "CasdoorDisplayResponse", "400": "CasdoorResultResponse", "409": "CasdoorResultResponse"}
     for status, model in expected.items():
         schema = operation["responses"][status]["content"]["application/json"]["schema"]
-        assert schema == {"$ref": "#/components/schemas/" + model}
+        expected_schema = {"$ref": "#/components/schemas/" + model}
+        if status != "200":
+            expected_schema = {"anyOf": [expected_schema, {"$ref": "#/components/schemas/ErrorResponse"}]}
+        assert schema == expected_schema
     schema = document["components"]["schemas"]["CasdoorDisplayResponse"]
     assert set(schema["properties"]) == {"enabled", "button_text", "start_path"}
     assert schema["properties"]["start_path"]["const"] == "/console/api/auth/casdoor/login"
-    assert not any(
-        "casdoor" in key.lower() for key in document["components"]["schemas"]["SystemFeatureModel"]["properties"]
-    )
+    feature_ref = document["paths"]["/system-features"]["get"]["responses"]["200"]["content"]["application/json"][
+        "schema"
+    ]["$ref"]
+    features = document["components"]["schemas"][feature_ref.rsplit("/", 1)[-1]]
+    assert not any("casdoor" in key.lower() for key in features["properties"])

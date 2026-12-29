@@ -664,8 +664,8 @@ def test_schema_closed_query_and_original_profile_unchanged():
     assert "CasdoorSelfIdentityStatusResponse" in console_ns.models
 
 
-@pytest.mark.parametrize("suffix,protected", [("", True), ("/child", True), ("-lookalike", False), ("other", False)])
-def test_actual_debug_signals_never_read_protected_bodies(monkeypatch, caplog, suffix, protected):
+@pytest.mark.parametrize("suffix", ["", "/child", "-lookalike", "other"])
+def test_actual_debug_signals_never_read_bodies(monkeypatch, caplog, suffix):
     app = Flask(__name__)
     marker = "SYNTHETIC_PRIVATE_BODY"
     path = PATH + suffix
@@ -675,25 +675,17 @@ def test_actual_debug_signals_never_read_protected_bodies(monkeypatch, caplog, s
         return Response('{"value":"' + marker + '"}', mimetype="application/json")
 
     monkeypatch.setattr(dify_config, "ENABLE_REQUEST_LOGGING", True)
-    monkeypatch.setattr(ext_request_logging, "get_trace_id_from_otel_context", lambda: None)
     ext_request_logging.init_app(app)
     caplog.set_level(logging.DEBUG, logger=ext_request_logging.logger.name)
-    original_request_data = app.request_class.get_data
-    original_response_data = Response.get_data
 
-    def request_data(self, *args, **kwargs):
-        assert not protected
-        return original_request_data(self, *args, **kwargs)
+    def unreadable(*_args, **_kwargs):
+        pytest.fail("debug logging read a body")
 
-    def response_data(self, *args, **kwargs):
-        assert not protected
-        return original_response_data(self, *args, **kwargs)
-
-    monkeypatch.setattr(app.request_class, "get_data", request_data)
-    monkeypatch.setattr(Response, "get_data", response_data)
+    monkeypatch.setattr(app.request_class, "get_data", unreadable)
+    monkeypatch.setattr(Response, "get_data", unreadable)
     response = app.test_client().post(path, data='{"value":"' + marker + '"}', content_type="application/json")
     assert response.status_code == 200
-    assert (marker not in caplog.text) is protected
+    assert marker not in caplog.text
     records = [r for r in caplog.records if r.name == ext_request_logging.logger.name]
     assert len(records) == 3
 
@@ -909,7 +901,7 @@ def test_native_setup_rejection_remains_before_account_read(http, monkeypatch):
 
 
 def test_actual_original_profile_response_still_uses_original_owner(http):
-    from fields.member_fields import AccountResponse
+    from fields.member_fields import AccountProfileResponse
 
     account = http.storage.account
     calls = []
@@ -918,7 +910,7 @@ def test_actual_original_profile_response_still_uses_original_owner(http):
     )
     response = http.client.get("/console/api/account/profile", headers=http.headers)
     assert response.status_code == 200
-    assert response.json == AccountResponse.model_validate(account, from_attributes=True).model_dump(mode="json")
+    assert response.json == AccountProfileResponse.model_validate(account, from_attributes=True).model_dump(mode="json")
     assert calls[0].account_id == uid(1)
     assert "casdoor" not in json.dumps(response.json)
     assert response.headers.get("Cache-Control") != "no-store"

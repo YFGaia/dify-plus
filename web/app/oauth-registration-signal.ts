@@ -1,4 +1,4 @@
-import { isEndUserSignIn } from './(auth)/signin/_utils/end-user-login'
+import { isEndUserSignIn } from './routes/auth/signin/utils/end-user-login'
 import {
   ATTRIBUTION_KEYS,
   clearOAuthRegistrationSignal,

@@ -1,10 +1,16 @@
 # Dify-Plus
 
-用 Agent 处理需要判断的任务，用工作流规定下一步。Dify-Plus 基于 **Dify 1.21.1**，在同一个 Console 内提供应用开发、知识检索、企业登录、空间权限、应用分发和个人额度管理。
+用 Agent 处理需要判断的任务，用工作流规定下一步。Dify-Plus 基于 [Dify 主干 f6318ec192](https://github.com/langgenius/dify/commit/f6318ec192409e14d4762f4ba55f0b70e003cc11)，在同一个 Console 内提供应用开发、知识检索、企业登录、空间权限、应用分发和个人额度管理。
 
 [启用新版 Agent](docs/dify-plus/二开部署配置与运维说明.md#启用新版-agent-与开发工具) · [部署与升级](docs/dify-plus/二开部署配置与运维说明.md) · [全部文档](docs/dify-plus/README.md) · [GitHub 发布记录](https://github.com/YFGaia/dify-plus/releases) · [上游文档](https://docs.dify.ai/zh/home)
 
-> **Dify-Plus 1.21.1** · 本仓库的 Compose 默认关闭新版 Agent。启用时请设置 `NEXT_PUBLIC_ENABLE_AGENT_V2=true`。已有部署请先阅读[升级与恢复](docs/dify-plus/二开部署配置与运维说明.md#已有环境升级与恢复)，特别是旧 Chroma 数据、工作流暂停任务和计费迁移。
+> **[主干升级说明](docs/dify-plus/releases/main-20261230.md) · 尚未发布** · 本仓库的 Compose 默认关闭新版 Agent。启用时请设置 `NEXT_PUBLIC_ENABLE_AGENT_V2=true`。已有部署请先阅读[升级与恢复](docs/dify-plus/二开部署配置与运维说明.md#已有环境升级与恢复)，特别是旧 Chroma 数据、工作流暂停任务和计费迁移。
+
+## 多租户与多工作空间
+
+**许可范围** · Dify 官方主分支已采用标准 Apache 2.0。使用该许可覆盖的源码，企业可以按部门或客户设置独立工作空间，也可以对外运营多租户 SaaS，无需再为多租户用途单独取得 Dify 书面授权。[查看官方变更](https://github.com/langgenius/dify/pull/49841)
+
+**版本计划** · Dify-Plus 计划在下一版本开放创建多个工作空间的功能。上游 [Dify 1.21.1](https://github.com/langgenius/dify/blob/1.21.1/LICENSE) 仍要求多租户运营取得书面授权。已有部署请先核对所用版本的[许可证与合同](#许可证与上游)。
 
 ## 新版 Agent 能做什么
 
@@ -28,10 +34,9 @@ flowchart LR
 
 Dify-Plus 在 Console 发起 Agent 对话和完成构建时检查当前账号余额。工具调用上限控制次数，个人额度控制费用。启用新版入口后，旧版 Agent 应用不会自动转换。
 
-## 1.21.1 的其他开发入口
+## 其他开发入口
 
 - **直接改画布**。在 Workflow 或 Chatflow 选择 **Point and Talk**，点选节点或空白处，用文字描述修改。配置默认语音转文字模型后也可按住说话。修改落在草稿，可撤销。
-- **从需求生成草稿**。按需启用 Dify App Builder（Alpha），在工作室描述目标，审阅计划后生成可编辑的 Workflow 或 Chatflow。
 - **从本地开发工具构建和测试**。通过 [Dify 插件（Beta）](connectors/agent-plugin/README.md) 连接 Codex 或 Claude Code，创建应用、测试草稿，确认后发布。也可通过「账号 → 通过 MCP 接入 Agent」授权客户端，限定空间与读写范围。
 - **调用外部 Agent**。按需接入 A2A 服务，核对 Agent Card，测试连接，再把外部任务作为异步步骤放进工作流。需要专用 worker。
 - **迁移与排查**。用 `.ifpkg` 一起迁移应用和受支持的内嵌 Agent、Skill、工作流工具。在运行记录中展开嵌套工作流，定位具体失败步骤。
@@ -166,4 +171,4 @@ WebApp 登录控制独立于服务 API 密钥鉴权。具有应用监控权限�
 
 ## 许可证与上游
 
-本项目基于 [Dify](https://github.com/langgenius/dify)，遵循仓库内的 [Dify Open Source License](LICENSE)（基于 Apache 2.0，并附加条件）。部署、分发和商业使用前请阅读许可证。上游项目的品牌、社区和安全联系渠道归原项目所有。
+本项目基于 [Dify](https://github.com/langgenius/dify)，已同步[上游许可变更](https://github.com/langgenius/dify/pull/49841)。请阅读 [Apache License 2.0](LICENSE) 和 [NOTICE](NOTICE)。再分发时须保留适用声明并标明修改。商标、单独授权的组件、此前发布的版本及既有合同按各自适用条款处理。

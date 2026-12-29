@@ -2,6 +2,7 @@
 
 import pytest
 import sqlalchemy as sa
+from configs import dify_config
 from core.helper import ssrf_proxy
 from extensions.ext_application_services import ApplicationServices
 from services.casdoor_local_http_service_extend import CasdoorLocalHttpService
@@ -17,6 +18,8 @@ def test_enabled_display_does_not_make_original_login_ready(harness, certificate
     assert type(harness.registry) is ApplicationServices
     assert type(harness.registry.casdoor_local_http) is CasdoorLocalHttpService
 
+    # RBAC mode prevents local coordinator admission before opening its database session.
+    monkeypatch.setattr(dify_config, "RBAC_ENABLED", True)
     displayed = harness.client.get(DISPLAY_PATH)
     success(displayed, enabled=True, button="Visible Casdoor")
 

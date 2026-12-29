@@ -6,6 +6,7 @@ Redis wire models and synthetic signed provider data are not live SSO evidence.
 
 import logging
 from dataclasses import replace
+from functools import cache
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
@@ -31,6 +32,15 @@ PREFIX = auth.COOKIE_PATH
 HOST = "console.example.test"
 
 
+@cache
+def _console_app():
+    app = Flask(__name__)
+    app.config.update(TESTING=True, SERVER_NAME=HOST)
+    app.register_blueprint(bp)
+    ext_request_logging.init_app(app)
+    return app
+
+
 @pytest.fixture
 def mounted(http_flow, monkeypatch):
     f = http_flow
@@ -50,11 +60,8 @@ def mounted(http_flow, monkeypatch):
         redis=f.redis,
     )
     assert type(services) is ApplicationServices
-    app = Flask(__name__)
-    app.config.update(TESTING=True, SERVER_NAME=HOST)
-    app.extensions["application_services"] = replace(services, casdoor_local_http=f.service)
-    app.register_blueprint(bp)
-    ext_request_logging.init_app(app)
+    app = _console_app()
+    monkeypatch.setitem(app.extensions, "application_services", replace(services, casdoor_local_http=f.service))
     return SimpleNamespace(app=app, client=app.test_client(), f=f, services=services)
 
 
@@ -158,9 +165,12 @@ def test_registered_schema_and_query_documentation(mounted):
         operation = schema["paths"]["/auth/casdoor/" + suffix]["get"]
         assert operation["security"] == []
         assert all(parameter["in"] == "query" for parameter in operation["parameters"])
-        assert operation["responses"]["429"]["content"]["application/json"]["schema"]["$ref"].endswith(
-            "CasdoorResultResponse"
-        )
+        assert operation["responses"]["429"]["content"]["application/json"]["schema"] == {
+            "anyOf": [
+                {"$ref": "#/components/schemas/CasdoorResultResponse"},
+                {"$ref": "#/components/schemas/ErrorResponse"},
+            ]
+        }
     assert "CasdoorLoginQuery" in api.models
 
 
@@ -460,7 +470,8 @@ def test_cancellation_same_primary_no_response_cookie_not_physically_cleared(mou
     assert all(cookie(m, name).value == value for name, value in old.items())
 
 
-def test_original_production_gate_missing_proof_zero_io(mounted):
+def test_production_gate_rejects_unsupported_rbac_mode_before_io(mounted, monkeypatch):
+    monkeypatch.setattr(dify_config, "RBAC_ENABLED", True)
     m = mounted
     assert type(m.services.casdoor_local_http) is CasdoorLocalHttpService
     m.app.extensions["application_services"] = m.services

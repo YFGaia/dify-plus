@@ -338,6 +338,7 @@ class AgentAppGenerator(MessageBasedAppGenerator):
                     message_id=message.id,
                     model_name=application_generate_entity.model_conf.model,
                     queue_manager=queue_manager,
+                    app_task_id=application_generate_entity.task_id,
                     files=list(application_generate_entity.files),
                     image_detail_config=image_detail_config,
                     session_scope_snapshot_id=application_generate_entity.agent_session_scope_config_version_id,
@@ -388,9 +389,11 @@ class AgentAppGenerator(MessageBasedAppGenerator):
     @staticmethod
     def _build_runner(*, payer_account_id: str | None) -> AgentAppRunner:
         """Bind the admitted payer to this turn's worker without sending it to the Agent backend."""
+        from extensions.ext_application_services import application_agent_call_launch
+
         return AgentAppRunner(
             payer_account_id=payer_account_id,
-            request_builder=AgentAppRuntimeRequestBuilder(),
+            request_builder=AgentAppRuntimeRequestBuilder(call_launch=application_agent_call_launch()),
             agent_backend_client=create_agent_backend_run_client(
                 base_url=dify_config.AGENT_BACKEND_BASE_URL,
                 api_token=dify_config.AGENT_BACKEND_API_TOKEN,

@@ -224,4 +224,4 @@ To protect your privacy, please avoid posting security issues on GitHub. Instead
 
 ## License
 
-This repository is licensed under the [Dify Open Source License](LICENSE), based on Apache 2.0 with additional conditions.
+See the [Apache License, Version 2.0](LICENSE) and [NOTICE](NOTICE).

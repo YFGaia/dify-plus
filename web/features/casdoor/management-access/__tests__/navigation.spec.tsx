@@ -4,8 +4,8 @@ import { act, render as renderWithoutRouter, screen, waitFor, within } from '@te
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import SystemManageLayout from '@/app/(console)/system-manage-extend/layout'
-import SystemIntegrationPage from '@/app/(console)/system-manage-extend/system-integration/page'
+import SystemManageLayout from '@/app/routes/console/system-manage-extend/layout'
+import SystemIntegrationPage from '@/app/routes/console/system-manage-extend/system-integration/page'
 import SystemManageNavExtend from '@/app/components/main-nav/components/system-manage-nav-extend'
 import { logoutMutationOptions } from '@/service/common-queries'
 import { consoleQuery } from '@/service/console'
@@ -24,10 +24,10 @@ vi.mock('@/config', async (original) => ({
   ...(await original<typeof import('@/config')>()),
   API_PREFIX: 'https://console.example.test/console/api',
 }))
-vi.mock('@/app/(console)/system-manage-extend/system-integration/dingtalk-config', () => ({
+vi.mock('@/app/routes/console/system-manage-extend/system-integration/dingtalk-config', () => ({
   default: () => <div>DingTalk boundary</div>,
 }))
-vi.mock('@/app/(console)/system-manage-extend/system-integration/oauth2-config', () => ({
+vi.mock('@/app/routes/console/system-manage-extend/system-integration/oauth2-config', () => ({
   default: () => <div>OAuth2 boundary</div>,
 }))
 

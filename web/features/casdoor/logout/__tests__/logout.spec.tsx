@@ -2,7 +2,7 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import AccountMenu from '@/app/components/header/account-menu'
 import { createAccountProfileQueryClient } from '@/test/console/account-profile'
-import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/render'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 
 const { transport, legacyPost, resetUser, events } = vi.hoisted(() => ({

@@ -31,6 +31,7 @@ from .agent import (
     WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
+from .agent_call import AgentCall, AgentCallContext, AgentCallMessage, AgentCallParentRun
 from .agent_sandbox_usage import AgentSandboxExecution, AgentSandboxUsageEvent
 from .api_based_extension import APIBasedExtension, APIBasedExtensionPoint
 from .application_trace import ApplicationTraceBatch, ApplicationTraceInvocation, ApplicationTraceRun
@@ -50,6 +51,7 @@ from .comment import (
     WorkflowCommentMention,
     WorkflowCommentReply,
 )
+from .composer_candidate import ComposerCandidateOperation, ComposerDraftRevision
 from .credential_permission import CredentialPermission
 from .credential_permission import CredentialType as CredentialPermissionType
 from .dataset import (
@@ -69,17 +71,6 @@ from .dataset import (
     TidbAuthBinding,
     Whitelist,
 )
-from .dify_builder import (
-    DifyBuilderCheckpoint,
-    DifyBuilderConversationItem,
-    DifyBuilderRun,
-    DifyBuilderSession,
-    DifyBuilderSessionCommit,
-    DifyBuilderSnapshot,
-    DifyBuilderTestInput,
-)
-from .dify_builder_cognition_policy import DifyBuilderCognitionPolicy
-from .dify_builder_material import DifyBuilderMaterial
 from .end_user_connection import AppConnection, EndUserConnection, SessionConnection
 from .engine import db  # Fork model compatibility export.
 from .enums import (
@@ -314,6 +305,10 @@ __all__ = [
     "AccountTrialAppRecord",
     "AccountWebApp",
     "Agent",
+    "AgentCall",
+    "AgentCallContext",
+    "AgentCallMessage",
+    "AgentCallParentRun",
     "AgentConfigDraft",
     "AgentConfigDraftType",
     "AgentConfigRevision",
@@ -365,6 +360,8 @@ __all__ = [
     "CasdoorValidationExtend",
     "CeleryTask",
     "CeleryTaskSet",
+    "ComposerCandidateOperation",
+    "ComposerDraftRevision",
     "ContactSubjectType",
     "Conversation",
     "ConversationVariable",
@@ -384,15 +381,6 @@ __all__ = [
     "DatasetRetrieverResource",
     "DatasourceOauthParamConfig",
     "DatasourceProvider",
-    "DifyBuilderCheckpoint",
-    "DifyBuilderCognitionPolicy",
-    "DifyBuilderConversationItem",
-    "DifyBuilderMaterial",
-    "DifyBuilderRun",
-    "DifyBuilderSession",
-    "DifyBuilderSessionCommit",
-    "DifyBuilderSnapshot",
-    "DifyBuilderTestInput",
     "DifySetup",
     "Document",
     "DocumentSegment",

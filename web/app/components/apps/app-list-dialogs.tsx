@@ -52,8 +52,6 @@ export function AppListDialogs({ handles }: { handles: AppListDialogHandles }) {
   const permissionContext = useAtomValue(permissionContextAtom)
   const editNameRef = useRef<HTMLInputElement>(null)
   const duplicateNameRef = useRef<HTMLInputElement>(null)
-  const editPreparingRef = useRef(false)
-  const duplicatePreparingRef = useRef(false)
   const edit = useMutation(
     consoleQuery.apps.byAppId.put.mutationOptions({
       meta: { errorToast: false },
@@ -125,12 +123,7 @@ export function AppListDialogs({ handles }: { handles: AppListDialogHandles }) {
         handle={handles.edit}
         disablePointerDismissal
         onOpenChange={(open, details) => {
-          if (
-            !open &&
-            (edit.isPending || editPreparingRef.current) &&
-            details.reason !== 'imperative-action'
-          )
-            details.cancel()
+          if (!open && edit.isPending && details.reason !== 'imperative-action') details.cancel()
         }}
         onOpenChangeComplete={(open) => {
           if (!open) edit.reset()
@@ -144,9 +137,6 @@ export function AppListDialogs({ handles }: { handles: AppListDialogHandles }) {
                 nameInputRef={editNameRef}
                 operation="edit"
                 isPending={edit.isPending}
-                onPreparingChange={(preparing) => {
-                  editPreparingRef.current = preparing
-                }}
                 error={getErrorMessage(edit.error)}
                 onSubmit={(body) => {
                   if (edit.isPending) return
@@ -163,12 +153,7 @@ export function AppListDialogs({ handles }: { handles: AppListDialogHandles }) {
       <Dialog
         handle={handles.duplicate}
         onOpenChange={(open, details) => {
-          if (
-            !open &&
-            (copy.isPending || duplicatePreparingRef.current) &&
-            details.reason !== 'imperative-action'
-          )
-            details.cancel()
+          if (!open && copy.isPending && details.reason !== 'imperative-action') details.cancel()
         }}
         onOpenChangeComplete={(open) => {
           if (!open) copy.reset()
@@ -182,9 +167,6 @@ export function AppListDialogs({ handles }: { handles: AppListDialogHandles }) {
                 nameInputRef={duplicateNameRef}
                 operation="duplicate"
                 isPending={copy.isPending}
-                onPreparingChange={(preparing) => {
-                  duplicatePreparingRef.current = preparing
-                }}
                 error={getErrorMessage(copy.error)}
                 onSubmit={({ name, icon_type, icon, icon_background }) => {
                   if (copy.isPending) return

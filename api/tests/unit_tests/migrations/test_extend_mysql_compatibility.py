@@ -170,3 +170,28 @@ def test_mysql_category_downgrade_matches_original_schema():
     assert any("`table` VARCHAR(255) NOT NULL" in sql for sql in creates)
     assert len(indexes) == 4
     assert all("IF NOT EXISTS" not in sql for sql in indexes)
+
+
+def test_account_money_downgrade_restores_non_unique_index_and_preserves_rows():
+    """Downgrade without an earlier upgrade in this process, including a missing legacy table."""
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    migration = _load("add_account_money_extend_unique_constraint")
+    engine = sa.create_engine("sqlite://")
+    with engine.begin() as connection, Operations.context(MigrationContext.configure(connection)):
+        migration.downgrade()
+        assert not sa.inspect(connection).has_table("account_money_extend")
+        connection.exec_driver_sql(
+            "CREATE TABLE account_money_extend (id TEXT PRIMARY KEY, account_id TEXT, "
+            "CONSTRAINT idx_account_money_account_id_unique UNIQUE (account_id))"
+        )
+        connection.exec_driver_sql("INSERT INTO account_money_extend VALUES ('original', 'account')")
+        migration.downgrade()
+        indexes = sa.inspect(connection).get_indexes("account_money_extend")
+        assert [(index["name"], index["column_names"], bool(index["unique"])) for index in indexes] == [
+            ("idx_account_money_account_id", ["account_id"], False)
+        ]
+        connection.exec_driver_sql("INSERT INTO account_money_extend VALUES ('next', 'account')")
+        assert set(connection.exec_driver_sql("SELECT id FROM account_money_extend").scalars()) == {"original", "next"}
+    engine.dispose()

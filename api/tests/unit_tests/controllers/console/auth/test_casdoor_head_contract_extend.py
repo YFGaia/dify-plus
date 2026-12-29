@@ -26,6 +26,23 @@ def console_openapi():
         yield finalize_openapi_payload(payload)
 
 
+def _assert_response_models(operation, statuses, success_model):
+    responses = operation["responses"]
+    assert set(responses) == statuses | {"default"}
+    generic = {"$ref": "#/components/schemas/ErrorResponse"}
+    for status, response in responses.items():
+        if status in {"302", "303"}:
+            assert "content" not in response
+            continue
+        if status == "default":
+            schema = generic
+        elif status == "200":
+            schema = {"$ref": f"#/components/schemas/{success_model}"}
+        else:
+            schema = {"anyOf": [{"$ref": "#/components/schemas/CasdoorResultResponse"}, generic]}
+        assert response["content"] == {"application/json": {"schema": schema}}
+
+
 @pytest.mark.parametrize("route", ["login", "callback", "result"])
 def test_non_business_methods_are_absent_from_real_export(console_openapi, route):
     operation = console_openapi["paths"][f"/auth/casdoor/{route}"]
@@ -44,6 +61,7 @@ def test_non_business_methods_are_absent_from_real_export(console_openapi, route
             None,
             {
                 "init": (False, {"type": "string", "pattern": "^[A-Za-z0-9_-]{43}$"}),
+                "invite_token": (False, {"type": "string", "minLength": 1, "maxLength": 512}),
                 "locale": (False, {"type": "string", "maxLength": 64}),
                 "return_path": (False, {"type": "string", "maxLength": 2048}),
                 "timezone": (False, {"type": "string", "maxLength": 64}),
@@ -90,7 +108,7 @@ def test_get_contracts_keep_status_models_and_query_constraints(
     assert operation["operationId"] == operation_id
     assert operation["security"] == []
     assert "requestBody" not in operation
-    assert set(operation["responses"]) == statuses
+    _assert_response_models(operation, statuses, success_model)
     parameters = operation.get("parameters", [])
     assert len(parameters) == len(queries)
     assert {parameter["name"] for parameter in parameters} == set(queries)
@@ -99,14 +117,6 @@ def test_get_contracts_keep_status_models_and_query_constraints(
         assert parameter["in"] == "query"
         assert parameter["required"] is required
         assert parameter["schema"] == schema
-    for status, response in operation["responses"].items():
-        if status in {"302", "303"}:
-            assert "content" not in response
-        else:
-            model = success_model if status == "200" else "CasdoorResultResponse"
-            assert response["content"] == {
-                "application/json": {"schema": {"$ref": f"#/components/schemas/{model}"}},
-            }
 
 
 def test_restricted_result_success_schema_stays_closed(console_openapi):
@@ -136,12 +146,7 @@ def test_display_options_hidden_keeps_head_and_minimal_get_contract(console_open
         assert operation["security"] == []
         assert operation.get("parameters", []) == []
         assert "requestBody" not in operation
-        assert set(operation["responses"]) == statuses
-        for status, response in operation["responses"].items():
-            model = "CasdoorDisplayResponse" if status == "200" else "CasdoorResultResponse"
-            assert response["content"] == {
-                "application/json": {"schema": {"$ref": f"#/components/schemas/{model}"}},
-            }
+        _assert_response_models(operation, statuses, "CasdoorDisplayResponse")
 
     schema = console_openapi["components"]["schemas"]["CasdoorDisplayResponse"]
     properties = schema["properties"]

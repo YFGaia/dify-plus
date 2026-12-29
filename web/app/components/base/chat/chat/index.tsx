@@ -11,9 +11,10 @@ import type { AppData, ToolIcon } from '@/models/share'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Fragment, memo, useEffect, useImperativeHandle, useRef } from 'react'
+import { Fragment, useEffect, useImperativeHandle, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useChatWithHistoryContext } from '@/app/components/base/chat/chat-with-history/context'
+import { useStableCallback } from '@/hooks/use-stable-callback'
 import {
   deleteMessageContext,
   hasConsoleContextSession,
@@ -27,7 +28,6 @@ import Question from './question'
 import s from './style.module.css'
 import TryToAsk from './try-to-ask'
 import { useChatLayout } from './use-chat-layout'
-import { useStableCallback } from './use-stable-callback'
 
 const MessageContextMarker = ({
   conversationId,
@@ -151,6 +151,7 @@ export type ChatProps = {
   speechToTextTarget?: SpeechToTextTarget
   onBeforeSpeechToText?: () => Promise<unknown>
   renderMessageFooter?: (item: ChatItem) => ReactNode
+  renderLogAnswer?: (item: ChatItem) => ReactNode
   renderAgentContent?: (props: {
     item: ChatItem
     responding?: boolean
@@ -218,6 +219,7 @@ const Chat = ({
   speechToTextTarget,
   onBeforeSpeechToText,
   renderAgentContent,
+  renderLogAnswer,
   renderMessageFooter,
   humanInputFormDisabled,
   onHumanInputFormSubmit,
@@ -234,13 +236,13 @@ const Chat = ({
   // lifecycle transitions, never the streaming answer or elapsed-time counter.
   useEffect(() => {
     const status = responseStatusRef.current
-    if (!status) {
+    if (!hasAgentContent || !status) {
       wasRespondingRef.current = false
       return
     }
 
     const announcement = isResponding
-      ? t(($) => $['agentDetail.configure.answer.thinking'], { ns: 'agentV2' })
+      ? t(($) => $['agentDetail.configure.answer.responseStarted'], { ns: 'agentV2' })
       : wasRespondingRef.current
         ? t(($) => $['agentDetail.configure.answer.responseEnded'], { ns: 'agentV2' })
         : undefined
@@ -268,13 +270,10 @@ const Chat = ({
     <ChatContextProvider
       readonly={readonly}
       config={config}
-      chatList={chatList}
       isResponding={isResponding}
       onOpenLog={onOpenLog}
       canOpenLog={canOpenLog}
-      questionIcon={questionIcon}
-      answerIcon={answerIcon}
-      onSend={stableOnSend}
+      onSend={onSend}
       onRegenerate={onRegenerate}
       showRegenerate={showRegenerate}
       onAnnotationAdded={onAnnotationAdded}
@@ -327,6 +326,7 @@ const Chat = ({
                       switchSibling={stableSwitchSibling}
                       hideAvatar={hideAvatar}
                       renderAgentContent={renderAgentContent}
+                      renderLogAnswer={renderLogAnswer}
                       renderMessageFooter={renderMessageFooter}
                       humanInputFormDisabled={humanInputFormDisabled}
                       onHumanInputFormSubmit={stableOnHumanInputFormSubmit}
@@ -424,4 +424,4 @@ const Chat = ({
   )
 }
 
-export default memo(Chat)
+export default Chat

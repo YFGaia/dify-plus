@@ -608,7 +608,8 @@ def test_migration_head_link_and_schema_match_without_executing_migration(monkey
     assert migration["revision"] == "023_invitation_authority"
     assert migration["down_revision"] == "022_casdoor_avatar_cursor"
     scripts = ScriptDirectory(str(ROOT / "api/migrations_extend"))
-    assert scripts.get_heads() == [migration["revision"]]
+    assert scripts.get_heads() == ["027_billing_receipt"]
+    assert migration["revision"] in {revision.revision for revision in scripts.walk_revisions()}
     metadata = sa.MetaData()
     drops = []
     fake_op = SimpleNamespace(
@@ -661,5 +662,5 @@ def test_registration_preserves_exact_dirty_owner_baseline():
         .replace('    "InvitationAuthorityLifecycleExtend",\n', "")
     )
     assert (
-        sha256(registration.encode()).hexdigest() == "f745c1836d42032f86a273ad128d911d5aea2dcc264c330ad67295ac9529ab7f"
+        sha256(registration.encode()).hexdigest() == "dced0d74850443573fbc8e93f383fcb92a1835092408aaf23953afd2e6c2b0bb"
     )

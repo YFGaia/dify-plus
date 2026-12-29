@@ -34,6 +34,11 @@ function AppBootstrap({ request }: { request: () => Promise<never> }) {
 }
 
 describe('IP denial page boundary', () => {
+  beforeAll(async () => {
+    // Keep the lazy view's cold compilation outside the first denial's DOM wait.
+    await import('../view')
+  })
+
   beforeEach(async () => {
     window.history.replaceState({}, '', '/')
     captureAppAccessScope()

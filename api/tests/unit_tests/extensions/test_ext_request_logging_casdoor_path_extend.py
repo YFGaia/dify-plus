@@ -19,7 +19,7 @@ BODY = '{"private":"' + PRIVATE + '"}'
 @pytest.fixture
 def enabled_logging(monkeypatch):
     apply_config_overrides(monkeypatch, ENABLE_REQUEST_LOGGING=True)
-    monkeypatch.setattr(ext_request_logging, "get_trace_id_from_otel_context", lambda: "d21-observable-trace")
+    monkeypatch.setattr(ext_request_logging, "get_trace_id", lambda: "d21-observable-trace")
 
 
 def _app(path, *, status=200, methods=("GET", "POST")):
@@ -43,6 +43,7 @@ def _assert_casdoor_logs(caplog, *, category, status, level, method="GET"):
     for record in records:
         assert HANDLE not in record.getMessage()
         assert PRIVATE not in record.getMessage()
+        assert HANDLE not in repr(getattr(record, "attributes", {}))
         assert HANDLE not in repr(record.args)
         assert PRIVATE not in repr(record.args)
         assert record.exc_info is None
@@ -121,22 +122,20 @@ def test_unmatched_and_method_error_descendants_use_namespace(category, status, 
         "/other" + AUTH + "/" + HANDLE,
     ],
 )
-def test_ordinary_and_prefix_lookalike_paths_preserve_json_logging(path, caplog):
+def test_ordinary_and_prefix_lookalike_paths_omit_json_bodies(path, caplog):
     caplog.set_level(logging.DEBUG, logger=ext_request_logging.logger.name)
     response = _app(path).test_client().post(path, data=BODY, content_type="application/json")
     assert response.status_code == 200
     started, access, finished = _records(caplog)
     assert started.args[:2] == ("POST", path)
-    assert "Request Body" in started.getMessage()
-    assert PRIVATE in started.args[2]
+    assert PRIVATE not in started.getMessage()
     assert access.args[:3] == ("POST", path, 200)
-    assert "Response Body" in finished.getMessage()
-    assert PRIVATE in finished.args[2]
+    assert PRIVATE not in finished.getMessage()
 
 
 @pytest.mark.usefixtures("enabled_logging")
 @pytest.mark.parametrize("category", [MANAGEMENT, AUTH, IDENTITY])
-def test_protected_context_does_not_read_sensitive_bodies(category, caplog, monkeypatch):
+def test_protected_context_does_not_read_sensitive_bodies(category, caplog):
     class UnreadableRequest(Request):
         @property
         def data(self):
@@ -146,15 +145,10 @@ def test_protected_context_does_not_read_sensitive_bodies(category, caplog, monk
         def get_data(self, *args, **kwargs):
             pytest.fail("application logger read the sensitive response body")
 
-    def forbidden_json(*args, **kwargs):
-        pytest.fail("application logger parsed or serialized sensitive JSON")
-
     app = Flask(__name__)
     app.request_class = UnreadableRequest
     caplog.set_level(logging.DEBUG, logger=ext_request_logging.logger.name)
     with app.test_request_context(category + "/nested/" + HANDLE, method="POST", content_type="application/json"):
-        monkeypatch.setattr(ext_request_logging.json, "loads", forbidden_json)
-        monkeypatch.setattr(ext_request_logging.json, "dumps", forbidden_json)
         ext_request_logging._log_request_started(app)
         ext_request_logging._log_request_finished(app, UnreadableResponse(BODY, mimetype="application/json"))
     _assert_casdoor_logs(caplog, category=category, status=200, level=logging.DEBUG, method="POST")

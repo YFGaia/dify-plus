@@ -151,12 +151,6 @@ function validateLoginRedirectTarget(
   return { kind: 'absolute', href: url.href }
 }
 
-function normalizeBasePath(value: string) {
-  if (!value || value === '/') return ''
-  const withLeadingSlash = value.startsWith('/') ? value : `/${value}`
-  return withLeadingSlash.replace(/\/+$/, '')
-}
-
 export function resolveLoginRedirectTarget(
   raw: string | null | undefined,
   options: ResolveLoginRedirectOptions = {},
@@ -178,9 +172,4 @@ export function resolveLoginRedirectTarget(
 export function getClientLoginFallback(): LoginRedirectTarget {
   // extend: 登录后默认落点为应用中心（上游为 '/'）
   return { kind: 'internal', href: '/explore/apps-center-extend' }
-}
-
-export function getServerLoginFallback(basePath: string): LoginRedirectTarget {
-  const normalizedBasePath = normalizeBasePath(basePath)
-  return { kind: 'internal', href: normalizedBasePath ? `${normalizedBasePath}/` : '/' }
 }

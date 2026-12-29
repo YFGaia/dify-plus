@@ -222,6 +222,7 @@ export const request = async <T>(url: string, options = {}, otherOptions?: IOthe
       const errRespData = { code: err.code, message: err.message, reason: err.data?.reason }
       if (!err.data) {
         if (err.status === 401 && !isPublicAPI) {
+          markErrorHandled(err)
           discardRegistrationStateForConsoleAuthBoundary(otherOptionsForBaseFetch)
           window.location.href = buildSigninUrlWithRedirect()
         }
@@ -282,7 +283,10 @@ export const request = async <T>(url: string, options = {}, otherOptions?: IOthe
         return Promise.reject(err)
       discardRegistrationStateForConsoleAuthBoundary(otherOptionsForBaseFetch)
       // On the sign-in page itself the sign-in forms own the failure, so there is nowhere to go.
-      if (window.location.pathname !== `${basePath}/signin`) jumpTo(buildSigninUrlWithRedirect())
+      if (window.location.pathname !== `${basePath}/signin`) {
+        markErrorHandled(err)
+        jumpTo(buildSigninUrlWithRedirect())
+      }
       return Promise.reject(err)
     } else {
       return Promise.reject(err)

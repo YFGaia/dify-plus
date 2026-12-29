@@ -1,7 +1,7 @@
 import type { RouteObject } from 'react-router'
 import { createBrowserRouter, matchRoutes } from 'react-router'
 import { MARKETPLACE_API_PREFIX } from '@/features/marketplace/api'
-import { appRoutes } from '../router'
+import { appRoutes } from '../routes/router'
 
 vi.mock('@/service/client-error', () => ({
   reportClientError: vi.fn(),
@@ -55,6 +55,8 @@ it.each([
     '/forgot-password?email=a%2Bb%40example.com&tag=x&tag=y',
     '/reset-password?email=a%2Bb%40example.com&tag=x&tag=y',
   ],
+  ['/system-manage-extend', '/system-manage-extend/system-integration'],
+  ['/explore/installed/installed-1?from=center', '/installed/installed-1?from=center'],
   ['/explore/installed/installed-1', '/installed/installed-1'],
   ['/snippets/snippet-1', '/snippets/snippet-1/orchestrate'],
   ['/agents/agent-1', '/agents/agent-1/configure'],

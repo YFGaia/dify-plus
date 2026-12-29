@@ -278,21 +278,21 @@ def http_flow(local_fixture, signing, monkeypatch):
 
         def get(self, name):
             """Read signing keys from the same cache as activation and delegate session checks."""
-            if name.startswith("casdoor:signing-keys:"):
+            if isinstance(name, str) and name.startswith("casdoor:signing-keys:"):
                 external()
                 return signing_cache.get(name)
             return redis.get(name)
 
         def set(self, name, value, **kwargs):
             """Honor signing lock and cache expiry while retaining review-token semantics."""
-            if name.startswith("casdoor:signing-keys:"):
+            if isinstance(name, str) and name.startswith("casdoor:signing-keys:"):
                 external()
                 return signing_cache.set(name, value, **kwargs)
             return redis.set(name, value, **kwargs)
 
         def eval(self, script, numkeys, *args):
             """Release signing locks only for their holder and delegate other scripts."""
-            if numkeys == 1 and args[0].startswith("casdoor:signing-keys:"):
+            if numkeys == 1 and isinstance(args[0], str) and args[0].startswith("casdoor:signing-keys:"):
                 external()
                 return signing_cache.eval(script, numkeys, *args)
             return redis.eval(script, numkeys, *args)

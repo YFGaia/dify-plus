@@ -2,11 +2,11 @@
 
 Dify-Plus 在 Dify 中提供企业 SSO、应用分发、个人额度与应用密钥限额、WebApp 访问认证、聊天上下文及代码沙箱管理。系统管理使用 Dify 原生 Console/API，不需要 GVA 独立后台。Casdoor 的产品范围为 SSO 集成。
 
-本分支基于上游 **1.21.1**。请使用 [GitHub Releases](https://github.com/YFGaia/dify-plus/releases) 中与源码匹配的四组件清单，或使用同一份源码构建全部镜像。升级顺序与回退条件见[部署指南](./二开部署配置与运维说明.md#已有环境升级与恢复)。
+当前开发版基于上游主干 **f6318ec192**。查看[升级说明](./releases/main-20261230.md)和[多租户许可范围与多工作空间创建计划](../../README.md#多租户与多工作空间)。请使用 [GitHub Releases](https://github.com/YFGaia/dify-plus/releases) 中与源码匹配的四组件清单，或使用同一份源码构建全部镜像。升级顺序与回退条件见[部署指南](./二开部署配置与运维说明.md#已有环境升级与恢复)。
 
 ## 当前功能与使用说明
 
-[新版 Agent 与工单示例](../../README.md#新版-agent-能做什么) · [启用 Agent、A2A、App Builder 和 MCP](./二开部署配置与运维说明.md#启用新版-agent-与开发工具)
+[新版 Agent 与工单示例](../../README.md#新版-agent-能做什么) · [启用 Agent、A2A 和 MCP](./二开部署配置与运维说明.md#启用新版-agent-与开发工具)
 
 | 文档 | 内容 |
 | --- | --- |
