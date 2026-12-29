@@ -4,9 +4,8 @@ on:
   workflow_dispatch:
     inputs:
       release_version:
-        description: 'Fork version to publish (an existing different digest is never overwritten)'
+        description: 'Fork version X.Y.Z-plus.N or X.Y.Z-plus.N-rc.M (no overwrite)'
         required: true
-        default: '1.17.1-plus.3'
         type: string
   push:
     tags:
@@ -39,7 +38,7 @@ jobs:
           import os, re
           version = os.environ['RELEASE_VERSION']
           revision = os.environ['SOURCE_REVISION']
-          assert re.fullmatch(r'\d+\.\d+\.\d+-plus\.[1-9]\d*', version), 'Invalid Dify-Plus release version'
+          assert re.fullmatch(r'\d+\.\d+\.\d+-plus\.[1-9]\d*(?:-rc\.[1-9]\d*)?', version), 'Invalid Dify-Plus release version'
           assert re.fullmatch(r'[0-9a-f]{40}', revision), 'Full source commit required'
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
               output.write(f'version={version}\nrevision={revision}\nprefix=ghcr.io/{os.environ["REPOSITORY_OWNER"].lower()}/dify-plus\n')
@@ -72,7 +71,7 @@ jobs:
             context: .
             file: dify-agent/Dockerfile
           - component: agent-local-sandbox
-            context: dify-agent-runtime
+            context: .
             file: dify-agent-runtime/docker/Dockerfile
     env:
       IMAGE: ${{ needs.prepare.outputs.prefix }}-${{ matrix.component }}

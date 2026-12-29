@@ -17,6 +17,7 @@ from redis import Redis
 from redis._parsers import _HiredisParser, _RESP2Parser, _RESP3Parser
 from redis.cluster import PRIMARY, RedisCluster
 from redis.connection import Connection, ConnectionPool, HiredisRespSerializer, PythonRespSerializer, SSLConnection
+from redis.maint_notifications import MaintNotificationsConfig
 from redis.sentinel import SentinelConnectionPool, SentinelManagedConnection, SentinelManagedSSLConnection
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -65,7 +66,13 @@ def _connection_callback_is_reviewed(callback: Any, cluster: RedisCluster | None
 
 
 def _reviewed_pool(client: Redis | RedisCluster, key: bytes) -> tuple[ConnectionPool, RedisCluster | None]:
-    _require_reviewed(version("redis") == "7.4.0")
+    """Use the reviewed transport for this key, without changing shared client behavior.
+
+    The Redis 8 RESP3 default enables automatic maintenance handling. Raw publication and
+    reconciliation use a single connection to the same node with push handling off. Each
+    exchange disconnects that socket before returning it, including on failure.
+    """
+    _require_reviewed(version("redis") == "8.2.0")
     cluster = None
     if type(client) is RedisCluster:
         cluster = client
@@ -78,7 +85,7 @@ def _reviewed_pool(client: Redis | RedisCluster, key: bytes) -> tuple[Connection
     pool = client.connection_pool
     _require_reviewed(type(pool) in (ConnectionPool, SentinelConnectionPool))
     _require_reviewed(not {"get_connection", "make_connection", "release"}.intersection(vars(pool)))
-    _require_reviewed(pool.cache is None and pool._cache_factory is None and not pool.maint_notifications_enabled())
+    _require_reviewed(pool.cache is None and pool._cache_factory is None)
     if type(pool) is SentinelConnectionPool:
         _require_reviewed(pool.is_master is True)
         _require_reviewed(pool.connection_class in (SentinelManagedConnection, SentinelManagedSSLConnection))
@@ -91,6 +98,21 @@ def _reviewed_pool(client: Redis | RedisCluster, key: bytes) -> tuple[Connection
     _require_reviewed(
         kwargs.get("encoding", "utf-8") == "utf-8" and kwargs.get("encoding_errors", "strict") == "strict"
     )
+    if pool.maint_notifications_enabled() == "auto":
+        options = dict(kwargs)
+        options.pop("maint_notifications_pool_handler", None)
+        options.pop("oss_cluster_maint_notifications_handler", None)
+        options["maint_notifications_config"] = MaintNotificationsConfig(enabled=False)
+        options["connection_class"] = pool.connection_class
+        options["max_connections"] = 1
+        if type(pool) is SentinelConnectionPool:
+            options.pop("connection_pool", None)
+            pool = SentinelConnectionPool(
+                pool.service_name, pool.sentinel_manager, check_connection=pool.check_connection, **options
+            )
+        else:
+            pool = ConnectionPool(**options)
+    _require_reviewed(not pool.maint_notifications_enabled())
     return pool, cluster
 
 
@@ -181,7 +203,7 @@ class InvitationPublisher:
                     raise
                 finally:
                     # Always attempt release, including after failed disconnect.
-                    # In redis-py 7.4.0, mark-for-reconnect makes release disconnect
+                    # In redis-py 8.2.0, mark-for-reconnect makes release disconnect
                     # before appending to idle; another failure leaves it out of
                     # idle after removing the lease from the in-use set.
                     if connection is not None:

@@ -1,7 +1,7 @@
 """Independent adversarial cases using the original synthetic reader fixtures."""
 
 import sqlalchemy as sa
-import test_casdoor_self_identity_extend as reader_fixtures
+import tests.unit_tests.controllers.console.test_casdoor_self_identity_extend as reader_fixtures
 
 from models.casdoor_extend import (
     CasdoorConfigRevisionExtend as Revision,
@@ -13,7 +13,7 @@ from models.casdoor_extend import (
     CasdoorNamespaceExtend as Namespace,
 )
 
-pytest_plugins = ["test_casdoor_self_identity_extend"]
+pytest_plugins = ["tests.unit_tests.controllers.console.test_casdoor_self_identity_extend"]
 
 
 def test_historical_namespace_with_its_own_core_stays_inactive(storage):

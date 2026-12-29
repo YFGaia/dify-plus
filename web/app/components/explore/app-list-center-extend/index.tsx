@@ -1,37 +1,28 @@
-'use client'
-
 import type { InstalledApp } from '@/service/explore'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQuery } from '@tanstack/react-query'
 import { useQueryState } from 'nuqs'
-import * as React from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Loading from '@/app/components/base/loading'
-// Extend: start Explore Add Search
+import { useNavigate } from 'react-router'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { SearchInput } from '@/app/components/base/search-input'
 import AppCard from '@/app/components/explore/app-card-extend'
 import Category from '@/app/components/explore/category'
 import { buildInstalledAppPath } from '@/app/components/explore/installed-app/routes'
-import { TagFilter } from '@/features/tag-management/components/tag-filter'
-import { useRouter } from '@/next/navigation'
+import { TagFilter } from '@/features/tag-management/tag-filter'
 import { consoleQuery } from '@/service/console'
 import { useInstalledAppList } from '@/service/use-explore'
 import s from './style.module.css'
-// Extend: stop Explore Add Search
 
 const Apps = () => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common', 'explore'])
   const allCategoriesEn = t(($) => $['apps.allCategories'], { ns: 'explore', lng: 'en' })
 
-  // Extend: start Installed app list sorted by usage
   const { data, isLoading, isError } = useInstalledAppList()
-  // Extend: stop Installed app list sorted by usage
 
-  // Extend: start Explore Add Search
   const [tagFilterValue, setTagFilterValue] = useState<string[]>([])
   const [keywordsValue, setKeywordsValue] = useState<string>('')
-  // Extend: stop Explore Add Search
 
   const { data: tags = [], isError: isTagsError } = useQuery(
     consoleQuery.tags.get.queryOptions({ input: { query: { type: 'app' } } }),
@@ -41,14 +32,13 @@ const Apps = () => {
     defaultValue: allCategoriesEn,
   })
 
-  // Extend: start Filtered list with search and tag filter
   const filteredListExtend = useMemo(() => {
     if (!data) return []
 
     let result = data.allList
 
     // Apply category filter（后端 /installed/apps 每个 tag 输出一行，字段为单数 category）
-    if (currCategory !== allCategoriesEn) {
+    if (currCategory !== allCategoriesEn && data.categories.includes(currCategory)) {
       result = result.filter((item) => item.category === currCategory)
     }
 
@@ -82,22 +72,19 @@ const Apps = () => {
 
     return deduplicatedResult
   }, [data, currCategory, allCategoriesEn, tagFilterValue, keywordsValue, tags])
-  // Extend: stop Filtered list with search and tag filter
 
-  // Extend: start Create new conversation for installed app
-  const { push } = useRouter()
+  const navigate = useNavigate()
   const handleCreateConversation = useCallback(
     (app: InstalledApp) => {
-      push(buildInstalledAppPath(app.installed_id))
+      void navigate(buildInstalledAppPath(app.installed_id))
     },
-    [push],
+    [navigate],
   )
-  // Extend: stop Create new conversation for installed app
 
   if (isLoading) {
     return (
       <div className="flex h-full items-center">
-        <Loading type="area" />
+        <LoadingPlaceholder className="h-full" />
       </div>
     )
   }
@@ -113,24 +100,18 @@ const Apps = () => {
   const { categories } = data
 
   return (
-    <div className={cn('flex h-full flex-col border-l-[0.5px] border-divider-regular')}>
+    <div className={cn('flex h-full flex-col border-s-[0.5px] border-divider-regular')}>
       <div className={cn('mt-6 flex items-center justify-between px-12')}>
         <Category
           list={categories}
           value={currCategory}
-          onChange={setCurrCategory}
+          onChange={(value) => void setCurrCategory(value)}
           allCategoriesEn={allCategoriesEn}
         />
-        {/* Extend: start Explore Add Search */}
         <div className="flex items-center gap-2">
           <TagFilter type="app" value={tagFilterValue} onChange={setTagFilterValue} />
-          <SearchInput
-            className="w-[200px]"
-            value={keywordsValue}
-            onValueChange={setKeywordsValue}
-          />
+          <SearchInput className="w-50" value={keywordsValue} onValueChange={setKeywordsValue} />
         </div>
-        {/* Extend: stop Explore Add Search */}
       </div>
       <div className={cn('relative mt-4 flex flex-1 shrink-0 grow flex-col overflow-auto pb-6')}>
         <nav className={cn(s.appList, 'grid shrink-0 content-start gap-4 px-6 sm:px-12')}>
@@ -139,10 +120,8 @@ const Apps = () => {
               key={app.installed_id}
               isExplore
               app={app}
-              // Extend: start Create new conversation for installed app
               onCreate={() => handleCreateConversation(app)}
               canCreate={true}
-              // Extend: stop Create new conversation for installed app
             />
           ))}
         </nav>
@@ -151,4 +130,4 @@ const Apps = () => {
   )
 }
 
-export default React.memo(Apps)
+export default memo(Apps)

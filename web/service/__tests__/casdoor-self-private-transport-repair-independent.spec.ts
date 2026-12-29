@@ -1,5 +1,5 @@
-import { Request as NativeRequest } from 'next/dist/compiled/@edge-runtime/primitives/fetch'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { TestRequest } from '@/test/request'
 
 async function loadRefreshOwner(getPrefix: () => string) {
   vi.resetModules()
@@ -9,13 +9,13 @@ async function loadRefreshOwner(getPrefix: () => string) {
       return getPrefix()
     },
   }))
-  return import('../refresh-token')
+  return import('@/service/refresh-token')
 }
 
 beforeEach(() => {
   vi.clearAllMocks()
   vi.useFakeTimers()
-  vi.stubGlobal('Request', NativeRequest)
+  vi.stubGlobal('Request', TestRequest)
   const values = new Map<string, string>()
   vi.stubGlobal('localStorage', {
     getItem: vi.fn((key: string) => values.get(key) ?? null),
@@ -54,10 +54,10 @@ describe('repaired private refresh failure ownership', () => {
       })
 
     const origin = window.location.origin
-    const privateRequest = new NativeRequest(`${origin}/console/api/account/casdoor-identity`, {
+    const privateRequest = new TestRequest(`${origin}/console/api/account/casdoor-identity`, {
       method: 'GET',
     })
-    const ordinaryRequest = new NativeRequest(`${origin}/console/api/account/profile`, {
+    const ordinaryRequest = new TestRequest(`${origin}/console/api/account/profile`, {
       method: 'GET',
     })
 

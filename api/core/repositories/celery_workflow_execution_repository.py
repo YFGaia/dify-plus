@@ -11,10 +11,12 @@ from typing import override
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
 
-from core.repositories.factory import WorkflowExecutionRepository
+from core.repositories.sqlalchemy_workflow_execution_repository import SQLAlchemyWorkflowExecutionRepository
+from enums.creator import CreatorUserRole
 from graphon.entities import WorkflowExecution
-from models import Account, CreatorUserRole, EndUser
+from models import Account, EndUser
 from models.enums import WorkflowRunTriggeredFrom
+from services.workflow.persistence import WorkflowExecutionRepository
 from tasks.workflow_execution_tasks import (
     save_workflow_execution_task,
 )
@@ -51,6 +53,7 @@ class CeleryWorkflowExecutionRepository(WorkflowExecutionRepository):
         app_id: str | None,
         triggered_from: WorkflowRunTriggeredFrom | None,
         from_account_id: str | None = None,
+        app_token_id: str | None = None,
     ):
         """
         Initialize the repository with Celery task configuration and context information.
@@ -62,6 +65,7 @@ class CeleryWorkflowExecutionRepository(WorkflowExecutionRepository):
             app_id: App ID for filtering by application (can be None)
             triggered_from: Source of the execution trigger (DEBUGGING or APP_RUN)
             from_account_id: Validated WebApp Console actor; ignored for already persisted ownership
+            app_token_id: Admitted application key to associate with a new run only
         """
         # Store session factory for fallback operations
         match session_factory:
@@ -81,6 +85,7 @@ class CeleryWorkflowExecutionRepository(WorkflowExecutionRepository):
         # Store app context
         self._app_id = app_id
         self._from_account_id = from_account_id
+        self._app_token_id = app_token_id
 
         # Extract user context
         self._triggered_from = triggered_from
@@ -89,12 +94,26 @@ class CeleryWorkflowExecutionRepository(WorkflowExecutionRepository):
         # Determine user role based on user type
         self._creator_user_role = CreatorUserRole.ACCOUNT if isinstance(user, Account) else CreatorUserRole.END_USER
 
+        self._sql_repository = SQLAlchemyWorkflowExecutionRepository(
+            session_factory=session_factory,
+            tenant_id=tenant_id,
+            user=user,
+            app_id=app_id,
+            triggered_from=triggered_from,
+            from_account_id=from_account_id,
+            app_token_id=app_token_id,
+        )
+
         logger.info(
             "Initialized CeleryWorkflowExecutionRepository for tenant %s, app %s, triggered_from %s",
             self._tenant_id,
             self._app_id,
             self._triggered_from,
         )
+
+    @override
+    def save_synchronously(self, execution: WorkflowExecution) -> None:
+        self._sql_repository.save(execution)
 
     @override
     def save(self, execution: WorkflowExecution):
@@ -120,6 +139,7 @@ class CeleryWorkflowExecutionRepository(WorkflowExecutionRepository):
                 creator_user_id=self._creator_user_id,
                 creator_user_role=self._creator_user_role.value,
                 from_account_id=self._from_account_id,
+                app_token_id=self._app_token_id,
             )
 
             logger.debug("Queued async save for workflow execution: %s", execution.id_)

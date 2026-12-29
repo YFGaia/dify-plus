@@ -20,7 +20,7 @@ type Props = {
 }
 
 function ResetSession({ response, refreshing, refreshError, onRefresh }: Props) {
-  const { t } = useTranslation('extend')
+  const { t } = useTranslation(['extend'])
   const client = useQueryClient()
   const source = captureManagerSource(client)
   const id = useId()

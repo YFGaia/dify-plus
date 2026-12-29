@@ -4,7 +4,48 @@
 # upstream template changes, review and port relevant deltas here.
 # ==================================================================
 
+x-backend-connections: &backend-connections
+  DB_TYPE: ${DB_TYPE:-postgresql}
+  DB_USERNAME: ${DB_USERNAME:-postgres}
+  DB_PASSWORD: ${DB_PASSWORD:-difyai123456}
+  DB_HOST: ${DB_HOST:-db_postgres}
+  DB_PORT: ${DB_PORT:-5432}
+  REDIS_HOST: ${REDIS_HOST:-redis}
+  REDIS_PORT: ${REDIS_PORT:-6379}
+  REDIS_USERNAME: ${REDIS_USERNAME:-}
+  REDIS_PASSWORD: ${REDIS_PASSWORD:-difyai123456}
+  REDIS_USE_SSL: ${REDIS_USE_SSL:-false}
+  REDIS_SSL_CERT_REQS: ${REDIS_SSL_CERT_REQS:-CERT_NONE}
+  REDIS_SSL_CA_CERTS: ${REDIS_SSL_CA_CERTS:-}
+  REDIS_SSL_CERTFILE: ${REDIS_SSL_CERTFILE:-}
+  REDIS_SSL_KEYFILE: ${REDIS_SSL_KEYFILE:-}
+  REDIS_DB: ${REDIS_DB:-0}
+  REDIS_USE_SENTINEL: ${REDIS_USE_SENTINEL:-false}
+  REDIS_SENTINELS: ${REDIS_SENTINELS:-}
+  REDIS_SENTINEL_SERVICE_NAME: ${REDIS_SENTINEL_SERVICE_NAME:-}
+  REDIS_SENTINEL_USERNAME: ${REDIS_SENTINEL_USERNAME:-}
+  REDIS_SENTINEL_PASSWORD: ${REDIS_SENTINEL_PASSWORD:-}
+  REDIS_SENTINEL_SOCKET_TIMEOUT: ${REDIS_SENTINEL_SOCKET_TIMEOUT:-0.1}
+  REDIS_USE_CLUSTERS: ${REDIS_USE_CLUSTERS:-false}
+  REDIS_CLUSTERS: ${REDIS_CLUSTERS:-}
+  REDIS_CLUSTERS_PASSWORD: ${REDIS_CLUSTERS_PASSWORD:-}
+  REDIS_MAX_CONNECTIONS: ${REDIS_MAX_CONNECTIONS:-}
+  REDIS_KEY_PREFIX: ${REDIS_KEY_PREFIX:-}
+  REDIS_RETRY_RETRIES: ${REDIS_RETRY_RETRIES:-3}
+  REDIS_RETRY_BACKOFF_BASE: ${REDIS_RETRY_BACKOFF_BASE:-1.0}
+  REDIS_RETRY_BACKOFF_CAP: ${REDIS_RETRY_BACKOFF_CAP:-10.0}
+  REDIS_SOCKET_TIMEOUT: ${REDIS_SOCKET_TIMEOUT:-5.0}
+  REDIS_SOCKET_CONNECT_TIMEOUT: ${REDIS_SOCKET_CONNECT_TIMEOUT:-5.0}
+  REDIS_HEALTH_CHECK_INTERVAL: ${REDIS_HEALTH_CHECK_INTERVAL:-30}
+  REDIS_KEEPALIVE: ${REDIS_KEEPALIVE:-true}
+  REDIS_KEEPALIVE_IDLE: ${REDIS_KEEPALIVE_IDLE:-30}
+  REDIS_KEEPALIVE_INTERVAL: ${REDIS_KEEPALIVE_INTERVAL:-10}
+  REDIS_KEEPALIVE_COUNT: ${REDIS_KEEPALIVE_COUNT:-10}
+  SSRF_PROXY_HTTP_URL: ${SSRF_PROXY_HTTP_URL:-http://ssrf_proxy:3128}
+  SSRF_PROXY_HTTPS_URL: ${SSRF_PROXY_HTTPS_URL:-http://ssrf_proxy:3128}
+
 x-shared-env: &shared-api-worker-env
+  <<: *backend-connections
   CONSOLE_API_URL: ${CONSOLE_API_URL:-}
   SERVER_CONSOLE_API_URL: ${SERVER_CONSOLE_API_URL:-http://api:5001}
   CONSOLE_WEB_URL: ${CONSOLE_WEB_URL:-}
@@ -34,6 +75,7 @@ x-shared-env: &shared-api-worker-env
   OPS_TRACE_PARENT_CONTEXT_TTL_SECONDS: ${OPS_TRACE_PARENT_CONTEXT_TTL_SECONDS:-3900}
   # Empty uses the generated key persisted in the shared storage directory.
   SECRET_KEY: ${SECRET_KEY:-}
+  PASSWORD_PEPPER: ${PASSWORD_PEPPER:-}
   INIT_PASSWORD: ${INIT_PASSWORD:-}
   DEPLOY_ENV: ${DEPLOY_ENV:-PRODUCTION}
   DEPLOYMENT_EDITION: ${DEPLOYMENT_EDITION:-COMMUNITY}
@@ -69,6 +111,11 @@ x-shared-env: &shared-api-worker-env
   CELERY_WORKER_CLASS: ${CELERY_WORKER_CLASS:-}
   GUNICORN_TIMEOUT: ${GUNICORN_TIMEOUT:-360}
   CELERY_WORKER_AMOUNT: ${CELERY_WORKER_AMOUNT:-4}
+  EXTERNAL_AGENTS_ENABLED: ${EXTERNAL_AGENTS_ENABLED:-false}
+  EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED: ${EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED:-false}
+  EXTERNAL_AGENTS_QUEUE: ${EXTERNAL_AGENTS_QUEUE:-external_agents}
+  EXTERNAL_AGENTS_CONTROL_QUEUE: ${EXTERNAL_AGENTS_CONTROL_QUEUE:-}
+  OPS_TRACE_QUEUE: ${OPS_TRACE_QUEUE:-ops_trace_v2}
   CELERY_AUTO_SCALE: ${CELERY_AUTO_SCALE:-false}
   CELERY_MAX_WORKERS: ${CELERY_MAX_WORKERS:-}
   CELERY_MIN_WORKERS: ${CELERY_MIN_WORKERS:-}
@@ -82,11 +129,10 @@ x-shared-env: &shared-api-worker-env
   ENABLE_AGENT_V2: ${NEXT_PUBLIC_ENABLE_AGENT_V2:-${ENABLE_AGENT_V2:-false}}
   ENABLE_COLLABORATION_MODE: ${ENABLE_COLLABORATION_MODE:-true}
   WEBSOCKET_MAX_HTTP_BUFFER_SIZE: ${WEBSOCKET_MAX_HTTP_BUFFER_SIZE:-10485760}
-  DB_TYPE: ${DB_TYPE:-postgresql}
-  DB_USERNAME: ${DB_USERNAME:-postgres}
-  DB_PASSWORD: ${DB_PASSWORD:-difyai123456}
-  DB_HOST: ${DB_HOST:-db_postgres}
-  DB_PORT: ${DB_PORT:-5432}
+  DEEPEVAL_DISABLE_DOTENV: ${DEEPEVAL_DISABLE_DOTENV:-1}
+  DEEPEVAL_TELEMETRY_OPT_OUT: ${DEEPEVAL_TELEMETRY_OPT_OUT:-1}
+  DIFY_BUILDER_ENABLED: ${DIFY_BUILDER_ENABLED:-false}
+  ENABLE_DIFY_BUILDER_RECONCILER: ${ENABLE_DIFY_BUILDER_RECONCILER:-false}
   DB_DATABASE: ${DB_DATABASE:-dify}
   SQLALCHEMY_POOL_SIZE: ${SQLALCHEMY_POOL_SIZE:-30}
   SQLALCHEMY_MAX_OVERFLOW: ${SQLALCHEMY_MAX_OVERFLOW:-10}
@@ -107,42 +153,11 @@ x-shared-env: &shared-api-worker-env
   MYSQL_INNODB_BUFFER_POOL_SIZE: ${MYSQL_INNODB_BUFFER_POOL_SIZE:-512M}
   MYSQL_INNODB_LOG_FILE_SIZE: ${MYSQL_INNODB_LOG_FILE_SIZE:-128M}
   MYSQL_INNODB_FLUSH_LOG_AT_TRX_COMMIT: ${MYSQL_INNODB_FLUSH_LOG_AT_TRX_COMMIT:-2}
-  REDIS_HOST: ${REDIS_HOST:-redis}
-  REDIS_PORT: ${REDIS_PORT:-6379}
-  REDIS_USERNAME: ${REDIS_USERNAME:-}
-  REDIS_PASSWORD: ${REDIS_PASSWORD:-difyai123456}
-  REDIS_USE_SSL: ${REDIS_USE_SSL:-false}
-  REDIS_SSL_CERT_REQS: ${REDIS_SSL_CERT_REQS:-CERT_NONE}
-  REDIS_SSL_CA_CERTS: ${REDIS_SSL_CA_CERTS:-}
-  REDIS_SSL_CERTFILE: ${REDIS_SSL_CERTFILE:-}
-  REDIS_SSL_KEYFILE: ${REDIS_SSL_KEYFILE:-}
-  REDIS_DB: ${REDIS_DB:-0}
-  REDIS_USE_SENTINEL: ${REDIS_USE_SENTINEL:-false}
-  REDIS_SENTINELS: ${REDIS_SENTINELS:-}
-  REDIS_SENTINEL_SERVICE_NAME: ${REDIS_SENTINEL_SERVICE_NAME:-}
-  REDIS_SENTINEL_USERNAME: ${REDIS_SENTINEL_USERNAME:-}
-  REDIS_SENTINEL_PASSWORD: ${REDIS_SENTINEL_PASSWORD:-}
-  REDIS_SENTINEL_SOCKET_TIMEOUT: ${REDIS_SENTINEL_SOCKET_TIMEOUT:-0.1}
-  REDIS_USE_CLUSTERS: ${REDIS_USE_CLUSTERS:-false}
-  REDIS_CLUSTERS: ${REDIS_CLUSTERS:-}
-  REDIS_CLUSTERS_PASSWORD: ${REDIS_CLUSTERS_PASSWORD:-}
-  REDIS_MAX_CONNECTIONS: ${REDIS_MAX_CONNECTIONS:-}
-  REDIS_KEY_PREFIX: ${REDIS_KEY_PREFIX:-}
-  REDIS_RETRY_RETRIES: ${REDIS_RETRY_RETRIES:-3}
-  REDIS_RETRY_BACKOFF_BASE: ${REDIS_RETRY_BACKOFF_BASE:-1.0}
-  REDIS_RETRY_BACKOFF_CAP: ${REDIS_RETRY_BACKOFF_CAP:-10.0}
-  REDIS_SOCKET_TIMEOUT: ${REDIS_SOCKET_TIMEOUT:-5.0}
-  REDIS_SOCKET_CONNECT_TIMEOUT: ${REDIS_SOCKET_CONNECT_TIMEOUT:-5.0}
-  REDIS_HEALTH_CHECK_INTERVAL: ${REDIS_HEALTH_CHECK_INTERVAL:-30}
   EVENT_BUS_REDIS_URL: ${EVENT_BUS_REDIS_URL:-}
   EVENT_BUS_REDIS_CHANNEL_TYPE: ${EVENT_BUS_REDIS_CHANNEL_TYPE:-pubsub}
   EVENT_BUS_REDIS_USE_CLUSTERS: ${EVENT_BUS_REDIS_USE_CLUSTERS:-false}
   # 上游 1.16.0 新增：Redis TCP keepalive（长连接稳定性）
-  REDIS_KEEPALIVE: ${REDIS_KEEPALIVE:-true}
-  REDIS_KEEPALIVE_IDLE: ${REDIS_KEEPALIVE_IDLE:-30}
-  REDIS_KEEPALIVE_INTERVAL: ${REDIS_KEEPALIVE_INTERVAL:-10}
-  REDIS_KEEPALIVE_COUNT: ${REDIS_KEEPALIVE_COUNT:-10}
-  CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://:difyai123456@redis:6379/1}
+  CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://:${REDIS_PASSWORD:-difyai123456}@${REDIS_HOST:-redis}:${REDIS_PORT:-6379}/1}
   CELERY_BACKEND: ${CELERY_BACKEND:-redis}
   BROKER_USE_SSL: ${BROKER_USE_SSL:-false}
   CELERY_USE_SENTINEL: ${CELERY_USE_SENTINEL:-false}
@@ -322,12 +337,12 @@ x-shared-env: &shared-api-worker-env
   TIDB_REGION: ${TIDB_REGION:-regions/aws-us-east-1}
   TIDB_PROJECT_ID: ${TIDB_PROJECT_ID:-dify}
   TIDB_SPEND_LIMIT: ${TIDB_SPEND_LIMIT:-100}
-  CHROMA_HOST: ${CHROMA_HOST:-127.0.0.1}
+  CHROMA_HOST: ${CHROMA_HOST:-chroma}
   CHROMA_PORT: ${CHROMA_PORT:-8000}
   CHROMA_TENANT: ${CHROMA_TENANT:-default_tenant}
   CHROMA_DATABASE: ${CHROMA_DATABASE:-default_database}
   CHROMA_AUTH_PROVIDER: ${CHROMA_AUTH_PROVIDER:-chromadb.auth.token_authn.TokenAuthClientProvider}
-  CHROMA_AUTH_CREDENTIALS: ${CHROMA_AUTH_CREDENTIALS:-}
+  CHROMA_AUTH_CREDENTIALS: ${CHROMA_AUTH_CREDENTIALS-${CHROMA_SERVER_AUTHN_CREDENTIALS:-difyai123456}}
   ORACLE_USER: ${ORACLE_USER:-dify}
   ORACLE_PASSWORD: ${ORACLE_PASSWORD:-dify}
   ORACLE_DSN: ${ORACLE_DSN:-oracle:1521/FREEPDB1}
@@ -503,7 +518,7 @@ x-shared-env: &shared-api-worker-env
   CHANGE_EMAIL_TOKEN_EXPIRY_MINUTES: ${CHANGE_EMAIL_TOKEN_EXPIRY_MINUTES:-5}
   OWNER_TRANSFER_TOKEN_EXPIRY_MINUTES: ${OWNER_TRANSFER_TOKEN_EXPIRY_MINUTES:-5}
   CODE_EXECUTION_ENDPOINT: ${CODE_EXECUTION_ENDPOINT:-http://sandbox:8194}
-  CODE_EXECUTION_API_KEY: ${CODE_EXECUTION_API_KEY:-dify-sandbox}
+  CODE_EXECUTION_API_KEY: ${CODE_EXECUTION_API_KEY:-${SANDBOX_API_KEY:-dify-sandbox}}
   CODE_EXECUTION_SSL_VERIFY: ${CODE_EXECUTION_SSL_VERIFY:-True}
   CODE_EXECUTION_POOL_MAX_CONNECTIONS: ${CODE_EXECUTION_POOL_MAX_CONNECTIONS:-100}
   CODE_EXECUTION_POOL_MAX_KEEPALIVE_CONNECTIONS: ${CODE_EXECUTION_POOL_MAX_KEEPALIVE_CONNECTIONS:-20}
@@ -561,8 +576,7 @@ x-shared-env: &shared-api-worker-env
   HTTP_REQUEST_MAX_WRITE_TIMEOUT: ${HTTP_REQUEST_MAX_WRITE_TIMEOUT:-600}
   WEBHOOK_REQUEST_BODY_MAX_SIZE: ${WEBHOOK_REQUEST_BODY_MAX_SIZE:-10485760}
   RESPECT_XFORWARD_HEADERS_ENABLED: ${RESPECT_XFORWARD_HEADERS_ENABLED:-false}
-  SSRF_PROXY_HTTP_URL: ${SSRF_PROXY_HTTP_URL:-http://ssrf_proxy:3128}
-  SSRF_PROXY_HTTPS_URL: ${SSRF_PROXY_HTTPS_URL:-http://ssrf_proxy:3128}
+  NETWORK_ACCESS_TRUSTED_PROXY_CIDRS: ${NETWORK_ACCESS_TRUSTED_PROXY_CIDRS:-}
   LOOP_NODE_MAX_COUNT: ${LOOP_NODE_MAX_COUNT:-100}
   MAX_TOOLS_NUM: ${MAX_TOOLS_NUM:-10}
   MAX_PARALLEL_LIMIT: ${MAX_PARALLEL_LIMIT:-10}
@@ -678,6 +692,7 @@ x-shared-env: &shared-api-worker-env
   EXPOSE_PLUGIN_DEBUGGING_HOST: ${EXPOSE_PLUGIN_DEBUGGING_HOST:-localhost}
   EXPOSE_PLUGIN_DEBUGGING_PORT: ${EXPOSE_PLUGIN_DEBUGGING_PORT:-5003}
   PLUGIN_DIFY_INNER_API_KEY: ${PLUGIN_DIFY_INNER_API_KEY:-QaHbTe77CtuXmsfyhR7+vRjI/+XbV1AaFy691iy+kGDv2Jvy0/eAh8Y1}
+  INNER_API_KEY_FOR_PLUGIN: ${PLUGIN_DIFY_INNER_API_KEY:-QaHbTe77CtuXmsfyhR7+vRjI/+XbV1AaFy691iy+kGDv2Jvy0/eAh8Y1}
   PLUGIN_DIFY_INNER_API_URL: ${PLUGIN_DIFY_INNER_API_URL:-http://api:5001}
   ENDPOINT_URL_TEMPLATE: ${ENDPOINT_URL_TEMPLATE:-http://localhost/e/{hook_id}}
   MARKETPLACE_ENABLED: ${MARKETPLACE_ENABLED:-true}
@@ -745,6 +760,10 @@ x-shared-env: &shared-api-worker-env
   OPENAPI_RATE_LIMIT_PER_TOKEN: ${OPENAPI_RATE_LIMIT_PER_TOKEN:-60}
   DEVICE_FLOW_APPROVE_RATE_LIMIT_PER_HOUR: ${DEVICE_FLOW_APPROVE_RATE_LIMIT_PER_HOUR:-10}
   ENABLE_OAUTH_BEARER: ${ENABLE_OAUTH_BEARER:-false}
+  OAUTH_DYNAMIC_CLIENT_REGISTRATION_ENABLED: ${OAUTH_DYNAMIC_CLIENT_REGISTRATION_ENABLED:-false}
+  OAUTH_CLIENT_METADATA_ALLOWED_HOSTS: ${OAUTH_CLIENT_METADATA_ALLOWED_HOSTS:-}
+  OPENAPI_MCP_ENABLED: ${OPENAPI_MCP_ENABLED:-false}
+  KNOWLEDGE_AGENT_ACCESS_ENABLED: ${KNOWLEDGE_AGENT_ACCESS_ENABLED:-false}
   DSL_EXPORT_ENCRYPT_DATASET_ID: ${DSL_EXPORT_ENCRYPT_DATASET_ID:-true}
   DATASET_MAX_SEGMENTS_PER_REQUEST: ${DATASET_MAX_SEGMENTS_PER_REQUEST:-0}
   # Optional initial avatar recovery; stays off until deployment readiness is verified.
@@ -764,6 +783,8 @@ x-shared-env: &shared-api-worker-env
   WORKFLOW_SCHEDULE_POLLER_BATCH_SIZE: ${WORKFLOW_SCHEDULE_POLLER_BATCH_SIZE:-100}
   WORKFLOW_SCHEDULE_MAX_DISPATCH_PER_TICK: ${WORKFLOW_SCHEDULE_MAX_DISPATCH_PER_TICK:-0}
   ENABLE_HUMAN_INPUT_TIMEOUT_TASK: ${ENABLE_HUMAN_INPUT_TIMEOUT_TASK:-true}
+  HUMAN_INPUT_IM_EVENT_TRANSPORT_MODE: ${HUMAN_INPUT_IM_EVENT_TRANSPORT_MODE:-WEBHOOK}
+  HUMAN_INPUT_GLOBAL_TIMEOUT_SECONDS: ${HUMAN_INPUT_GLOBAL_TIMEOUT_SECONDS:-604800}
   HUMAN_INPUT_TIMEOUT_TASK_INTERVAL: ${HUMAN_INPUT_TIMEOUT_TASK_INTERVAL:-1}
   ENABLE_CONVERSATION_CLEANUP_TASK: ${ENABLE_CONVERSATION_CLEANUP_TASK:-true}
   CONVERSATION_CLEANUP_TASK_INTERVAL: ${CONVERSATION_CLEANUP_TASK_INTERVAL:-5}
@@ -783,9 +804,9 @@ x-shared-env: &shared-api-worker-env
   SANDBOX_EXPIRED_RECORDS_CLEAN_BATCH_MAX_INTERVAL: ${SANDBOX_EXPIRED_RECORDS_CLEAN_BATCH_MAX_INTERVAL:-200}
   DIFY_ENV_NACOS_REQUEST_TIMEOUT: ${DIFY_ENV_NACOS_REQUEST_TIMEOUT:-10.0}
   DIFY_ENV_NACOS_CONNECT_TIMEOUT: ${DIFY_ENV_NACOS_CONNECT_TIMEOUT:-3.0}
-  # Agent control-plane token must match agent_backend; configure before enabling Agent v2.
+  # One control-plane token for the API, workers and Agent backend.
   AGENT_BACKEND_BASE_URL: ${AGENT_BACKEND_BASE_URL:-http://agent_backend:5050}
-  AGENT_BACKEND_API_TOKEN: ${DIFY_AGENT_API_TOKEN:-}
+  AGENT_BACKEND_API_TOKEN: ${DIFY_AGENT_API_TOKEN:?Set DIFY_AGENT_API_TOKEN}
   AGENT_BACKEND_STREAM_READ_TIMEOUT_SECONDS: ${AGENT_BACKEND_STREAM_READ_TIMEOUT_SECONDS:-30}
   AGENT_BACKEND_STREAM_MAX_RECONNECTS: ${AGENT_BACKEND_STREAM_MAX_RECONNECTS:-3}
   AGENT_BACKEND_HOME_SNAPSHOT_TIMEOUT_SECONDS: ${AGENT_BACKEND_HOME_SNAPSHOT_TIMEOUT_SECONDS:-45}
@@ -811,16 +832,19 @@ services:
       - sh
       - -c
       - |
-        FLAG_FILE="/app/api/storage/.init_permissions"
-        if [ -f "$${FLAG_FILE}" ]; then
-          echo "Permissions already initialized. Exiting."
-          exit 0
-        fi
-        echo "Initializing permissions for /app/api/storage"
-        chown -R 1001:1001 /app/api/storage && touch "$${FLAG_FILE}" || exit 1
+        for DIR in /app/api/storage /app/plugin_daemon/storage; do
+          FLAG_FILE="$${DIR}/.init_permissions"
+          if [ -f "$${FLAG_FILE}" ]; then
+            echo "Permissions already initialized for $${DIR}."
+            continue
+          fi
+          echo "Initializing permissions for $${DIR}"
+          chown -R 1001:1001 "$${DIR}" && touch "$${FLAG_FILE}" || exit 1
+        done
         echo "Permissions initialized. Exiting."
     volumes:
       - ./volumes/app/storage:/app/api/storage
+      - ./volumes/plugin_daemon:/app/plugin_daemon/storage
     restart: "no"
 
   # Seed the shared key once before the declared API/worker/migration consumers.
@@ -828,7 +852,8 @@ services:
   # first. Serialize startup across Compose projects sharing storage; this gate
   # does not provide a distributed lock. Never scale or run concurrent seed jobs.
   init_secret_key:
-    image: ${DIFY_PLUS_API_IMAGE:-ghcr.io/yfgaia/dify-plus-api:1.17.1-plus.3}
+    image: ${DIFY_PLUS_API_IMAGE:-dify-plus-api:local}
+    pull_policy: ${DIFY_PLUS_PULL_POLICY:-never}
     restart: "no"
     deploy:
       replicas: 1
@@ -864,7 +889,8 @@ services:
   # Use this single service via `up`, never scale it or launch concurrent `run`
   # jobs (including from another Compose project) against the same database.
   migration:
-    image: ${DIFY_PLUS_API_IMAGE:-ghcr.io/yfgaia/dify-plus-api:1.17.1-plus.3}
+    image: ${DIFY_PLUS_API_IMAGE:-dify-plus-api:local}
+    pull_policy: ${DIFY_PLUS_PULL_POLICY:-never}
     profiles:
       - migration
     restart: "no"
@@ -914,7 +940,8 @@ services:
 
   # API service
   api:
-    image: ${DIFY_PLUS_API_IMAGE:-ghcr.io/yfgaia/dify-plus-api:1.17.1-plus.3}
+    image: ${DIFY_PLUS_API_IMAGE:-dify-plus-api:local}
+    pull_policy: ${DIFY_PLUS_PULL_POLICY:-never}
     restart: always
     environment:
       # Use the shared environment variables.
@@ -928,8 +955,9 @@ services:
       PLUGIN_REMOTE_INSTALL_PORT: ${EXPOSE_PLUGIN_DEBUGGING_PORT:-5003}
       PLUGIN_MAX_PACKAGE_SIZE: ${PLUGIN_MAX_PACKAGE_SIZE:-52428800}
       PLUGIN_DAEMON_TIMEOUT: ${PLUGIN_DAEMON_TIMEOUT:-600.0}
-      INNER_API_KEY_FOR_PLUGIN: ${PLUGIN_DIFY_INNER_API_KEY:-QaHbTe77CtuXmsfyhR7+vRjI/+XbV1AaFy691iy+kGDv2Jvy0/eAh8Y1}
       ALLOW_REGISTER: ${ALLOW_REGISTER:-True}
+      CASDOOR_DEPLOYMENT_AUTHORITY_PATH: ${CASDOOR_DEPLOYMENT_AUTHORITY_PATH:-}
+      CASDOOR_DEPLOYMENT_EVIDENCE_PATH: ${CASDOOR_DEPLOYMENT_EVIDENCE_PATH:-}
     depends_on:
       init_secret_key:
         condition: service_completed_successfully
@@ -969,7 +997,8 @@ services:
   # Enabled via the `collaboration` compose profile; nginx routes /socket.io/
   # here through NGINX_SOCKET_IO_UPSTREAM (default api_websocket:5001).
   api_websocket:
-    image: ${DIFY_PLUS_API_IMAGE:-ghcr.io/yfgaia/dify-plus-api:1.17.1-plus.3}
+    image: ${DIFY_PLUS_API_IMAGE:-dify-plus-api:local}
+    pull_policy: ${DIFY_PLUS_PULL_POLICY:-never}
     restart: always
     profiles:
       - collaboration
@@ -1004,7 +1033,8 @@ services:
   # worker service
   # The Celery worker for processing all queues (dataset, workflow, mail, etc.)
   worker:
-    image: ${DIFY_PLUS_API_IMAGE:-ghcr.io/yfgaia/dify-plus-api:1.17.1-plus.3}
+    image: ${DIFY_PLUS_API_IMAGE:-dify-plus-api:local}
+    pull_policy: ${DIFY_PLUS_PULL_POLICY:-never}
     restart: always
     environment:
       # Use the shared environment variables.
@@ -1012,11 +1042,11 @@ services:
       # Startup mode, 'worker' starts the Celery worker for processing all queues.
       MODE: worker
       CELERY_QUEUES: ${CELERY_QUEUES:-}
+      CELERY_WORKER_QUEUES: ${CELERY_WORKER_QUEUES:-}
       SENTRY_DSN: ${API_SENTRY_DSN:-}
       SENTRY_TRACES_SAMPLE_RATE: ${API_SENTRY_TRACES_SAMPLE_RATE:-1.0}
       SENTRY_PROFILES_SAMPLE_RATE: ${API_SENTRY_PROFILES_SAMPLE_RATE:-1.0}
       PLUGIN_MAX_PACKAGE_SIZE: ${PLUGIN_MAX_PACKAGE_SIZE:-52428800}
-      INNER_API_KEY_FOR_PLUGIN: ${PLUGIN_DIFY_INNER_API_KEY:-QaHbTe77CtuXmsfyhR7+vRjI/+XbV1AaFy691iy+kGDv2Jvy0/eAh8Y1}
     depends_on:
       init_secret_key:
         condition: service_completed_successfully
@@ -1056,7 +1086,8 @@ services:
   # worker-gaia service
   # The Celery worker-gaia for processing the queue.
   worker-gaia:
-    image: ${DIFY_PLUS_API_IMAGE:-ghcr.io/yfgaia/dify-plus-api:1.17.1-plus.3}
+    image: ${DIFY_PLUS_API_IMAGE:-dify-plus-api:local}
+    pull_policy: ${DIFY_PLUS_PULL_POLICY:-never}
     restart: always
     environment:
       # Use the shared environment variables.
@@ -1064,11 +1095,10 @@ services:
       # Startup mode, 'worker-gaia' starts the Celery worker-gaia for processing the queue.
       MODE: worker
       SENTRY_DSN: ${API_SENTRY_DSN:-}
-      CELERY_QUEUES: ${DIFY_PLUS_EXTEND_CELERY_QUEUES:-extend_high,extend_low}
+      CELERY_WORKER_QUEUES: ${DIFY_PLUS_EXTEND_CELERY_QUEUES:-extend_high,extend_low}
       SENTRY_TRACES_SAMPLE_RATE: ${API_SENTRY_TRACES_SAMPLE_RATE:-1.0}
       SENTRY_PROFILES_SAMPLE_RATE: ${API_SENTRY_PROFILES_SAMPLE_RATE:-1.0}
       PLUGIN_MAX_PACKAGE_SIZE: ${PLUGIN_MAX_PACKAGE_SIZE:-52428800}
-      INNER_API_KEY_FOR_PLUGIN: ${PLUGIN_DIFY_INNER_API_KEY:-QaHbTe77CtuXmsfyhR7+vRjI/+XbV1AaFy691iy+kGDv2Jvy0/eAh8Y1}
     depends_on:
       init_secret_key:
         condition: service_completed_successfully
@@ -1096,7 +1126,8 @@ services:
   # worker-dataset service
   # The Celery worker-dataset for processing the queue.
   worker-dataset:
-    image: ${DIFY_PLUS_API_IMAGE:-ghcr.io/yfgaia/dify-plus-api:1.17.1-plus.3}
+    image: ${DIFY_PLUS_API_IMAGE:-dify-plus-api:local}
+    pull_policy: ${DIFY_PLUS_PULL_POLICY:-never}
     restart: always
     environment:
       # Use the shared environment variables.
@@ -1104,11 +1135,10 @@ services:
       # Startup mode, 'worker-dataset' starts the Celery worker-dataset for processing the queue.
       MODE: worker
       SENTRY_DSN: ${API_SENTRY_DSN:-}
-      CELERY_QUEUES: ${DIFY_PLUS_DATASET_CELERY_QUEUES:-dataset,priority_dataset}
+      CELERY_WORKER_QUEUES: ${DIFY_PLUS_DATASET_CELERY_QUEUES:-dataset,priority_dataset}
       SENTRY_TRACES_SAMPLE_RATE: ${API_SENTRY_TRACES_SAMPLE_RATE:-1.0}
       SENTRY_PROFILES_SAMPLE_RATE: ${API_SENTRY_PROFILES_SAMPLE_RATE:-1.0}
       PLUGIN_MAX_PACKAGE_SIZE: ${PLUGIN_MAX_PACKAGE_SIZE:-52428800}
-      INNER_API_KEY_FOR_PLUGIN: ${PLUGIN_DIFY_INNER_API_KEY:-QaHbTe77CtuXmsfyhR7+vRjI/+XbV1AaFy691iy+kGDv2Jvy0/eAh8Y1}
     depends_on:
       init_secret_key:
         condition: service_completed_successfully
@@ -1133,10 +1163,45 @@ services:
       - ssrf_proxy_network
       - default
 
+  # Bounded outbound A2A I/O stays on a dedicated queue and worker pool.
+  worker_external_agents:
+    image: ${DIFY_PLUS_API_IMAGE:-dify-plus-api:local}
+    pull_policy: ${DIFY_PLUS_PULL_POLICY:-never}
+    restart: always
+    profiles:
+      - external-agents
+    environment:
+      <<: *shared-api-worker-env
+      MODE: external_agent_worker
+      CELERY_WORKER_POOL: prefork
+      CELERY_WORKER_CONCURRENCY: ${EXTERNAL_AGENTS_WORKER_CONCURRENCY:-4}
+      CELERY_PREFETCH_MULTIPLIER: 1
+      EXTERNAL_AGENTS_MAX_TASKS_PER_CHILD: ${EXTERNAL_AGENTS_MAX_TASKS_PER_CHILD:-2000}
+      EXTERNAL_AGENTS_MAX_MEMORY_PER_CHILD: ${EXTERNAL_AGENTS_MAX_MEMORY_PER_CHILD:-1048576}
+    depends_on:
+      init_secret_key:
+        condition: service_completed_successfully
+      init_permissions:
+        condition: service_completed_successfully
+      db_postgres:
+        condition: service_healthy
+        required: false
+      db_mysql:
+        condition: service_healthy
+        required: false
+      redis:
+        condition: service_started
+    volumes:
+      - ./volumes/app/storage:/app/api/storage
+    networks:
+      - ssrf_proxy_network
+      - default
+
   # worker_beat service
   # Celery beat for scheduling periodic tasks.
   worker_beat:
-    image: ${DIFY_PLUS_API_IMAGE:-ghcr.io/yfgaia/dify-plus-api:1.17.1-plus.3}
+    image: ${DIFY_PLUS_API_IMAGE:-dify-plus-api:local}
+    pull_policy: ${DIFY_PLUS_PULL_POLICY:-never}
     restart: always
     environment:
       # Use the shared environment variables.
@@ -1177,7 +1242,8 @@ services:
 
   # Frontend web application.
   web:
-    image: ${DIFY_PLUS_WEB_IMAGE:-ghcr.io/yfgaia/dify-plus-web:1.17.1-plus.3}
+    image: ${DIFY_PLUS_WEB_IMAGE:-dify-plus-web:local}
+    pull_policy: ${DIFY_PLUS_PULL_POLICY:-never}
     restart: always
     environment:
       CONSOLE_API_URL: ${CONSOLE_API_URL:-}
@@ -1191,6 +1257,7 @@ services:
       MARKDOWN_FORM_FIELD_NAME_MAX_LENGTH: ${MARKDOWN_FORM_FIELD_NAME_MAX_LENGTH:-128}
       NEXT_PUBLIC_ENABLE_SINGLE_DOLLAR_LATEX: ${NEXT_PUBLIC_ENABLE_SINGLE_DOLLAR_LATEX:-false}
       NEXT_PUBLIC_BATCH_CONCURRENCY: ${NEXT_PUBLIC_BATCH_CONCURRENCY:-5}
+      NEXT_PUBLIC_ENABLE_HITL_IM: ${NEXT_PUBLIC_ENABLE_HITL_IM:-true}
       NEXT_PUBLIC_ENABLE_AGENT_V2_IN_CHATFLOW: ${NEXT_PUBLIC_ENABLE_AGENT_V2_IN_CHATFLOW:-false}
       NEXT_PUBLIC_COOKIE_DOMAIN: ${NEXT_PUBLIC_COOKIE_DOMAIN:-}
       SENTRY_DSN: ${WEB_SENTRY_DSN:-}
@@ -1299,12 +1366,12 @@ services:
       # Mount the redis data directory to the container.
       - ./volumes/redis/data:/data
     # Set the redis password when startup redis server.
-    command: redis-server --requirepass ${REDIS_PASSWORD:-difyai123456}
+    command: ["sh", "-c", 'exec docker-entrypoint.sh redis-server --requirepass "$$REDISCLI_AUTH"']
     healthcheck:
       test:
         [
           "CMD-SHELL",
-          "redis-cli -a ${REDIS_PASSWORD:-difyai123456} ping | grep -q PONG",
+          "redis-cli ping | grep -q PONG",
         ]
     ports:
       - "${REDIS_HOST_PORT:-6379}:6379"
@@ -1317,7 +1384,7 @@ services:
       # The DifySandbox configurations
       # Make sure you are changing this key for your deployment with a strong key.
       # You can generate a strong key using `openssl rand -base64 42`.
-      API_KEY: ${SANDBOX_API_KEY:-dify-sandbox}
+      API_KEY: ${SANDBOX_API_KEY:-${CODE_EXECUTION_API_KEY:-dify-sandbox}}
       GIN_MODE: ${SANDBOX_GIN_MODE:-release}
       WORKER_TIMEOUT: ${SANDBOX_WORKER_TIMEOUT:-15}
       ENABLE_NETWORK: ${SANDBOX_ENABLE_NETWORK:-true}
@@ -1336,10 +1403,12 @@ services:
   # Agent v2 local sandbox (shellctl), isolated from the default service network.
   # Release images are built from the same source revision as API and Web.
   local_sandbox:
-    image: ${DIFY_PLUS_LOCAL_SANDBOX_IMAGE:-ghcr.io/yfgaia/dify-plus-agent-local-sandbox:1.17.1-plus.3}
+    image: ${DIFY_PLUS_LOCAL_SANDBOX_IMAGE:-dify-plus-agent-local-sandbox:local}
+    pull_policy: ${DIFY_PLUS_PULL_POLICY:-never}
     restart: always
+    command: ["shellctl", "serve", "--listen", "0.0.0.0:5004", "--require-auth-token"]
     environment:
-      SHELLCTL_AUTH_TOKEN: ${DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN:-${DIFY_AGENT_SHELLCTL_AUTH_TOKEN:-}}
+      SHELLCTL_AUTH_TOKEN: ${DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN:?Set DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN}
       SHELLCTL_ENABLE_PATH_ISOLATION: ${SHELLCTL_ENABLE_PATH_ISOLATION:-true}
       HTTP_PROXY: http://agent_ssrf_proxy:3128
       HTTPS_PROXY: http://agent_ssrf_proxy:3128
@@ -1360,10 +1429,11 @@ services:
   # Dify Agent backend (api/worker call AGENT_BACKEND_BASE_URL).
   # Release images are built from the same source revision as API and Web.
   agent_backend:
-    image: ${DIFY_PLUS_AGENT_IMAGE:-ghcr.io/yfgaia/dify-plus-agent-backend:1.17.1-plus.3}
+    image: ${DIFY_PLUS_AGENT_IMAGE:-dify-plus-agent-backend:local}
+    pull_policy: ${DIFY_PLUS_PULL_POLICY:-never}
     restart: always
     environment:
-      DIFY_AGENT_REDIS_URL: ${DIFY_AGENT_REDIS_URL:-redis://:${REDIS_PASSWORD:-difyai123456}@redis:6379/2}
+      DIFY_AGENT_REDIS_URL: ${DIFY_AGENT_REDIS_URL:-redis://:${REDIS_PASSWORD:-difyai123456}@${REDIS_HOST:-redis}:${REDIS_PORT:-6379}/2}
       DIFY_AGENT_REDIS_PREFIX: ${DIFY_AGENT_REDIS_PREFIX:-dify-agent}
       DIFY_AGENT_PLUGIN_DAEMON_URL: ${DIFY_AGENT_PLUGIN_DAEMON_URL:-${PLUGIN_DAEMON_URL:-http://plugin_daemon:5002}}
       DIFY_AGENT_PLUGIN_DAEMON_API_KEY: ${DIFY_AGENT_PLUGIN_DAEMON_API_KEY:-${PLUGIN_DAEMON_KEY:-lYkiYYT6owG+71oLerGzA7GXCgOT++6ovaezWAjpCjf+Sjc3ZtU+qUEi}}
@@ -1371,15 +1441,16 @@ services:
       DIFY_AGENT_INNER_API_KEY: ${DIFY_AGENT_INNER_API_KEY:-${PLUGIN_DIFY_INNER_API_KEY:-QaHbTe77CtuXmsfyhR7+vRjI/+XbV1AaFy691iy+kGDv2Jvy0/eAh8Y1}}
       DIFY_AGENT_RUNTIME_BACKEND: ${DIFY_AGENT_RUNTIME_BACKEND:-local}
       DIFY_AGENT_LOCAL_SANDBOX_ENDPOINT: ${DIFY_AGENT_LOCAL_SANDBOX_ENDPOINT:-${DIFY_AGENT_SHELLCTL_ENTRYPOINT:-http://local_sandbox:5004}}
-      DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN: ${DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN:-${DIFY_AGENT_SHELLCTL_AUTH_TOKEN:-}}
+      DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN: ${DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN:?Set DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN}
+      DIFY_AGENT_STUB_CHANNEL_MODE: ${DIFY_AGENT_STUB_CHANNEL_MODE:-auto}
       DIFY_AGENT_STUB_API_BASE_URL: ${DIFY_AGENT_STUB_API_BASE_URL:-http://agent_backend:5050/agent-stub}
       DIFY_AGENT_SANDBOX_FILES_BASE_URL: ${DIFY_AGENT_SANDBOX_FILES_BASE_URL:-http://api:5001}
       # 安全敏感：Agent Stub bearer token 的 JWE 加密密钥派生源。
       # 二开注意：这里不内置上游公开的开发默认值（避免生产误用弱密钥），
       # 启动前必须在 .env 中显式配置，即使 Agent v2 关闭（见 docker/.env.example），
       # 生成方式：python -c 'import secrets; print(secrets.token_urlsafe(32))'
-      DIFY_AGENT_SERVER_SECRET_KEY: ${DIFY_AGENT_SERVER_SECRET_KEY:-}
-      DIFY_AGENT_API_TOKEN: ${DIFY_AGENT_API_TOKEN:-}
+      DIFY_AGENT_SERVER_SECRET_KEY: ${DIFY_AGENT_SERVER_SECRET_KEY:?Set DIFY_AGENT_SERVER_SECRET_KEY}
+      DIFY_AGENT_API_TOKEN: ${DIFY_AGENT_API_TOKEN:?Set DIFY_AGENT_API_TOKEN}
       DIFY_AGENT_SHUTDOWN_GRACE_SECONDS: ${DIFY_AGENT_SHUTDOWN_GRACE_SECONDS:-30}
       DIFY_AGENT_RUN_RETENTION_SECONDS: ${DIFY_AGENT_RUN_RETENTION_SECONDS:-259200}
       DIFY_AGENT_RUN_TIMEOUT_SECONDS: ${DIFY_AGENT_RUN_TIMEOUT_SECONDS:-3600}
@@ -1409,14 +1480,13 @@ services:
 
   # plugin daemon
   plugin_daemon:
-    image: langgenius/dify-plugin-daemon:0.6.10-local
+    image: langgenius/dify-plugin-daemon:0.6.17-local
     restart: always
     networks:
       - ssrf_proxy_network
       - default
     environment:
-      # Use the shared environment variables.
-      <<: *shared-api-worker-env
+      <<: *backend-connections
       DB_DATABASE: ${DB_PLUGIN_DATABASE:-dify_plugin}
       DB_SSL_MODE: ${DB_SSL_MODE:-disable}
       SERVER_PORT: ${PLUGIN_DAEMON_PORT:-5002}
@@ -1469,6 +1539,8 @@ services:
     volumes:
       - ./volumes/plugin_daemon:/app/storage
     depends_on:
+      init_permissions:
+        condition: service_completed_successfully
       db_postgres:
         condition: service_healthy
         required: false
@@ -1606,6 +1678,7 @@ services:
   # The Weaviate vector store.
   weaviate:
     image: cr.weaviate.io/semitechnologies/weaviate:1.39.13
+    working_dir: /go/pkg/mod
     profiles:
       - weaviate
     restart: always
@@ -1626,6 +1699,7 @@ services:
       AUTHORIZATION_ADMINLIST_ENABLED: ${WEAVIATE_AUTHORIZATION_ADMINLIST_ENABLED:-true}
       AUTHORIZATION_ADMINLIST_USERS: ${WEAVIATE_AUTHORIZATION_ADMINLIST_USERS:-hello@dify.ai}
       DISABLE_TELEMETRY: ${WEAVIATE_DISABLE_TELEMETRY:-false}
+      ENABLE_TOKENIZER_GSE_CH: ${WEAVIATE_ENABLE_TOKENIZER_GSE_CH:-true}
       ENABLE_TOKENIZER_GSE: ${WEAVIATE_ENABLE_TOKENIZER_GSE:-false}
       ENABLE_TOKENIZER_KAGOME_JA: ${WEAVIATE_ENABLE_TOKENIZER_KAGOME_JA:-false}
       ENABLE_TOKENIZER_KAGOME_KR: ${WEAVIATE_ENABLE_TOKENIZER_KAGOME_KR:-false}
@@ -2098,7 +2172,7 @@ services:
       # The DifySandbox configurations
       # Make sure you are changing this key for your deployment with a strong key.
       # You can generate a strong key using `openssl rand -base64 42`.
-      API_KEY: ${SANDBOX_API_KEY:-dify-sandbox}
+      API_KEY: ${SANDBOX_API_KEY:-${CODE_EXECUTION_API_KEY:-dify-sandbox}}
       GIN_MODE: ${SANDBOX_GIN_MODE:-release}
       WORKER_TIMEOUT: ${SANDBOX_WORKER_TIMEOUT:-15}
       ENABLE_NETWORK: ${SANDBOX_ENABLE_NETWORK:-true}

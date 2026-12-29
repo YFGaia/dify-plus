@@ -1,7 +1,7 @@
 """Real SQLite issuance snapshots and existing invite orchestration, offline publication."""
 
 import json
-from dataclasses import replace
+from dataclasses import asdict, replace
 from hashlib import sha256
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -11,25 +11,52 @@ import pytest
 import sqlalchemy as sa
 
 from enums import DeploymentEdition
+from extensions.ext_redis import redis_client
+from machinery.context import RequestContext
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole
 from models.invitation_authority_extend import InvitationAuthorityIssuanceExtend as Issuance
 from models.invitation_authority_extend import InvitationAuthorityLifecycleExtend as Lifecycle
 from repositories.invitation_authority_repository_extend import MAX_LIFECYCLE_EPOCH, InvitationAuthorityRepository
-from services import account_service as account_module
 from services import invitation_issuance_service_extend as svc
-from services.account_adapters import _parse_versioned_invitation
-from services.account_service import RegisterService
-from services.errors.account import AccountAlreadyInTenantError, NoPermissionError
+from services.account.adapters import RedisInvitationTokenStore, _parse_versioned_invitation
+from services.entities.account_activation_entities import InvitationLookup
+from services.errors.base import NoPermissionError
+from services.errors.workspace import AccountAlreadyInTenantError
+from services.workspace import gateways
+from services.workspace.member_service import WorkspaceInvitationService
+from tests.helpers.unit.account_domain import build_account_domain
+from tests.unit_tests.services.account.test_adapters import _InvitationRedis
+from tests.unit_tests.services.test_invitation_token_consumption_extend import FakeRedis
 
 
 @pytest.fixture(autouse=True)
 def local_settings(config_overrides, monkeypatch):
     config_overrides(RBAC_ENABLED=False, DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, INVITE_EXPIRY_HOURS=24)
-    monkeypatch.setattr("libs.workspace_permission.check_workspace_member_invite_permission", Mock())
-    monkeypatch.setattr(account_module.send_invite_member_mail_task, "delay", Mock())
+    monkeypatch.setattr(gateways.send_invite_member_mail_task, "delay", Mock())
     monkeypatch.setattr(
-        RegisterService, "generate_invite_token", Mock(side_effect=AssertionError("main path cannot publish legacy"))
+        RedisInvitationTokenStore, "create", Mock(side_effect=AssertionError("main path cannot publish legacy"))
     )
+
+
+def invitation_service(session_factory, wrapper, monkeypatch):
+    """Use real SQL, policy, issuer and index with only Redis commands and lock emulated offline."""
+    domain = build_account_domain(session_factory)
+    monkeypatch.setattr(wrapper, "lock", FakeRedis().lock)
+    monkeypatch.setattr(wrapper._require_client(), "execute_command", _InvitationRedis().execute)
+    return WorkspaceInvitationService(
+        accounts=domain.accounts,
+        workspaces=domain.workspaces,
+        members=domain.members,
+        invitations=gateways.WorkspaceInvitationGateway(
+            tokens=RedisInvitationTokenStore(redis=wrapper), redis=wrapper, database_client=session_factory
+        ),
+    )
+
+
+@pytest.fixture
+def invitations(sqlite_session_factory, redis_transport, monkeypatch):
+    """Return the invitation service bound to this test's isolated SQL and Redis state."""
+    return invitation_service(sqlite_session_factory, redis_transport[0], monkeypatch)
 
 
 def seed(session, *, prior="active", joined=True, status=AccountStatus.PENDING, epoch=7):
@@ -73,7 +100,7 @@ def issue(session, s, *, role="editor", requires_setup=True):
         requires_setup=requires_setup,
         actor_id=s.owner.id,
         session=session,
-        redis=account_module.redis_client,
+        redis=redis_client,
     )
 
 
@@ -191,7 +218,7 @@ def test_sql_failure_never_publishes_or_retries(sqlite_session_factory, monkeypa
                     original_commit()
                 raise RuntimeError("private raw database failure")
 
-            monkeypatch.setattr(session, "commit", fail_commit)
+            monkeypatch.setattr(sqlite_session_factory.class_, "commit", fail_commit)
         elif failure == "flush":
             original_flush = session.flush
 
@@ -265,10 +292,10 @@ def test_expiry_boundaries_are_exact_seconds(sqlite_session_factory, monkeypatch
 
 
 @pytest.mark.parametrize("outcome", list(svc.PublicationOutcome))
-def test_main_path_mails_only_after_positive_confirmation(sqlite_session_factory, monkeypatch, outcome):
+def test_main_path_mails_only_after_positive_confirmation(invitations, sqlite_session_factory, monkeypatch, outcome):
     with sqlite_session_factory() as session:
         s = seed(session, joined=False, status=AccountStatus.ACTIVE, prior="withdrawn")
-        mail = account_module.send_invite_member_mail_task.delay
+        mail = gateways.send_invite_member_mail_task.delay
         order = []
 
         def publish(self, *, token, payload, ttl):
@@ -282,10 +309,13 @@ def test_main_path_mails_only_after_positive_confirmation(sqlite_session_factory
 
         monkeypatch.setattr(svc.InvitationPublisher, "publish", publish)
         args = dict(
-            tenant=s.tenant, email=s.target.email, language="en-US", role="admin", inviter=s.owner, session=session
+            context=RequestContext("invite", None, s.owner.id, s.workspace_id),
+            email=s.target.email,
+            language="en-US",
+            role="admin",
         )
         if outcome is svc.PublicationOutcome.PUBLISHED:
-            token = RegisterService.invite_new_member(**args)
+            token = invitations.invite(**args).token
             mail.assert_called_once_with(
                 language="en-US",
                 to=s.target.email,
@@ -296,7 +326,7 @@ def test_main_path_mails_only_after_positive_confirmation(sqlite_session_factory
             assert order == ["confirmed"]
         else:
             with pytest.raises(svc.InvitationIssuanceError, match=f"invitation_publication_{outcome.value}"):
-                RegisterService.invite_new_member(**args)
+                invitations.invite(**args)
             mail.assert_not_called()
             assert order == ["unconfirmed"]
         assert len(rows(session)) == 1
@@ -311,29 +341,31 @@ def test_main_path_mails_only_after_positive_confirmation(sqlite_session_factory
 
 
 @pytest.mark.parametrize("prior", [None, "active", "withdrawn"])
-def test_pending_new_join_uses_existing_role_writer_without_double_advance(sqlite_session_factory, monkeypatch, prior):
+def test_pending_invite_defers_membership_until_acceptance_without_double_advance(
+    invitations, sqlite_session_factory, monkeypatch, prior
+):
     with sqlite_session_factory() as session:
         s = seed(session, joined=False, status=AccountStatus.PENDING, prior=prior)
         publish = Mock(return_value=svc.PublicationOutcome.PUBLISHED)
         monkeypatch.setattr(svc.InvitationPublisher, "publish", publish)
-        token = RegisterService.invite_new_member(
-            s.tenant, s.target.email, "en-US", role="editor", inviter=s.owner, session=session
-        )
+        token = invitations.invite(
+            RequestContext("invite", None, s.owner.id, s.workspace_id), s.target.email, "en-US", role="editor"
+        ).token
         join = session.scalar(
             sa.select(TenantAccountJoin).where(
                 TenantAccountJoin.account_id == s.account_id, TenantAccountJoin.tenant_id == s.workspace_id
             )
         )
-        assert join.role is TenantAccountRole.EDITOR
-        assert life(session, s).epoch == (1 if prior is None else 8)
+        assert join is None
+        assert life(session, s).epoch == (1 if prior is None else 8 if prior == "withdrawn" else 7)
         snapshot = json.loads(rows(session)[0].payload_json)
         assert snapshot["role"] == "editor" and snapshot["requires_setup"] is True
-        assert snapshot["invitation_authority"]["join_id_at_issue"] == join.id
-        assert account_module.send_invite_member_mail_task.delay.call_args.kwargs["token"] == token
+        assert snapshot["invitation_authority"]["join_id_at_issue"] is None
+        assert gateways.send_invite_member_mail_task.delay.call_args.kwargs["token"] == token
 
 
 @pytest.mark.parametrize("failure", ["missing_inviter", "member_permission", "workspace_permission", "already_member"])
-def test_existing_policy_failures_precede_issuance_and_mail(sqlite_session_factory, monkeypatch, failure):
+def test_existing_policy_failures_precede_issuance_and_mail(invitations, sqlite_session_factory, monkeypatch, failure):
     with sqlite_session_factory() as session:
         s = seed(session, status=AccountStatus.ACTIVE if failure == "already_member" else AccountStatus.PENDING)
         if failure == "member_permission":
@@ -343,7 +375,7 @@ def test_existing_policy_failures_precede_issuance_and_mail(sqlite_session_facto
             session.commit()
         if failure == "workspace_permission":
             monkeypatch.setattr(
-                "libs.workspace_permission.check_workspace_member_invite_permission",
+                "services.workspace.gateways.check_workspace_member_invite_permission",
                 Mock(side_effect=NoPermissionError()),
             )
         issuer = Mock(side_effect=AssertionError("policy must precede issuer"))
@@ -356,54 +388,56 @@ def test_existing_policy_failures_precede_issuance_and_mail(sqlite_session_facto
             else NoPermissionError
         )
         with pytest.raises(expected):
-            RegisterService.invite_new_member(
-                s.tenant,
+            invitations.invite(
+                RequestContext(
+                    "invite", None, str(uuid4()) if failure == "missing_inviter" else s.owner.id, s.workspace_id
+                ),
                 s.target.email,
                 "en-US",
-                inviter=None if failure == "missing_inviter" else s.owner,
-                session=session,
             )
         issuer.assert_not_called()
-        account_module.send_invite_member_mail_task.delay.assert_not_called()
+        gateways.send_invite_member_mail_task.delay.assert_not_called()
         assert rows(session) == []
 
 
 @pytest.mark.parametrize("committed", [False, True])
-def test_main_sql_commit_failure_never_publishes_or_mails(sqlite_session_factory, monkeypatch, committed):
+def test_main_sql_commit_failure_never_publishes_or_mails(invitations, sqlite_session_factory, monkeypatch, committed):
     with sqlite_session_factory() as session:
         s = seed(session, joined=False, status=AccountStatus.ACTIVE)
-        original = session.commit
+        original = sqlite_session_factory.class_.commit
         publish = Mock()
 
-        def fail_commit():
+        def fail_commit(writer):
             if committed:
-                original()
+                original(writer)
             raise RuntimeError("private database outcome")
 
-        monkeypatch.setattr(session, "commit", fail_commit)
+        monkeypatch.setattr(sqlite_session_factory.class_, "commit", fail_commit)
         monkeypatch.setattr(svc.InvitationPublisher, "publish", publish)
         with pytest.raises(svc.InvitationIssuanceError, match="invitation_issuance_unconfirmed"):
-            RegisterService.invite_new_member(s.tenant, s.target.email, "en-US", inviter=s.owner, session=session)
+            invitations.invite(RequestContext("invite", None, s.owner.id, s.workspace_id), s.target.email, "en-US")
         publish.assert_not_called()
-        account_module.send_invite_member_mail_task.delay.assert_not_called()
+        gateways.send_invite_member_mail_task.delay.assert_not_called()
         session.rollback()
         with sqlite_session_factory() as observer:
             assert len(rows(observer)) == int(committed)
 
 
 @pytest.mark.parametrize("control", [KeyboardInterrupt, SystemExit])
-def test_main_precommit_interrupt_propagates_without_publication_or_mail(sqlite_session_factory, monkeypatch, control):
+def test_main_precommit_interrupt_propagates_without_publication_or_mail(
+    invitations, sqlite_session_factory, monkeypatch, control
+):
     with sqlite_session_factory() as session:
         s = seed(session, joined=False, status=AccountStatus.ACTIVE)
         publish = Mock()
-        monkeypatch.setattr(session, "commit", Mock(side_effect=control("private interruption")))
+        monkeypatch.setattr(sqlite_session_factory.class_, "commit", Mock(side_effect=control("private interruption")))
         monkeypatch.setattr(svc.InvitationPublisher, "publish", publish)
         with pytest.raises(control) as caught:
-            RegisterService.invite_new_member(s.tenant, s.target.email, "en-US", inviter=s.owner, session=session)
+            invitations.invite(RequestContext("invite", None, s.owner.id, s.workspace_id), s.target.email, "en-US")
         assert caught.value.__context__ is None and caught.value.__cause__ is None
         assert str(caught.value) == ("invitation issuance interrupted" if control is KeyboardInterrupt else "1")
         publish.assert_not_called()
-        account_module.send_invite_member_mail_task.delay.assert_not_called()
+        gateways.send_invite_member_mail_task.delay.assert_not_called()
         session.rollback()
         assert rows(session) == []
 
@@ -418,16 +452,14 @@ def test_existing_token_reader_accepts_exact_versioned_issuer_payload(sqlite_ses
         assert emitted == rows(session)[0].payload_json.encode("utf-8")
         assert json.loads(emitted)["invitation_authority"]["schema_version"] == 1
         redis = Mock()
-        redis.get.return_value = emitted
-        monkeypatch.setattr(account_module, "redis_client", redis)
+        redis.get.side_effect = lambda key: emitted if key == f"member_invite:token:{token}" else None
+        actual = RedisInvitationTokenStore(redis=redis).find(InvitationLookup(None, None, token))
 
-        actual = RegisterService.get_invitation_by_token(token)
-
-        assert actual == {
+        assert asdict(actual) == {
             "account_id": s.account_id,
             "email": s.target.email,
             "workspace_id": s.workspace_id,
             "role": "editor",
             "requires_setup": True,
         }
-        redis.get.assert_called_once_with(f"member_invite:token:{token}")
+        redis.get.assert_any_call(f"member_invite:token:{token}")

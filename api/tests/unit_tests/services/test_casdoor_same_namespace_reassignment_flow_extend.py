@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 import pytest
 import sqlalchemy as sa
 from core.casdoor.auth_transactions import AuthTransactionError
-from models.account import Account, Tenant, TenantAccountJoin
+from models.account import TenantAccountJoin
 from models.casdoor_extend import CasdoorAuditExtend as Audit
 from models.casdoor_extend import CasdoorIdentityExtend as Identity
 from models.casdoor_extend import CasdoorManagedMembershipExtend as History
@@ -15,30 +15,30 @@ from repositories.casdoor_local_lifecycle_repository_extend import (
     CasdoorLocalLifecycleRepository,
     canonical,
 )
-from test_casdoor_after_current_unlink_recovery_flow_extend import (
+from tests.unit_tests.services.test_casdoor_after_current_unlink_recovery_flow_extend import (
     test_disable_reset_without_relink_after_current_unlink as produce_direct_reset,
 )
-from test_casdoor_cross_namespace_adoption_flow_extend import (
+from tests.unit_tests.services.test_casdoor_cross_namespace_adoption_flow_extend import (
     native_source,
     operator,
     ordinary as original_ordinary,
     self_status,
 )
-from test_casdoor_identity_action_flow_extend import begin, complete
-from test_casdoor_local_lifecycle_flow_extend import PATH, review, send
-from test_casdoor_namespace_reset_flow_extend import ROOT, rows
-from test_casdoor_repeated_namespace_recovery_flow_extend import (
+from tests.unit_tests.services.test_casdoor_identity_action_flow_extend import begin, complete
+from tests.unit_tests.services.test_casdoor_local_lifecycle_flow_extend import PATH, review, send
+from tests.unit_tests.services.test_casdoor_namespace_reset_flow_extend import ROOT, rows
+from tests.unit_tests.services.test_casdoor_repeated_namespace_recovery_flow_extend import (
     observed_failure as observed_failure,
 )
-from test_casdoor_repeated_namespace_recovery_flow_extend import (
+from tests.unit_tests.services.test_casdoor_repeated_namespace_recovery_flow_extend import (
     reconnect_adopt,
     release_current,
 )
-from test_casdoor_repeated_namespace_recovery_flow_extend import (
+from tests.unit_tests.services.test_casdoor_repeated_namespace_recovery_flow_extend import (
     test_current_recent_auth_unlink_after_actual_archive_release as produce_current_unlink,
 )
 
-pytest_plugins = ("test_casdoor_local_lifecycle_flow_extend",)
+pytest_plugins = ("tests.unit_tests.services.test_casdoor_local_lifecycle_flow_extend",)
 
 
 @pytest.fixture(autouse=True)
@@ -70,7 +70,7 @@ def relink(d, count=1):
         state, _ = begin(d)
         response = complete(d, state)
         assert response.location.endswith("=linked"), (response.location, response.json)
-    snapshot = d.services.casdoor_configuration.get(d.actor)
+    snapshot = d.services.casdoor_configuration.get(d.management_actor)
     with d.f.service._session_factory() as session:
         identity = session.scalar(sa.select(Identity).where(
             Identity.account_id == d.actor.id, Identity.namespace_id == str(snapshot.active.namespace_id),
@@ -102,7 +102,7 @@ def reassigned(retired):
 
 def observed(d):
     target = d.next_target
-    snapshot = d.services.casdoor_configuration.get(d.actor)
+    snapshot = d.services.casdoor_configuration.get(d.management_actor)
     with d.f.service._session_factory() as session, session.begin():
         return CasdoorLocalLifecycleRepository(session)._adopted_current_refs(
             account_id=d.actor.id, namespace_id=snapshot.active.namespace_id,
@@ -130,13 +130,7 @@ def test_full_same_namespace_reassignment_actual_link_set_login_manual_self(reti
     first, second = ordinary(d, 1), ordinary(d, 2)
     assert first.correlation_id != second.correlation_id
     owner_id = operator(d)
-    from services.account_service import TenantService
-
-    with d.f.service._session_factory() as session:
-        session.expire_on_commit = False
-        TenantService.update_member_role(session.get(Tenant, str(UUID(int=200))), session.get(Account, d.actor.id),
-            "editor", session.get(Account, owner_id), session=session)
-        session.flush()
+    d.services.workspaces.members.update_role(str(UUID(int=200)), d.actor.id, "editor", owner_id)
     status = self_status(d, monkeypatch)
     current = [r for r in status["memberships"] if r["namespace_id"] != d.reset_input["namespace_id"]]
     assert len(current) == 1 and current[0]["state"] == "local_override", current
@@ -413,7 +407,7 @@ def test_reassignment_review_fresh_scope_rejects_changed_actual_facts(retired, m
         from urllib.parse import urlsplit
 
         from core.helper import ssrf_proxy
-        from test_gateway import response as wire_response
+        from tests.unit_tests.core.casdoor.test_gateway import response as wire_response
 
         original = ssrf_proxy.make_request_with_deadline
 

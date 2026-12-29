@@ -12,12 +12,12 @@ from uuid import UUID
 
 import pytest
 from flask import Flask
-from services.account_login_adapters import RedisAccountSessionGateway
+from services.account.login_adapters import RedisAccountSessionGateway
 from services.casdoor_session_service_extend import CasdoorSessionService, SessionProvenanceSeed
-from test_account_login_service import Dependencies
-from test_casdoor_local_http_service_extend import begin, complete
+from tests.unit_tests.services.account.test_login_service import Dependencies
+from tests.unit_tests.services.test_casdoor_local_http_service_extend import begin, complete
 
-pytest_plugins = ("test_casdoor_production_login_policy_extend",)
+pytest_plugins = ("tests.unit_tests.services.test_casdoor_production_login_policy_extend",)
 ACCOUNT = UUID("11111111-1111-4111-8111-111111111111")
 NAMESPACE = UUID("22222222-2222-4222-8222-222222222222")
 REVISION = UUID("33333333-3333-4333-8333-333333333333")
@@ -103,7 +103,7 @@ def source(monkeypatch):
     cookie = service.create(seed=seed, refresh_token="old-refresh", deadline=time.monotonic() + 10)
     assert cookie is not None
     monkeypatch.setattr(
-        "services.account_login_adapters.PassportService.issue", lambda self, payload: "synthetic-access"
+        "services.account.login_adapters.PassportService.issue", lambda self, payload: "synthetic-access"
     )
     return SimpleNamespace(service=service, wire=wire, runtime=runtime, cookie=cookie, seed=seed)
 

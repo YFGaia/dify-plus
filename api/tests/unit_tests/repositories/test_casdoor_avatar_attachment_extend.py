@@ -10,9 +10,9 @@ import pytest
 import sqlalchemy as sa
 from PIL import Image
 from sqlalchemy.orm import Session
-from test_casdoor_avatar_intent_extend import avatar as original_avatar
-from test_casdoor_avatar_intent_extend import pending, storage_fixture
-from test_casdoor_profile_repository_extend import NOW
+from tests.unit_tests.repositories.test_casdoor_avatar_intent_extend import avatar as original_avatar
+from tests.unit_tests.repositories.test_casdoor_avatar_intent_extend import pending, storage_fixture
+from tests.unit_tests.repositories.test_casdoor_profile_repository_extend import NOW
 
 from models.account import Account, TenantAccountJoin
 from models.casdoor_extend import CasdoorAuditExtend as Audit
@@ -29,8 +29,12 @@ from repositories.casdoor_configuration_repository_extend import (
     CasdoorConfigurationRepository,
 )
 from repositories.casdoor_profile_repository_extend import _dump
-from services.account_avatar_file_gateway import SQLAlchemyAccountAvatarFileGateway
-from services.file_service import FileService
+from services.account_avatar_service import AccountAvatarService
+from services.account_errors import AvatarFileNotFoundError
+from graphon.file import helpers as file_helpers
+from machinery.context import RequestContext
+from repositories.account.repository import SQLAlchemyAccountRepository
+from services.casdoor_avatar_file_service_extend import FileService
 
 avatar_fixture = original_avatar
 storage_fixture = storage_fixture
@@ -135,12 +139,13 @@ def test_actual_insert_gateway_and_readonly_replay_lost_ack(attachment, monkeypa
         assert audit.result_code == "applied" and json.loads(audit.summary_json)["reason"] == "attached"
     calls = []
     monkeypatch.setattr(
-        "services.account_avatar_file_gateway.file_helpers.get_signed_file_url",
+        "graphon.file.helpers.get_signed_file_url",
         lambda **kw: calls.append(kw) or "https://signed.example/avatar",
     )
-    gateway = SQLAlchemyAccountAvatarFileGateway(session_factory=s.maker)
-    assert gateway.get_owned_signed_url(account_id=s.account.id, upload_file_id=str(result.result_file_id))
-    assert gateway.get_owned_signed_url(account_id=str(uuid4()), upload_file_id=str(result.result_file_id)) is None
+    gateway = AccountAvatarService(avatars=SQLAlchemyAccountRepository(s.maker),sign_file_url=lambda file_id: file_helpers.get_signed_file_url(upload_file_id=file_id),console_api_url="")
+    assert gateway.resolve(RequestContext("avatar",None,s.account.id,""), str(result.result_file_id))
+    with pytest.raises(AvatarFileNotFoundError):
+        gateway.resolve(RequestContext("avatar",None,str(uuid4()),""), str(result.result_file_id))
     assert len(calls) == 1
     monkeypatch.setattr(FileService, "insert_reserved_avatar", lambda *a: pytest.fail("replay inserted"))
     before = snapshot(s)

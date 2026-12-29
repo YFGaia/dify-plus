@@ -6,9 +6,9 @@ import sys
 
 import opendal
 import pytest
-import test_casdoor_avatar_cleanup_flow_extend as flow
-from services.file_service import FileService
-from test_casdoor_avatar_cleanup_flow_extend import (
+import tests.unit_tests.services.test_casdoor_avatar_cleanup_flow_extend as flow
+from services.casdoor_avatar_file_service_extend import FileService
+from tests.unit_tests.services.test_casdoor_avatar_cleanup_flow_extend import (
     avatar_fixture,
     consumer,
     native,

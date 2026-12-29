@@ -1,9 +1,10 @@
 import type { Dispatch, SetStateAction } from 'react'
-import type { ConfigurationPublishConfig } from './types'
+import type { ConfigurationAppMode, ConfigurationPublishConfig } from './types'
 import type { Collection } from '@/app/components/tools/types'
 import type { AnnotationReplyConfig } from '@/models/debug'
-import type { AppModeEnum } from '@/types/app'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { reportRequestError } from '@/app/query-error-toast'
+import { env } from '@/env'
 import { basePath } from '@/utils/var'
 import { loadConfigurationState } from './load'
 
@@ -13,7 +14,7 @@ type ConfigurationLoaderOperations = {
   setAnnotationConfig: (config: AnnotationReplyConfig, notSetFormatChanged?: boolean) => void
   setCollectionList: Dispatch<SetStateAction<Collection[]>>
   setHasFetchedDetail: Dispatch<SetStateAction<boolean>>
-  setMode: Dispatch<SetStateAction<AppModeEnum>>
+  setMode: Dispatch<SetStateAction<ConfigurationAppMode>>
   setPublishedConfig: Dispatch<SetStateAction<ConfigurationPublishConfig | null>>
   setRetentionNumber: Dispatch<SetStateAction<number>>
   syncToPublishedConfig: (config: ConfigurationPublishConfig) => void
@@ -23,11 +24,13 @@ export function useConfigurationLoader({
   appId,
   ...operations
 }: ConfigurationLoaderOperations & { appId: string }) {
+  const [loadFailure, setLoadFailure] = useState<{ error: unknown } | null>(null)
   const operationsRef = useRef(operations)
   operationsRef.current = operations
 
   useEffect(() => {
     const current = operationsRef.current
+    let cancelled = false
     void (async () => {
       const configurationState = await loadConfigurationState({
         appId,
@@ -36,16 +39,30 @@ export function useConfigurationLoader({
         currentRerankProvider: current.currentRerankProvider,
       })
 
+      if (cancelled) return
+
       current.setCollectionList(configurationState.collectionList)
       current.setMode(configurationState.mode)
-      if (configurationState.response.retention_number !== undefined)
-        current.setRetentionNumber(configurationState.response.retention_number)
+      current.setRetentionNumber(
+        configurationState.response.retention_number ??
+          env.NEXT_PUBLIC_CONTEXT_RETENTION_DEFAULT_COUNT,
+      )
       current.syncToPublishedConfig(configurationState.publishedConfig)
       if (configurationState.annotationConfig)
         current.setAnnotationConfig(configurationState.annotationConfig, true)
 
       current.setPublishedConfig(configurationState.publishedConfig)
       current.setHasFetchedDetail(true)
-    })()
+    })().catch((error: unknown) => {
+      if (cancelled) return
+      // The error boundary shows only generic copy, so the server's message is toasted here.
+      reportRequestError(error)
+      setLoadFailure({ error })
+    })
+    return () => {
+      cancelled = true
+    }
   }, [appId])
+
+  if (loadFailure) throw loadFailure.error
 }

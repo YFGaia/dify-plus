@@ -18,6 +18,7 @@ from urllib.parse import urlencode
 from uuid import UUID, uuid4
 
 import sqlalchemy as sa
+
 from core.casdoor.auth_transactions import (
     COOKIE_PATH,
     AuthMode,
@@ -51,8 +52,7 @@ from models.casdoor_extend import (
 from repositories.casdoor_identity_lifecycle_repository_extend import CasdoorIdentityLifecycleRepository
 from repositories.casdoor_identity_repository_extend import CasdoorIdentityRepository, VerifiedIdentityKey
 from repositories.casdoor_validation_repository_extend import CasdoorValidationRepository, ValidationBinding
-
-from services.account_login_adapters import RedisAccountSessionGateway
+from services.account.login_adapters import RedisAccountSessionGateway
 from services.casdoor_diagnostic_service_extend import (
     CasdoorDiagnosticService,
     DiagnosticNavigation,

@@ -47,9 +47,9 @@ from services.casdoor_manual_member_mutation_service_extend import (
     mark_local_manual_member_mutation,
 )
 from sqlalchemy.orm import Session
-from test_casdoor_local_login_finalization_service_extend import new_authorization
+from tests.unit_tests.services.test_casdoor_local_login_finalization_service_extend import new_authorization
 
-pytest_plugins = ["test_casdoor_local_login_finalization_service_extend"]
+pytest_plugins = ["tests.unit_tests.services.test_casdoor_local_login_finalization_service_extend"]
 
 
 def _remove_locally(chain, workspace_id):

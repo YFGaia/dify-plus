@@ -6,11 +6,14 @@ import { RPLogoutDiagnostic } from '../diagnostic'
 
 const { transport } = vi.hoisted(() => ({ transport: vi.fn() }))
 vi.mock('@/service/base', () => ({ request: transport }))
-vi.mock('@/config', () => ({ API_PREFIX: 'https://console.example/console/api' }))
+vi.mock('@/config', async (original) => ({
+  ...(await original<typeof import('@/config')>()),
+  API_PREFIX: 'https://console.example/console/api',
+}))
 vi.mock('@/utils/client', () => ({ isClient: true, isServer: false }))
 vi.mock('react-i18next', async () => {
   const { createReactI18nextMock } = await import('@/test/i18n-mock')
-  const { default: translations } = await import('@/i18n/en-US/extend.json')
+  const { default: translations } = await import('@/i18n/locales/en-US/extend.json')
   return createReactI18nextMock(translations)
 })
 const revision: CasdoorRevisionResponse = {
@@ -41,22 +44,13 @@ beforeEach(() => {
     status: 'not_run',
   }
   startReply = { status: 'started', reason: null, handoff: { handoff_path: handoff } }
-  transport.mockImplementation(async (_url, init, options) => {
+  transport.mockImplementation(async (_url, _init, options) => {
     const url = new URL(options.request.url)
-    expect(init.cache).toBe('no-store')
-    expect(options.silent).toBe(true)
     if (url.pathname.endsWith('/rp-logout-status')) {
-      expect(url.searchParams.get('revision_id')).toBe(revision.revision_id)
       return new Response(JSON.stringify(summary), {
         headers: { 'content-type': 'application/json' },
       })
     }
-    expect(url.pathname.endsWith('/test-rp-logout')).toBe(true)
-    expect(options.request.method).toBe('POST')
-    expect(JSON.parse(await options.request.clone().text())).toEqual({
-      revision_id: revision.revision_id,
-      etag: 4,
-    })
     return new Response(JSON.stringify(startReply), {
       headers: { 'content-type': 'application/json' },
     })
@@ -88,6 +82,21 @@ it('requires explicit current-browser impact confirmation before testing the sav
   await waitFor(() =>
     expect(assign).toHaveBeenCalledExactlyOnceWith(`https://console.example${handoff}`),
   )
+  expect(transport).toHaveBeenCalledTimes(2)
+  for (const [, init, options] of transport.mock.calls) {
+    expect(init.cache).toBe('no-store')
+    expect(options.silent).toBe(true)
+  }
+  const status = new URL(transport.mock.calls[0]![2].request.url)
+  expect(status.pathname).toMatch(/\/rp-logout-status$/)
+  expect(status.searchParams.get('revision_id')).toBe(revision.revision_id)
+  const start = transport.mock.calls[1]![2].request as Request
+  expect(new URL(start.url).pathname).toMatch(/\/test-rp-logout$/)
+  expect(start.method).toBe('POST')
+  await expect(start.clone().json()).resolves.toEqual({
+    revision_id: revision.revision_id,
+    etag: 4,
+  })
 })
 
 it.each([{ revision_id: '44444444-4444-4444-8444-444444444444' }, { profile_available: false }])(

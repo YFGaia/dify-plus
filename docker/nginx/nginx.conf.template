@@ -16,6 +16,18 @@ http {
     include       /etc/nginx/mime.types;
     default_type  application/octet-stream;
 
+    # Keep Host and X-Forwarded-Port consistent so ProxyFix preserves the external port.
+    map $http_host $dify_request_host {
+        default $http_host;
+        ""      $host;
+    }
+
+    map $http_host $dify_request_port {
+        default "";
+        ""      $server_port;
+        ~^(?:\[[^]]+\]|[^:]+):(?<dify_host_port>[0-9]+)$ $dify_host_port;
+    }
+
     # Never retain authorization queries, including rejected or unrouted requests.
     # Keep ordinary request lines unchanged; encoded paths are conservative because
     # malformed request parsing may not provide a normalized $uri.
@@ -33,6 +45,7 @@ http {
     map $uri $privacy_safe_request {
         default $query_safe_request;
         "" "$request_method [invalid-request] $server_protocol";
+        ~^/callbacks/human-input/v2/im(/|$) "$request_method /callbacks/human-input/v2/im $server_protocol";
         ~^/console/api/auth/casdoor(/|$) "$request_method /console/api/auth/casdoor $server_protocol";
         ~^/console/api/system-manage-extend/integration/casdoor(/|$) "$request_method /console/api/system-manage-extend/integration/casdoor $server_protocol";
         ~^/console/api/account/casdoor-identity(/|$) "$request_method /console/api/account/casdoor-identity $server_protocol";
@@ -45,6 +58,7 @@ http {
         default $http_referer;
         "~[?#%]" "[redacted]";
         ~*/(auth/casdoor|system-manage-extend/integration/casdoor|account/casdoor-identity)(/|$) "[redacted]";
+        ~*/callbacks/human-input/v2/im(/|$) "[redacted]";
         ~*/signin(/|$) "[redacted]";
     }
 

@@ -3,10 +3,10 @@
 import json
 
 import pytest
-import test_auth_initialization as author
+import tests.unit_tests.core.casdoor.test_auth_initialization as author
 from core.casdoor import auth_transactions as auth
 
-pytest_plugins = ("test_auth_initialization",)
+pytest_plugins = ("tests.unit_tests.core.casdoor.test_auth_initialization",)
 
 
 @pytest.mark.parametrize("malformation", ["outer_whitespace", "schema_number_alias"])

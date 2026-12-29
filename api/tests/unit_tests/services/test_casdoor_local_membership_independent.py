@@ -10,7 +10,7 @@ from models.casdoor_extend import CasdoorIdentityExtend as Identity
 from models.casdoor_extend import CasdoorManagedMembershipExtend as History
 from services.casdoor_local_membership_service_extend import CasdoorLocalMembershipService
 from sqlalchemy.exc import IntegrityError
-from test_casdoor_local_membership_service_extend import (
+from tests.unit_tests.services.test_casdoor_local_membership_service_extend import (
     counts,
     local_storage,  # noqa: F401
     login_env,  # noqa: F401
@@ -20,8 +20,8 @@ from test_casdoor_local_membership_service_extend import (
     prepare,
     run,
 )
-from test_casdoor_local_membership_service_extend import joined_env as _joined_env_fixture  # noqa: F401
-from test_casdoor_local_membership_service_extend import ready as _ready_fixture  # noqa: F401
+from tests.unit_tests.services.test_casdoor_local_membership_service_extend import joined_env as _joined_env_fixture  # noqa: F401
+from tests.unit_tests.services.test_casdoor_local_membership_service_extend import ready as _ready_fixture  # noqa: F401
 
 
 def test_history_registration_failure_rolls_back_b2a_and_earlier_space(request):

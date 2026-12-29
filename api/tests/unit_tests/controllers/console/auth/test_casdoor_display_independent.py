@@ -6,10 +6,10 @@ from core.helper import ssrf_proxy
 from extensions.ext_application_services import ApplicationServices
 from services.casdoor_local_http_service_extend import CasdoorLocalHttpService
 from sqlalchemy.orm import Session
-from test_casdoor_display_extend import PATH as DISPLAY_PATH
-from test_casdoor_display_extend import error_response, seed, success
+from tests.unit_tests.controllers.console.auth.test_casdoor_display_extend import PATH as DISPLAY_PATH
+from tests.unit_tests.controllers.console.auth.test_casdoor_display_extend import error_response, seed, success
 
-pytest_plugins = ("test_casdoor_display_extend",)
+pytest_plugins = ("tests.unit_tests.controllers.console.auth.test_casdoor_display_extend",)
 
 
 def test_enabled_display_does_not_make_original_login_ready(harness, certificate, monkeypatch):

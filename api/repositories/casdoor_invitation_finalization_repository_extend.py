@@ -67,7 +67,7 @@ from repositories.invitation_authority_repository_extend import (
 from repositories.invitation_authority_repository_extend import (
     _payload as parse_issuance_payload,
 )
-from services.account_service import TenantService
+from repositories.workspace.workspace_repository import WorkspaceRepository
 
 _PROOF_KIND = "invitation_finalize_sql_v1"
 _PROOF_DOMAIN = b"casdoor:invitation-finalize:sql-completion:v1:"
@@ -490,7 +490,7 @@ class CasdoorInvitationFinalizationRepository:
         created = scope.join is None
         if created:
             role = _new_role(scope.issuance.role)
-            result = TenantService.persist_tenant_member(scope.workspace, scope.account, self._session, role)
+            result = WorkspaceRepository.persist_tenant_member(scope.workspace.id, scope.account.id, self._session, role)
             _require(result.membership_created is True)
             join_id = result.join.id
         else:

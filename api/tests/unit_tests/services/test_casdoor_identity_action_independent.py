@@ -15,7 +15,7 @@ import pytest
 import sqlalchemy as sa
 from models.casdoor_extend import CasdoorIdentityExtend
 
-pytest_plugins = ("test_casdoor_diagnostic_flow_extend",)
+pytest_plugins = ("tests.unit_tests.services.test_casdoor_diagnostic_flow_extend",)
 
 IDENTITY = "/console/api/account/casdoor-identity"
 CALLBACK = "/console/api/auth/casdoor/callback"
@@ -140,7 +140,6 @@ class _ProofWire:
 
 
 def test_real_unlink_proof_is_browser_identity_action_bound_and_one_use():
-    import secrets
 
     from core.casdoor.auth_transactions import (
         COOKIE_PATH,

@@ -31,7 +31,11 @@ from libs.sensitive_redis import sensitive_redis_call
 from models.account import Account, AccountIntegrate, AccountStatus, Tenant, TenantAccountJoin, TenantStatus
 from models.system_extend import SystemIntegrationExtend
 from models.system_management_scope_extend import SystemManagementScopeExtend
-from services.account_service import AccountService, TenantService
+from repositories.account.repository import SQLAlchemyAccountRepository
+from repositories.workspace.workspace_repository import WorkspaceRepository
+from services.account.login_adapters import RedisAccountSessionGateway
+from services.account.service import AccountService
+from services.account_errors import AccountNormalizedEmailAlreadyInUseError
 from services.dingtalk_email_lookup_extend import lookup_email, validate_email_lookup
 from services.system_manage_extend import _decrypt_blowfish, _encrypt_blowfish
 from services.system_management_access_service_extend import SystemManagementAccessService
@@ -76,9 +80,11 @@ class DingTalkIdentity:
 
 
 class DingTalkAuthService:
-    def __init__(self, *, session_factory=None, redis=None, settings=None, clock=None):
+    def __init__(self, *, session_factory=None, redis=None, settings=None, clock=None, lifecycle: AccountService | None = None):
+        self._lifecycle = lifecycle
         self.session_factory = session_factory or sessionmaker(bind=db.engine, expire_on_commit=False)
         self.redis = redis if redis is not None else redis_client
+        self._sessions = RedisAccountSessionGateway(redis=self.redis)
         self.settings = settings or dify_config
         self.clock = clock or time.time
 
@@ -619,7 +625,7 @@ class DingTalkAuthService:
         if account is not None:
             if (
                 not refresh_token
-                or self._redis(lambda: AccountService.resolve_refresh_token(refresh_token)) != account.id
+                or self._redis(lambda: self._sessions.resolve_refresh_token(refresh_token)) != account.id
             ):
                 raise DingTalkAuthError("administrator_session_required", 403)
             source = {
@@ -760,7 +766,7 @@ class DingTalkAuthService:
             raise DingTalkAuthError("administrator_session_required", 403)
         if not secrets.compare_digest(hashlib.sha256(refresh_token.encode()).hexdigest(), source["refresh_digest"]):
             raise DingTalkAuthError("administrator_session_required", 403)
-        if self._redis(lambda: AccountService.resolve_refresh_token(refresh_token)) != account.id:
+        if self._redis(lambda: self._sessions.resolve_refresh_token(refresh_token)) != account.id:
             raise DingTalkAuthError("administrator_session_required", 403)
         with self.session_factory() as session, session.begin():
             if self._guard(account, session) != source["tenant_id"]:
@@ -799,8 +805,12 @@ class DingTalkAuthService:
         if binding is None:
             if not identity.email:
                 raise DingTalkAuthError("enterprise_email_required")
-            prepared = AccountService.prepare_account_creation(
-                identity.email, identity.name, self.settings.DEFAULT_LANGUAGE, password=None, ip_address=ip_address
+            from extensions.ext_application_services import application_services
+
+            lifecycle = self._lifecycle or application_services().accounts.lifecycle
+            prepared = lifecycle.prepare_account_creation(
+                identity.email, identity.name, self.settings.DEFAULT_LANGUAGE, ip_address=ip_address,
+                check_normalized_email=True, initialized=True,
             )
         try:
             with self.session_factory() as session, session.begin():
@@ -819,13 +829,12 @@ class DingTalkAuthService:
                 if new:
                     if prepared is None:
                         raise DingTalkAuthError("identity_conflict", 409)
-                    if AccountService.has_account_with_normalized_email(identity.email, session=session):
-                        raise DingTalkAuthError("binding_required", 409)
-                    account = AccountService.persist_account_creation(prepared, session=session)
-                    account.status = AccountStatus.ACTIVE
-                    account.initialized_at = naive_utc_now()
+                    try:
+                        account = SQLAlchemyAccountRepository.add(prepared, session=session)
+                    except AccountNormalizedEmailAlreadyInUseError:
+                        raise DingTalkAuthError("binding_required", 409) from None
                     self._bind(session, identity.subject, account.id)
-                    TenantService.persist_tenant_member(tenant, account, session, role="normal")
+                    WorkspaceRepository.persist_tenant_member(tenant.id, account.id, session, role="normal")
                 else:
                     account = session.get(Account, bound.account_id, with_for_update=True)
                     if account is None or account.status != AccountStatus.ACTIVE or account.initialized_at is None:
@@ -845,6 +854,7 @@ class DingTalkAuthService:
                 account.last_login_at = naive_utc_now()
                 account.last_login_ip = ip_address
                 account_id = account.id
+                tenant_id = tenant.id
         except IntegrityError:
             raise DingTalkAuthError("identity_conflict", 409) from None
         # The config/account/member locks serialize credential issuance with
@@ -856,7 +866,7 @@ class DingTalkAuthService:
             account = session.get(Account, account_id, with_for_update=True)
             if account is None or account.status != AccountStatus.ACTIVE:
                 raise DingTalkAuthError("account_unavailable", 403)
-            tenant = session.get(Tenant, tenant.id, with_for_update=True)
+            tenant = session.get(Tenant, tenant_id, with_for_update=True)
             membership = (
                 session.scalar(
                     select(TenantAccountJoin)
@@ -868,4 +878,4 @@ class DingTalkAuthService:
             )
             if tenant is None or tenant.status != TenantStatus.NORMAL or membership is None:
                 raise DingTalkAuthError("workspace_membership_required", 403)
-            return self._redis(lambda: AccountService.issue_token_pair(account_id))
+            return self._redis(lambda: self._sessions.issue(account_id))

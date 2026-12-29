@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { contractLoaders } from './generated/api/console/orpc.gen'
+import { contractLoaders } from './generated/api/console/orpc.gen.ts'
 import {
   zCasdoorAvatarRetryResponse,
   zCasdoorAvatarRetryTargetsResponse,
@@ -7,7 +7,7 @@ import {
   zCasdoorNamespaceResetReviewResponse,
   zCasdoorResetNamespacePayload,
   zGetSystemManageExtendIntegrationCasdoorSyncRetryTargetsQuery,
-} from './generated/api/console/system-manage-extend/zod.gen'
+} from './generated/api/console/system-manage-extend/zod.gen.ts'
 
 const id = '11111111-1111-4111-8111-111111111111'
 describe('official namespace reset and avatar retry contracts', () => {

@@ -3,9 +3,9 @@
 import sqlalchemy as sa
 from models.casdoor_extend import CasdoorFinalizationState, CasdoorManagedMembershipExtend
 from sqlalchemy.orm import Session
-from test_casdoor_local_http_service_extend import begin, complete
+from tests.unit_tests.services.test_casdoor_local_http_service_extend import begin, complete
 
-pytest_plugins = ("test_casdoor_local_http_service_extend",)
+pytest_plugins = ("tests.unit_tests.services.test_casdoor_local_http_service_extend",)
 
 
 def test_i19_known_not_committed_phase_survives_actual_http_callback(http_flow):

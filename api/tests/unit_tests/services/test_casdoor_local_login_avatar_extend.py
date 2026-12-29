@@ -18,10 +18,10 @@ from repositories.casdoor_login_scope_repository_extend import CasdoorLoginScope
 from services.casdoor_local_login_coordinator_service_extend import _CoordinationConflict
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from test_casdoor_local_login_coordinator_service_extend import chain as original_chain
-from test_casdoor_local_login_coordinator_service_extend import rows as chain_rows
-from test_casdoor_local_login_coordinator_service_extend import signing as original_signing
-from test_casdoor_local_login_profile_extend import (
+from tests.unit_tests.services.test_casdoor_local_login_coordinator_service_extend import chain as original_chain
+from tests.unit_tests.services.test_casdoor_local_login_coordinator_service_extend import rows as chain_rows
+from tests.unit_tests.services.test_casdoor_local_login_coordinator_service_extend import signing as original_signing
+from tests.unit_tests.services.test_casdoor_local_login_profile_extend import (
     NOW,
     all_business,
     arguments,
@@ -30,10 +30,10 @@ from test_casdoor_local_login_profile_extend import (
     rows,
     seed,
 )
-from test_casdoor_local_login_profile_extend import profiled as original_profiled
-from test_casdoor_local_login_service_extend import config_factory
-from test_casdoor_local_login_service_extend import local as original_local
-from test_casdoor_local_login_service_extend import login_env as original_env
+from tests.unit_tests.services.test_casdoor_local_login_profile_extend import profiled as original_profiled
+from tests.unit_tests.services.test_casdoor_local_login_service_extend import config_factory
+from tests.unit_tests.services.test_casdoor_local_login_service_extend import local as original_local
+from tests.unit_tests.services.test_casdoor_local_login_service_extend import login_env as original_env
 
 chain = original_chain
 signing = original_signing

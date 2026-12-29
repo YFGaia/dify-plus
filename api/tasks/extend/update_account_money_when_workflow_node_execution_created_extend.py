@@ -2,105 +2,48 @@ import json
 import logging
 from decimal import Decimal
 
-import click
 from celery import shared_task
-from sqlalchemy import exists
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy import insert
 
 from configs import dify_config
 from extensions.ext_database import db
-from extensions.ext_redis import redis_client
 from graphon.enums import BuiltinNodeTypes  # graphon 外部化后 NodeType 为 type alias，枚举值在 BuiltinNodeTypes
-from models.account import Account
 from models.account_money_extend import AccountMoneyExtend
 from models.api_token_money_extend import ApiTokenMessageJoinsExtend, ApiTokenMoneyExtend
 from models.enums import CreatorUserRole
-from models.model_extend import EndUserAccountJoinsExtend
+from repositories.billing_receipt_repository_extend import claim_charge
 
-# 缓存键前缀和过期时间
-PAYER_ID_CACHE_PREFIX = "billing:payer_id:"
-PAYER_ID_CACHE_TTL = 3600  # 1小时缓存
+logger = logging.getLogger(__name__)
 
 
-def _get_payer_id_from_cache(end_user_id: str) -> str | None:
-    """从Redis缓存获取付费人ID"""
-    try:
-        cache_key = f"{PAYER_ID_CACHE_PREFIX}{end_user_id}"
-        cached_value = redis_client.get(cache_key)
-        if cached_value:
-            return cached_value.decode("utf-8") if isinstance(cached_value, bytes) else cached_value
-    except Exception as e:
-        logging.debug("缓存读取失败: %s", e)
-    return None
-
-
-def _set_payer_id_to_cache(end_user_id: str, payer_id: str) -> None:
-    """将付费人ID写入Redis缓存"""
-    try:
-        cache_key = f"{PAYER_ID_CACHE_PREFIX}{end_user_id}"
-        redis_client.setex(cache_key, PAYER_ID_CACHE_TTL, payer_id)
-    except Exception as e:
-        logging.debug("缓存写入失败: %s", e)
-
-
-def _resolve_payer_id(created_by: str, created_by_role: str | None) -> str:
-    """
-    解析实际付费人ID
-    使用缓存+高效查询优化性能
-    """
-    payer_id = created_by
-
-    if created_by_role != CreatorUserRole.END_USER.value:
-        return payer_id
-
-    # 先检查缓存
-    cached_payer_id = _get_payer_id_from_cache(created_by)
-    if cached_payer_id:
-        return cached_payer_id
-
-    # 使用 EXISTS 子查询检查是否是真实账户，比 SELECT 更高效
-    is_account = db.session.query(exists().where(Account.id == created_by)).scalar()
-
-    if is_account:
-        # 是真实账户，缓存并返回
-        _set_payer_id_to_cache(created_by, created_by)
-        return created_by
-
-    # 查询关联表获取真正的付费账户
-    # 只选择需要的字段，使用索引优化查询
-    end_user_account = (
-        db.session.query(EndUserAccountJoinsExtend.account_id)
-        .filter(EndUserAccountJoinsExtend.end_user_id == created_by)
-        .order_by(EndUserAccountJoinsExtend.created_at.desc())
-        .first()
-    )
-
-    if end_user_account:
-        payer_id = str(end_user_account.account_id)
-
-    # 缓存结果
-    _set_payer_id_to_cache(created_by, payer_id)
-    return payer_id
+def _resolve_payer_id(created_by: str | None, created_by_role: str | None) -> str | None:
+    """Only a recorded Account is itself a payer. A historical EndUser mapping is not login evidence."""
+    return created_by if created_by_role == CreatorUserRole.ACCOUNT.value else None
 
 
 @shared_task(queue="extend_high", bind=True, max_retries=3)
 def update_account_money_when_workflow_node_execution_created_extend(self, workflow_node_execution_dict: dict):
     """
     计算工作流节点执行的费用并更新账户额度
-    优化版本：使用缓存减少数据库查询，使用原子更新避免并发问题
+    仅接受已验证的付款账号或原账户执行人。跳过无归属、无执行标识或重复的费用。
+    凭证和额度在同一事务提交，失败时全部回滚后重试。
     :param workflow_node_execution_dict: 工作流节点执行字典
     """
 
     if not workflow_node_execution_dict:
-        logging.warning(click.style("工作流节点数据为空", fg="yellow"))
+        logger.warning("Empty workflow billing payload")
         return
 
     # 非大模型则跳过
     if workflow_node_execution_dict.get("node_type") != BuiltinNodeTypes.LLM:
         return
 
-    node_id = workflow_node_execution_dict.get("id")
-    logging.info(click.style("工作流节点ID： {}".format(node_id), fg="cyan"))
+    workflow_run_id = workflow_node_execution_dict.get("workflow_run_id")
+    # The storage row ID can be regenerated. Older tasks carried only that ID.
+    execution_id = workflow_node_execution_dict.get("node_execution_id") or workflow_node_execution_dict.get("id")
+    if not execution_id:
+        logger.warning("Missing billing execution ID for workflow run %s", workflow_run_id)
+        return
 
     # 拿到费用 - 从 outputs 字段获取费用信息
     outputs = workflow_node_execution_dict.get("outputs", {})
@@ -112,21 +55,32 @@ def update_account_money_when_workflow_node_execution_created_extend(self, workf
         outputs = {}
 
     usage = outputs.get("usage", {})
-    total_price = Decimal(usage.get("total_price", 0))
+    total_price = Decimal(str(usage.get("total_price", 0)))
     currency = usage.get("currency", "USD")
 
-    if total_price == 0:
+    if total_price <= 0:
         return
-    price = float(total_price) if currency == "USD" else (float(total_price) / float(dify_config.RMB_TO_USD_RATE))
-    logging.info(click.style("扣除费用： {}".format(price), fg="green"))
+    price = total_price if currency == "USD" else total_price / Decimal(str(dify_config.RMB_TO_USD_RATE))
 
     try:
         created_by = workflow_node_execution_dict.get("created_by")
         created_by_role = workflow_node_execution_dict.get("created_by_role")
 
-        # 使用优化后的方法获取付费人ID
         payer_id = _resolve_payer_id(created_by, created_by_role)
-        logging.info(click.style("更新账号额度，账号ID： {}".format(payer_id), fg="green"))
+        if created_by_role == CreatorUserRole.END_USER.value:
+            payer_id = workflow_node_execution_dict.get("payer_account_id")
+        if not payer_id:
+            return
+
+        if not claim_charge(
+            db.session,
+            charge_key=f"workflow:{workflow_run_id or ''}:{execution_id}",
+            payer_account_id=payer_id,
+            price_usd=price,
+        ):
+            db.session.commit()
+            logger.info("Already charged workflow run %s, node execution %s", workflow_run_id, execution_id)
+            return
 
         # 使用原子更新，避免并发问题，并减少一次查询
         # UPDATE ... SET used_quota = used_quota + price WHERE account_id = ?
@@ -138,15 +92,13 @@ def update_account_money_when_workflow_node_execution_created_extend(self, workf
 
         if rows_updated == 0:
             # 记录不存在，创建新记录
-            account_money_add = AccountMoneyExtend(
-                account_id=payer_id,
-                used_quota=price,
-                total_quota=dify_config.ACCOUNT_TOTAL_QUOTA,
+            db.session.execute(
+                insert(AccountMoneyExtend).values(
+                    account_id=payer_id, used_quota=price, total_quota=dify_config.ACCOUNT_TOTAL_QUOTA
+                )
             )
-            db.session.add(account_money_add)
 
         # 扣掉密钥的钱
-        workflow_run_id = workflow_node_execution_dict.get("workflow_run_id")
         if workflow_run_id:
             # 只查询需要的字段
             api_token_id_result = (
@@ -157,7 +109,6 @@ def update_account_money_when_workflow_node_execution_created_extend(self, workf
 
             if api_token_id_result and api_token_id_result.app_token_id:
                 app_token_id = api_token_id_result.app_token_id
-                logging.info(click.style("更新密钥额度，密钥ID： {}".format(app_token_id), fg="green"))
                 db.session.query(ApiTokenMoneyExtend).filter(ApiTokenMoneyExtend.app_token_id == app_token_id).update(
                     {
                         "accumulated_quota": ApiTokenMoneyExtend.accumulated_quota + price,
@@ -168,19 +119,11 @@ def update_account_money_when_workflow_node_execution_created_extend(self, workf
                 )
 
         db.session.commit()
-    except SQLAlchemyError as e:
+    except Exception as exc:
         db.session.rollback()
-        logging.exception(
-            click.style(
-                f"工作流节点ID： {format(node_id)}，扣除费用：{format(price)} 数据库异常，60秒后进行重试，", fg="red"
-            )
+        logger.exception(
+            "Failed to charge workflow run %s, node execution %s",
+            workflow_run_id,
+            execution_id,
         )
-        raise self.retry(exc=e, countdown=60)  # Retry after 60 seconds
-    except Exception as e:
-        db.session.rollback()
-        logging.exception(
-            click.style(
-                f"工作流节点ID： {format(node_id)}，扣除费用：{format(price)} 异常报错，60秒后进行重试，", fg="red"
-            )
-        )
-        raise self.retry(exc=e, countdown=60)
+        raise self.retry(exc=exc, countdown=60) from exc

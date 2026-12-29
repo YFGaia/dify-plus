@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createTestNavigation } from '@/test/navigation'
 import { CasdoorLogoutResult } from '../result'
 
 const { native, legacy, state } = vi.hoisted(() => ({
@@ -9,14 +10,14 @@ const { native, legacy, state } = vi.hoisted(() => ({
   state: { status: 'unavailable' },
 }))
 vi.mock('@/service/base', () => ({ request: legacy }))
-vi.mock('@/config', () => ({ API_PREFIX: 'https://console.example/console/api' }))
-vi.mock('@/utils/client', () => ({ isClient: true, isServer: false }))
-vi.mock('@/next/navigation', () => ({
-  useSearchParams: () => new URLSearchParams({ status: state.status }),
+vi.mock('@/config', async (original) => ({
+  ...(await original<typeof import('@/config')>()),
+  API_PREFIX: 'https://console.example/console/api',
 }))
+vi.mock('@/utils/client', () => ({ isClient: true, isServer: false }))
 vi.mock('react-i18next', async () => {
   const { createReactI18nextMock } = await import('@/test/i18n-mock')
-  const { default: translations } = await import('@/i18n/en-US/extend.json')
+  const { default: translations } = await import('@/i18n/locales/en-US/extend.json')
   return createReactI18nextMock(translations)
 })
 const path = `/console/api/auth/casdoor/logout/${'A'.repeat(43)}`
@@ -50,10 +51,15 @@ afterEach(() => {
 
 function mount() {
   const client = new QueryClient()
+  const { NavigationProvider } = createTestNavigation({
+    url: `/signin/casdoor-logout?status=${state.status}`,
+  })
   return render(
-    <QueryClientProvider client={client}>
-      <CasdoorLogoutResult />
-    </QueryClientProvider>,
+    <NavigationProvider>
+      <QueryClientProvider client={client}>
+        <CasdoorLogoutResult />
+      </QueryClientProvider>
+    </NavigationProvider>,
   )
 }
 

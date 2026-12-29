@@ -11,15 +11,21 @@ import { ConfigurationSession } from './configuration-session'
 import { ManagementError } from './management-error'
 
 export function CasdoorConfigurationForm() {
-  const { t } = useTranslation('extend')
+  const { t } = useTranslation(['extend'])
   const {
     canManageCasdoor: canManage,
+    accountId,
+    workspaceId,
     isPending: permissionPending,
     error: permissionError,
     refetch: refetchPermission,
   } = useCasdoorManagementAccess()
+  const operation = consoleQuery.systemManageExtend.integration.casdoor.get
   const configuration = useQuery(
-    consoleQuery.systemManageExtend.integration.casdoor.get.queryOptions({
+    operation.queryOptions({
+      queryKey: [...operation.queryKey(), { accountId, workspaceId }],
+      gcTime: 0,
+      meta: { errorToast: false },
       context: { silent: true },
       enabled: canManage,
       retry: false,

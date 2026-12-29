@@ -1,17 +1,30 @@
 import type { GetAccountCasdoorIdentityResponse } from '@dify/contracts/api/console/account/types.gen'
-import { toast } from '@langgenius/dify-ui/toast'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import {
+  act,
+  cleanup,
+  render as renderWithoutRouter,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { Request as NativeRequest } from 'next/dist/compiled/@edge-runtime/primitives/fetch'
+import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import AccountPage from '@/app/account/(commonLayout)/account-page'
+import AccountPage from '@/app/account/account-page'
+import { toast } from '@/app/notifications'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
+import { TestRequest } from '@/test/request'
 import EnterpriseIdentityPanel from '..'
+const render = createRouterTestRenderer(
+  renderWithoutRouter,
+  createTestNavigation({ url: '/account' }),
+)
 
 vi.mock('@/config', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/config')>()),
@@ -19,31 +32,10 @@ vi.mock('@/config', async (importOriginal) => ({
 }))
 vi.mock('react-i18next', async () => {
   const { createReactI18nextMock } = await import('@/test/i18n-mock')
-  const { default: extend } = await import('@/i18n/en-US/extend.json')
-  const { default: common } = await import('@/i18n/en-US/common.json')
+  const { default: extend } = await import('@/i18n/locales/en-US/extend.json')
+  const { default: common } = await import('@/i18n/locales/en-US/common.json')
   return createReactI18nextMock({ ...common, ...extend })
 })
-const avatar = vi.hoisted(() => ({ onSave: undefined as (() => unknown) | undefined }))
-vi.mock('@/app/account/(commonLayout)/account-page/AvatarWithEdit', () => ({
-  default: ({ onSave }: { onSave?: () => unknown }) => {
-    avatar.onSave = onSave
-    return (
-      <button
-        type="button"
-        onClick={() => {
-          onSave?.()
-        }}
-      >
-        Save avatar
-      </button>
-    )
-  },
-}))
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
-  usePathname: () => '/account',
-  useSearchParams: () => new URLSearchParams(),
-}))
 
 const accountA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const accountB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
@@ -152,24 +144,23 @@ function deferred<T>() {
 let client: QueryClient
 let requests: Request[]
 let selfResponse: (request: Request) => Promise<Response>
+let avatarUrl: string | null
 let profileName: string
 let profileId: string
-let success: ReturnType<typeof vi.spyOn>
 let error: ReturnType<typeof vi.spyOn>
 let log: ReturnType<typeof vi.spyOn>
 beforeEach(() => {
   vi.clearAllMocks()
-  vi.stubGlobal('Request', NativeRequest)
-  avatar.onSave = undefined
+  vi.stubGlobal('Request', TestRequest)
   requests = []
+  avatarUrl = '/synthetic-avatar.png'
   profileName = 'Original name'
   profileId = accountA
   selfResponse = async () => json(fixture())
-  success = vi.spyOn(toast, 'success').mockImplementation(() => '')
   error = vi.spyOn(toast, 'error').mockImplementation(() => '')
   log = vi.spyOn(console, 'error').mockImplementation(() => {})
   client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } })
-  seedAccountProfileQuery(client, { id: accountA, name: profileName })
+  seedAccountProfileQuery(client, { id: accountA, name: profileName, avatar_url: avatarUrl })
   client.setQueryData(systemFeaturesQueryOptions().queryKey, createSystemFeaturesFixture())
   vi.stubGlobal(
     'fetch',
@@ -178,20 +169,28 @@ beforeEach(() => {
       requests.push(request)
       const path = new URL(request.url).pathname
       if (path.endsWith('/account/casdoor-identity')) return selfResponse(request)
+      if (path.endsWith('/account/personal-access-tokens'))
+        return json({ data: [], page: 1, limit: 20, total: 0, has_more: false })
+      if (path.endsWith('/account/mcp-server/connections')) return json({ data: [], limit: 20 })
+      if (path.endsWith('/workspaces')) return json({ workspaces: [] })
+      if (path.endsWith('/account/mcp-server')) return json({ mcp_enabled: false, mcp_url: '' })
+      if (path.endsWith('/account/casdoor-identity/actions'))
+        return json({ link: false, reauthenticate: false, unlink: false, reason: null })
+      if (path.endsWith('/account/profile') && request.method === 'PATCH') {
+        const body = await request.clone().json()
+        if (body.name) profileName = body.name
+        if (body.avatar === '') avatarUrl = null
+      }
       if (path.endsWith('/account/profile'))
         return json({
           id: profileId,
           name: profileName,
           email: 'owner@example.test',
-          avatar_url: null,
+          avatar_url: avatarUrl,
           avatar: '',
           is_password_set: false,
           timezone: 'UTC',
         })
-      if (path.endsWith('/account/name')) {
-        profileName = (await request.json()).name
-        return json({ result: 'success' })
-      }
       if (path.endsWith('/apps'))
         return json({ data: [], page: 1, limit: 100, total: 0, has_more: false })
       if (path.endsWith('/features')) return json({ education: { enabled: false } })
@@ -207,10 +206,23 @@ afterEach(() => {
 })
 const mount = (account = false) =>
   render(
-    <QueryClientProvider client={client}>
-      {account ? <AccountPage /> : <EnterpriseIdentityPanel />}
-    </QueryClientProvider>,
+    <NuqsTestingAdapter>
+      <QueryClientProvider client={client}>
+        {account ? <AccountPage /> : <EnterpriseIdentityPanel />}
+      </QueryClientProvider>
+    </NuqsTestingAdapter>,
   )
+async function removeAvatar() {
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: 'Edit Avatar' }))
+  await user.click(await screen.findByRole('button', { name: 'Delete' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Remove Avatar' })
+  await user.click(within(dialog).getByRole('button', { name: 'Delete' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  const patch = requests.filter((request) => request.method === 'PATCH').at(-1)
+  expect(new URL(patch!.url).pathname).toMatch(/\/account\/profile$/)
+  await expect(patch!.json()).resolves.toEqual({ avatar: '' })
+}
 const panel = () => screen.getByRole('region', { name: 'Enterprise identity' })
 const regionNames = [
   'Identity records',
@@ -227,6 +239,7 @@ async function loaded() {
 // Finite UI boundary cases: schema-field completeness belongs to the accepted client suite.
 describe('enterprise identity passive Account panel', () => {
   it('mounts the source action owner beside historical observations on the actual account page', async () => {
+    const linkRequests: Request[] = []
     const original = fetch
     const navigation = vi.spyOn(window.location, 'assign').mockImplementation(() => {})
     const path = `/console/api/auth/casdoor/identity/${'A'.repeat(43)}`
@@ -237,8 +250,7 @@ describe('enterprise identity passive Account panel', () => {
         if (new URL(request.url).pathname.endsWith('/casdoor-identity/actions'))
           return json({ link: true, reauthenticate: false, unlink: false, reason: null })
         if (new URL(request.url).pathname.endsWith('/casdoor-identity/link')) {
-          expect(request.method).toBe('POST')
-          expect(await request.json()).toEqual({})
+          linkRequests.push(request)
           return json({ handoff_path: path })
         }
         return original(input, init)
@@ -252,6 +264,9 @@ describe('enterprise identity passive Account panel', () => {
     )
     await user.click(screen.getByRole('button', { name: 'Link enterprise account' }))
     await waitFor(() => expect(navigation).toHaveBeenCalledWith(`http://localhost:3000${path}`))
+    expect(linkRequests).toHaveLength(1)
+    expect(linkRequests[0]!.method).toBe('POST')
+    await expect(linkRequests[0]!.json()).resolves.toEqual({})
   })
   it('separates historical and current local access, preserves unknowns, and exposes no enabled actions or internal codes', async () => {
     mount()
@@ -346,7 +361,7 @@ describe('enterprise identity passive Account panel', () => {
     await act(async () => {
       await client.invalidateQueries({ queryKey: consoleQuery.account.casdoorIdentity.get.key() })
     })
-    expect(await screen.findByRole('alert')).toBeVisible()
+    expect(await within(panel()).findByRole('alert')).toBeVisible()
     expect(within(panel()).queryByText(sentinel)).not.toBeInTheDocument()
     expect(within(panel()).queryByText('Example organization')).not.toBeInTheDocument()
     expect(log).not.toHaveBeenCalled()
@@ -387,8 +402,9 @@ describe('enterprise identity passive Account panel', () => {
           : 'Last avatar operation record',
       )
       expect(timeLabel.nextElementSibling).toHaveTextContent(recordedAt ?? 'Unknown')
-      if (status === 'failed_before_storage')
-        expect(within(panel()).getByText('Avatar source rejected')).toBeVisible()
+      expect(within(panel()).queryByText('Avatar source rejected') !== null).toBe(
+        status === 'failed_before_storage',
+      )
       expect(
         within(panel()).queryByText('Local attachment recorded; storage not confirmed'),
       ).not.toBeInTheDocument()
@@ -398,7 +414,7 @@ describe('enterprise identity passive Account panel', () => {
     },
   )
 
-  it('refreshes the avatar record after the actual AccountPage avatar callback while preserving the profile Promise', async () => {
+  it('refreshes the identity record when the account avatar is removed', async () => {
     mount(true)
     await loaded()
     const data = fixture()
@@ -411,17 +427,12 @@ describe('enterprise identity passive Account panel', () => {
       avatar_current_local_differs_from_last_applied: true,
     })
     selfResponse = async () => json(data)
-    let returned: unknown
-    await act(async () => {
-      returned = avatar.onSave?.()
-      await returned
-    })
-    expect(returned).toBeInstanceOf(Promise)
+    await removeAvatar()
     await waitFor(() => expect(within(panel()).getByText(recordedAt)).toBeVisible())
     const diff = within(panel()).getByText('Local avatar differs from last attachment')
     expect(diff.nextElementSibling).toHaveTextContent('Yes')
     expect(selfRequests()).toHaveLength(2)
-    expect(requests.some((request) => request.method !== 'GET')).toBe(false)
+    expect(requests.filter((request) => request.method !== 'GET')).toHaveLength(1)
     expect(error).not.toHaveBeenCalled()
   })
 
@@ -540,13 +551,14 @@ describe('enterprise identity passive Account panel', () => {
 
   it('blocks missing profile fetches and removes displayed identity when the anchor becomes absent', async () => {
     client.removeQueries({ queryKey: userProfileQueryOptions().queryKey })
-    mount()
+    const view = mount()
     expect(screen.getByRole('alert')).toBeVisible()
     expect(screen.getByRole('button', { name: 'Retry' })).toBeDisabled()
     expect(selfRequests()).toHaveLength(0)
-    await act(async () => {
-      seedAccountProfileQuery(client, { id: accountA })
-    })
+    // AccountPage suspends until the profile exists and keys the panel by account.
+    view.unmount()
+    seedAccountProfileQuery(client, { id: accountA })
+    mount()
     await loaded()
     await act(async () => {
       client.removeQueries({ queryKey: userProfileQueryOptions().queryKey })
@@ -666,14 +678,13 @@ describe('enterprise identity passive Account panel', () => {
   })
 
   it.each(['success', 'synchronous failure', 'rejected promise'] as const)(
-    'preserves actual Account name success and avatar callback profile Promise with optional self invalidation %s',
+    'saves account name and avatar changes despite optional identity refresh outcome %s',
     async (mode) => {
       mount(true)
       await loaded()
-      const profileKey = userProfileQueryOptions().queryKey
+      const profileKey = consoleQuery.account.profile.get.key()
       const selfKey = consoleQuery.account.casdoorIdentity.get.key()
       const original = client.invalidateQueries.bind(client)
-      const profilePromises: Promise<void>[] = []
       const invalidations = vi
         .spyOn(client, 'invalidateQueries')
         .mockImplementation((filters, options) => {
@@ -681,40 +692,35 @@ describe('enterprise identity passive Account panel', () => {
             if (mode === 'synchronous failure') throw new Error(sentinel)
             if (mode === 'rejected promise') return Promise.reject(new Error(sentinel))
           }
-          const result = original(filters, options)
-          if (JSON.stringify(filters?.queryKey) === JSON.stringify(profileKey))
-            profilePromises.push(result)
-          return result
+          return original(filters, options)
         })
       const user = userEvent.setup()
       await user.click(screen.getByRole('button', { name: 'Edit' }))
       const dialog = screen.getByRole('dialog')
-      await user.clear(within(dialog).getByRole('textbox', { name: 'Name' }))
-      await user.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'Updated name')
+      await user.clear(
+        within(dialog).getByRole('textbox', { name: 'accountSettings.account.name' }),
+      )
+      await user.type(
+        within(dialog).getByRole('textbox', { name: 'accountSettings.account.name' }),
+        'Updated name',
+      )
       await user.click(within(dialog).getByRole('button', { name: 'Save' }))
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-      expect(success).toHaveBeenCalledTimes(1)
+      expect(screen.getAllByText('Updated name')[0]).toBeVisible()
       expect(error).not.toHaveBeenCalled()
       expect(invalidations.mock.calls.slice(0, 2).map(([filter]) => filter?.queryKey)).toEqual([
         profileKey,
         selfKey,
       ])
-      let returned: unknown
-      await act(async () => {
-        returned = avatar.onSave?.()
-      })
-      expect(returned).toBe(profilePromises[1])
-      await act(async () => {
-        await returned
-      })
+      await removeAvatar()
       expect(invalidations.mock.calls.slice(2, 4).map(([filter]) => filter?.queryKey)).toEqual([
         profileKey,
         selfKey,
       ])
-      expect(
-        requests.find((request) => new URL(request.url).pathname.endsWith('/account/name'))?.method,
-      ).toBe('POST')
-      if (mode === 'success') await waitFor(() => expect(selfRequests()).toHaveLength(3))
+      const patches = requests.filter((request) => request.method === 'PATCH')
+      expect(patches).toHaveLength(2)
+      await expect(patches[0]!.json()).resolves.toEqual({ name: 'Updated name' })
+      await waitFor(() => expect(selfRequests()).toHaveLength(mode === 'success' ? 3 : 1))
       expect(error).not.toHaveBeenCalled()
       expect(panel().innerHTML).not.toContain(sentinel)
     },

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change p0-restore-billing-hooks. Update Purpose after archive.
+Record the cost of each successful workflow or chatflow LLM execution once for its admitted payer and associated app key, without changing the workflow result.
 
 ## Requirements
 
@@ -24,3 +24,22 @@ TBD - created by archiving change p0-restore-billing-hooks. Update Purpose after
 
 - **WHEN** 计费 Celery 任务在 worker 侧执行失败
 - **THEN** 任务按自身 `max_retries=3` 策略重试，workflow 节点执行结果与运行状态不受影响
+
+### Requirement: A successful LLM execution is billed once
+
+Each successful LLM execution with a positive cost and an admitted payer SHALL count once toward personal usage and any associated key's daily, monthly and cumulative usage. Replaying a delivery SHALL NOT change those amounts.
+
+#### Scenario: Redelivery after successful billing
+
+- **WHEN** the same completed execution is delivered again
+- **THEN** the payer and linked key retain their first charge only
+
+#### Scenario: Distinct executions of the same node
+
+- **WHEN** a loop runs the same LLM node twice or another run executes it again
+- **THEN** each distinct successful execution contributes its own cost
+
+#### Scenario: Retry after a failed charge
+
+- **WHEN** a charge fails before completion and the same execution is processed again
+- **THEN** the failed attempt leaves no partial usage and a successful retry records one charge

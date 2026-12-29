@@ -8,8 +8,8 @@ import pytest
 from redis.crc import key_slot
 
 from extensions.redis_names import serialize_redis_name
-from services import account_adapters
-from services.account_adapters import RedisInvitationTokenStore
+from services.account import adapters as account_adapters
+from services.account.adapters import RedisInvitationTokenStore
 
 TOKEN = "11111111-1111-4111-8111-111111111111"
 OPERATION = "66666666-6666-4666-8666-666666666666"

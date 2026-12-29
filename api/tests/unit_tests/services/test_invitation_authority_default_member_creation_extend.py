@@ -243,7 +243,9 @@ def test_repository_conflicts_fail_closed_after_join_flush(sessions, sqlite_sess
             )
 
 
-def dingtalk_stubs(monkeypatch):
+def dingtalk_stubs(monkeypatch, services):
+    """Route DingTalk through the test application services with offline identity and session calls."""
+    monkeypatch.setattr("extensions.ext_application_services.application_services", lambda: services)
     monkeypatch.setattr(ding_talk_extend.DingTalkService, "get_access_token", lambda: ("synthetic-token", ""))
     monkeypatch.setattr(
         ding_talk_extend.requests,
@@ -257,23 +259,22 @@ def dingtalk_stubs(monkeypatch):
     )
     switch = Mock()
     login = Mock(return_value="synthetic-session")
-    monkeypatch.setattr(ding_talk_extend.TenantService, "switch_tenant", switch)
-    monkeypatch.setattr(ding_talk_extend.AccountService, "login", login)
+    monkeypatch.setattr(services.workspaces.management, "switch_membership", switch)
+    monkeypatch.setattr(services.accounts.lifecycle, "login", login)
     return switch, login
 
 
 @pytest.mark.parametrize("fail", [False, True])
 def test_dingtalk_new_account_follow_on_boundary_and_earlier_registration_commit(
-    sessions, sqlite_session_factory, monkeypatch, fail
+    sessions, sqlite_session_factory, monkeypatch, fail, account_application_services
 ):
     session = sessions()
     state = seed(session)
-    switch, login = dingtalk_stubs(monkeypatch)
+    switch, login = dingtalk_stubs(monkeypatch, account_application_services)
     events, registered = [], []
     sa.event.listen(session, "after_commit", lambda _: events.append("commit"))
 
     def register(**kwargs):
-        assert kwargs["session"] is session
         account = Account(name=kwargs["name"], email=kwargs["email"])
         owner_workspace = Tenant(name="Earlier owner workspace")
         session.add_all([account, owner_workspace])
@@ -287,7 +288,7 @@ def test_dingtalk_new_account_follow_on_boundary_and_earlier_registration_commit
         registered.append(SimpleNamespace(workspace_id=owner_workspace.id, account_id=account.id))
         return account
 
-    monkeypatch.setattr(ding_talk_extend.RegisterService, "register", register)
+    monkeypatch.setattr(account_application_services.accounts.lifecycle, "register", register)
     monkeypatch.setattr(TenantExtendService, "get_super_admin_id", lambda: SimpleNamespace(id=state.account_id))
     monkeypatch.setattr(
         TenantExtendService, "get_super_admin_tenant_id", lambda: SimpleNamespace(id=state.workspace_id)
@@ -314,9 +315,8 @@ def test_dingtalk_new_account_follow_on_boundary_and_earlier_registration_commit
         else:
             assert ding_talk_extend.DingTalkService.auto_create_user("synthetic-user") == ("synthetic-session", "")
             assert events == ["commit", "event", "commit"]
-            switch.assert_called_once()
-            login.assert_called_once()
-            assert switch.call_args.kwargs["session"] is session and login.call_args.kwargs["session"] is session
+            switch.assert_called_once_with(registered[0].account_id, state.workspace_id)
+            login.assert_called_once_with(registered[0].account_id, ip_address="127.0.0.1")
     created = registered[0]
     with sqlite_session_factory() as reader:
         assert reader.get(Account, created.account_id) is not None
@@ -328,15 +328,17 @@ def test_dingtalk_new_account_follow_on_boundary_and_earlier_registration_commit
         assert row is None if fail else row.state == "active" and row.epoch == 1
 
 
-def test_dingtalk_existing_account_login_does_not_enter_default_creation(sessions, monkeypatch):
+def test_dingtalk_existing_account_login_does_not_enter_default_creation(
+    sessions, monkeypatch, account_application_services
+):
     session = sessions()
     account = Account(name="Existing", email="ding-default@example.test")
     session.add(account)
     session.commit()
-    switch, login = dingtalk_stubs(monkeypatch)
+    switch, login = dingtalk_stubs(monkeypatch, account_application_services)
     register = Mock(side_effect=AssertionError("existing account registered"))
     create_member = Mock(side_effect=AssertionError("existing account created default membership"))
-    monkeypatch.setattr(ding_talk_extend.RegisterService, "register", register)
+    monkeypatch.setattr(account_application_services.accounts.lifecycle, "register", register)
     monkeypatch.setattr(TenantExtendService, "create_default_tenant_member_if_not_exist", create_member)
     with Flask(__name__).test_request_context("/", environ_base={"REMOTE_ADDR": "127.0.0.1"}):
         assert ding_talk_extend.DingTalkService.auto_create_user("synthetic-user") == ("synthetic-session", "")

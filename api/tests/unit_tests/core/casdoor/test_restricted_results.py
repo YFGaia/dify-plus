@@ -17,7 +17,7 @@ from core.casdoor import auth_transactions as auth
 from core.casdoor.errors import CasdoorErrorCode
 from extensions.ext_redis import RedisClientWrapper
 from extensions.redis_names import serialize_redis_name
-from test_auth_transactions import CALLBACK, NAMESPACE, NOW, POLICY, REVISION, FakeRedis
+from tests.unit_tests.core.casdoor.test_auth_transactions import CALLBACK, NAMESPACE, NOW, POLICY, REVISION, FakeRedis
 
 CORRELATION = "30000000-0000-4000-8000-00000000000a"
 UNSET = object()

@@ -7,9 +7,13 @@ import { consoleQuery } from '@/service/console'
 
 // All mounted entry points observe the generated key; logout clears this cache.
 export function useCasdoorManagementAccess() {
-  const { canManageSystem, isPending } = useSystemManagementAccess()
+  const { canManageSystem, isPending, accountId, workspaceId } = useSystemManagementAccess()
+  const operation = consoleQuery.systemManageExtend.integration.casdoor.permissions.get
   const permissions = useQuery(
-    consoleQuery.systemManageExtend.integration.casdoor.permissions.get.queryOptions({
+    operation.queryOptions({
+      queryKey: [...operation.key(), { accountId, workspaceId }],
+      gcTime: 0,
+      meta: { errorToast: false },
       context: { silent: true },
       retry: false,
       enabled: canManageSystem,
@@ -20,6 +24,7 @@ export function useCasdoorManagementAccess() {
   const canManageCasdoor =
     canManageSystem &&
     permissions.isSuccess &&
+    !permissions.isPlaceholderData &&
     !permissions.isError &&
     raw != null &&
     Object.hasOwn(raw, 'can_manage_casdoor') &&
@@ -28,6 +33,8 @@ export function useCasdoorManagementAccess() {
 
   return {
     canManageCasdoor,
+    accountId,
+    workspaceId,
     error: permissions.error,
     refetch: permissions.refetch,
     isPending: isPending || (canManageSystem && permissions.isPending),

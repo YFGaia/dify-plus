@@ -4,6 +4,54 @@ export type ClientOptions = {
   baseUrl: `${string}://${string}/console/api` | (string & {})
 }
 
+export type CodeExecutionControlListResponse = {
+  items: Array<CodeExecutionControlItem>
+}
+
+export type ErrorResponse = {
+  code: string
+  details?: {
+    [key: string]: unknown
+  }
+  message: string
+  params?: string
+  status: number
+}
+
+export type CodeExecutionControlPayload = {
+  email: string
+}
+
+export type CodeExecutionControlAddResponse = {
+  cache_synced: boolean
+  item: CodeExecutionControlItem
+  result: string
+}
+
+export type CodeExecutionControlRemoveResponse = {
+  cache_synced: boolean
+  result: string
+}
+
+export type ForwardTokenListResponse = {
+  tokens: Array<ForwardTokenResponse>
+}
+
+export type ForwardTokenPayload = {
+  name: string
+}
+
+export type ForwardTokenResponse = {
+  created_at: string
+  name: string
+  seq: number
+  token: string
+}
+
+export type SimpleResultResponse = {
+  result: string
+}
+
 export type CasdoorConfigurationResponse = {
   active?: CasdoorRevisionResponse | null
   active_revision_id?: string | null
@@ -242,10 +290,49 @@ export type EmailLookupTestPayload = {
   user_id?: string
 }
 
+export type OAuth2IntegrationResponse = {
+  agent_id: string
+  app_id: string
+  app_key: string
+  app_secret: string
+  config: OAuth2IntegrationSettings
+  corp_id: string
+  status: boolean
+}
+
+export type OAuth2IntegrationPayload = {
+  agent_id?: string
+  app_id?: string
+  app_key?: string
+  app_secret?: string
+  config?: OAuth2IntegrationSettings
+  corp_id?: string
+  status?: boolean
+}
+
 export type SystemManagementPermissionsResponse = {
   account_id: string
   can_manage_system: boolean
   workspace_id: string | null
+}
+
+export type AccountQuotaListResponse = {
+  list: Array<AccountQuotaResponse>
+  page: number
+  page_size: number
+  total: number
+}
+
+export type AccountQuotaPayload = {
+  account_id: string
+  quota: number
+}
+
+export type CodeExecutionControlItem = {
+  created_at: string | null
+  created_by: string | null
+  email: string
+  id: string
 }
 
 export type CasdoorRevisionResponse = {
@@ -307,6 +394,29 @@ export type CasdoorWorkspaceSelectionResponse = {
   created_at: string
   name: string
   workspace_id: string
+}
+
+export type OAuth2IntegrationSettings = {
+  authorize_url?: string
+  button_text?: string
+  logout_url?: string
+  redirect_uri?: string
+  scope?: string
+  server_url?: string
+  token_url?: string
+  userinfo_url?: string
+  [key: string]: unknown
+}
+
+export type AccountQuotaResponse = {
+  account_id: string
+  avatar: string | null
+  balance: number
+  email: string
+  name: string
+  ranking: number
+  total_quota: number
+  used_quota: number
 }
 
 export type CasdoorConfiguration = {
@@ -408,6 +518,71 @@ export type CasdoorSaveConfigurationPayloadWritable = {
   secret?: string | null
 }
 
+export type GetSystemManageExtendCodeExecutionControlData = {
+  body?: never
+  path?: never
+  query?: never
+  url: '/system-manage-extend/code-execution-control'
+}
+
+export type GetSystemManageExtendCodeExecutionControlErrors = {
+  default: ErrorResponse
+}
+
+export type GetSystemManageExtendCodeExecutionControlError =
+  GetSystemManageExtendCodeExecutionControlErrors[keyof GetSystemManageExtendCodeExecutionControlErrors]
+
+export type GetSystemManageExtendCodeExecutionControlResponses = {
+  200: CodeExecutionControlListResponse
+}
+
+export type GetSystemManageExtendCodeExecutionControlResponse =
+  GetSystemManageExtendCodeExecutionControlResponses[keyof GetSystemManageExtendCodeExecutionControlResponses]
+
+export type PostSystemManageExtendCodeExecutionControlData = {
+  body: CodeExecutionControlPayload
+  path?: never
+  query?: never
+  url: '/system-manage-extend/code-execution-control'
+}
+
+export type PostSystemManageExtendCodeExecutionControlErrors = {
+  default: ErrorResponse
+}
+
+export type PostSystemManageExtendCodeExecutionControlError =
+  PostSystemManageExtendCodeExecutionControlErrors[keyof PostSystemManageExtendCodeExecutionControlErrors]
+
+export type PostSystemManageExtendCodeExecutionControlResponses = {
+  201: CodeExecutionControlAddResponse
+}
+
+export type PostSystemManageExtendCodeExecutionControlResponse =
+  PostSystemManageExtendCodeExecutionControlResponses[keyof PostSystemManageExtendCodeExecutionControlResponses]
+
+export type DeleteSystemManageExtendCodeExecutionControlByRecordIdData = {
+  body?: never
+  path: {
+    record_id: string
+  }
+  query?: never
+  url: '/system-manage-extend/code-execution-control/{record_id}'
+}
+
+export type DeleteSystemManageExtendCodeExecutionControlByRecordIdErrors = {
+  default: ErrorResponse
+}
+
+export type DeleteSystemManageExtendCodeExecutionControlByRecordIdError =
+  DeleteSystemManageExtendCodeExecutionControlByRecordIdErrors[keyof DeleteSystemManageExtendCodeExecutionControlByRecordIdErrors]
+
+export type DeleteSystemManageExtendCodeExecutionControlByRecordIdResponses = {
+  200: CodeExecutionControlRemoveResponse
+}
+
+export type DeleteSystemManageExtendCodeExecutionControlByRecordIdResponse =
+  DeleteSystemManageExtendCodeExecutionControlByRecordIdResponses[keyof DeleteSystemManageExtendCodeExecutionControlByRecordIdResponses]
+
 export type GetSystemManageExtendForwardTokensData = {
   body?: never
   path?: never
@@ -415,26 +590,36 @@ export type GetSystemManageExtendForwardTokensData = {
   url: '/system-manage-extend/forward-tokens'
 }
 
+export type GetSystemManageExtendForwardTokensErrors = {
+  default: ErrorResponse
+}
+
+export type GetSystemManageExtendForwardTokensError =
+  GetSystemManageExtendForwardTokensErrors[keyof GetSystemManageExtendForwardTokensErrors]
+
 export type GetSystemManageExtendForwardTokensResponses = {
-  200: {
-    [key: string]: unknown
-  }
+  200: ForwardTokenListResponse
 }
 
 export type GetSystemManageExtendForwardTokensResponse =
   GetSystemManageExtendForwardTokensResponses[keyof GetSystemManageExtendForwardTokensResponses]
 
 export type PostSystemManageExtendForwardTokensData = {
-  body?: never
+  body: ForwardTokenPayload
   path?: never
   query?: never
   url: '/system-manage-extend/forward-tokens'
 }
 
+export type PostSystemManageExtendForwardTokensErrors = {
+  default: ErrorResponse
+}
+
+export type PostSystemManageExtendForwardTokensError =
+  PostSystemManageExtendForwardTokensErrors[keyof PostSystemManageExtendForwardTokensErrors]
+
 export type PostSystemManageExtendForwardTokensResponses = {
-  200: {
-    [key: string]: unknown
-  }
+  201: ForwardTokenResponse
 }
 
 export type PostSystemManageExtendForwardTokensResponse =
@@ -449,10 +634,15 @@ export type DeleteSystemManageExtendForwardTokensBySeqData = {
   url: '/system-manage-extend/forward-tokens/{seq}'
 }
 
+export type DeleteSystemManageExtendForwardTokensBySeqErrors = {
+  default: ErrorResponse
+}
+
+export type DeleteSystemManageExtendForwardTokensBySeqError =
+  DeleteSystemManageExtendForwardTokensBySeqErrors[keyof DeleteSystemManageExtendForwardTokensBySeqErrors]
+
 export type DeleteSystemManageExtendForwardTokensBySeqResponses = {
-  200: {
-    [key: string]: unknown
-  }
+  200: SimpleResultResponse
 }
 
 export type DeleteSystemManageExtendForwardTokensBySeqResponse =
@@ -466,10 +656,11 @@ export type GetSystemManageExtendIntegrationCasdoorData = {
 }
 
 export type GetSystemManageExtendIntegrationCasdoorErrors = {
-  400: CasdoorManagementErrorResponse
-  403: CasdoorManagementErrorResponse
-  409: CasdoorManagementErrorResponse
-  500: CasdoorManagementErrorResponse
+  400: CasdoorManagementErrorResponse | ErrorResponse
+  403: CasdoorManagementErrorResponse | ErrorResponse
+  409: CasdoorManagementErrorResponse | ErrorResponse
+  500: CasdoorManagementErrorResponse | ErrorResponse
+  default: ErrorResponse
 }
 
 export type GetSystemManageExtendIntegrationCasdoorError =
@@ -490,10 +681,11 @@ export type PutSystemManageExtendIntegrationCasdoorData = {
 }
 
 export type PutSystemManageExtendIntegrationCasdoorErrors = {
-  400: CasdoorManagementErrorResponse
-  403: CasdoorManagementErrorResponse
-  409: CasdoorManagementErrorResponse
-  500: CasdoorManagementErrorResponse
+  400: CasdoorManagementErrorResponse | ErrorResponse
+  403: CasdoorManagementErrorResponse | ErrorResponse
+  409: CasdoorManagementErrorResponse | ErrorResponse
+  500: CasdoorManagementErrorResponse | ErrorResponse
+  default: ErrorResponse
 }
 
 export type PutSystemManageExtendIntegrationCasdoorError =
@@ -514,10 +706,11 @@ export type PostSystemManageExtendIntegrationCasdoorActivateData = {
 }
 
 export type PostSystemManageExtendIntegrationCasdoorActivateErrors = {
-  400: CasdoorManagementErrorResponse
-  403: CasdoorManagementErrorResponse
-  409: CasdoorManagementErrorResponse
-  500: CasdoorManagementErrorResponse
+  400: CasdoorManagementErrorResponse | ErrorResponse
+  403: CasdoorManagementErrorResponse | ErrorResponse
+  409: CasdoorManagementErrorResponse | ErrorResponse
+  500: CasdoorManagementErrorResponse | ErrorResponse
+  default: ErrorResponse
 }
 
 export type PostSystemManageExtendIntegrationCasdoorActivateError =
@@ -538,10 +731,11 @@ export type PostSystemManageExtendIntegrationCasdoorClearSecretData = {
 }
 
 export type PostSystemManageExtendIntegrationCasdoorClearSecretErrors = {
-  400: CasdoorManagementErrorResponse
-  403: CasdoorManagementErrorResponse
-  409: CasdoorManagementErrorResponse
-  500: CasdoorManagementErrorResponse
+  400: CasdoorManagementErrorResponse | ErrorResponse
+  403: CasdoorManagementErrorResponse | ErrorResponse
+  409: CasdoorManagementErrorResponse | ErrorResponse
+  500: CasdoorManagementErrorResponse | ErrorResponse
+  default: ErrorResponse
 }
 
 export type PostSystemManageExtendIntegrationCasdoorClearSecretError =
@@ -562,10 +756,11 @@ export type PostSystemManageExtendIntegrationCasdoorDisableData = {
 }
 
 export type PostSystemManageExtendIntegrationCasdoorDisableErrors = {
-  400: CasdoorManagementErrorResponse
-  403: CasdoorManagementErrorResponse
-  409: CasdoorManagementErrorResponse
-  500: CasdoorManagementErrorResponse
+  400: CasdoorManagementErrorResponse | ErrorResponse
+  403: CasdoorManagementErrorResponse | ErrorResponse
+  409: CasdoorManagementErrorResponse | ErrorResponse
+  500: CasdoorManagementErrorResponse | ErrorResponse
+  default: ErrorResponse
 }
 
 export type PostSystemManageExtendIntegrationCasdoorDisableError =
@@ -588,6 +783,13 @@ export type GetSystemManageExtendIntegrationCasdoorLocalMembershipData = {
   url: '/system-manage-extend/integration/casdoor/local-membership'
 }
 
+export type GetSystemManageExtendIntegrationCasdoorLocalMembershipErrors = {
+  default: ErrorResponse
+}
+
+export type GetSystemManageExtendIntegrationCasdoorLocalMembershipError =
+  GetSystemManageExtendIntegrationCasdoorLocalMembershipErrors[keyof GetSystemManageExtendIntegrationCasdoorLocalMembershipErrors]
+
 export type GetSystemManageExtendIntegrationCasdoorLocalMembershipResponses = {
   200: CasdoorLocalMembershipInspectionResponse
 }
@@ -601,6 +803,13 @@ export type PostSystemManageExtendIntegrationCasdoorLocalMembershipAdoptData = {
   query?: never
   url: '/system-manage-extend/integration/casdoor/local-membership/adopt'
 }
+
+export type PostSystemManageExtendIntegrationCasdoorLocalMembershipAdoptErrors = {
+  default: ErrorResponse
+}
+
+export type PostSystemManageExtendIntegrationCasdoorLocalMembershipAdoptError =
+  PostSystemManageExtendIntegrationCasdoorLocalMembershipAdoptErrors[keyof PostSystemManageExtendIntegrationCasdoorLocalMembershipAdoptErrors]
 
 export type PostSystemManageExtendIntegrationCasdoorLocalMembershipAdoptResponses = {
   200: CasdoorLocalMembershipMutationResponse
@@ -616,6 +825,13 @@ export type PostSystemManageExtendIntegrationCasdoorLocalMembershipReleaseData =
   url: '/system-manage-extend/integration/casdoor/local-membership/release'
 }
 
+export type PostSystemManageExtendIntegrationCasdoorLocalMembershipReleaseErrors = {
+  default: ErrorResponse
+}
+
+export type PostSystemManageExtendIntegrationCasdoorLocalMembershipReleaseError =
+  PostSystemManageExtendIntegrationCasdoorLocalMembershipReleaseErrors[keyof PostSystemManageExtendIntegrationCasdoorLocalMembershipReleaseErrors]
+
 export type PostSystemManageExtendIntegrationCasdoorLocalMembershipReleaseResponses = {
   200: CasdoorLocalMembershipMutationResponse
 }
@@ -629,6 +845,13 @@ export type PostSystemManageExtendIntegrationCasdoorLocalMembershipReviewData = 
   query?: never
   url: '/system-manage-extend/integration/casdoor/local-membership/review'
 }
+
+export type PostSystemManageExtendIntegrationCasdoorLocalMembershipReviewErrors = {
+  default: ErrorResponse
+}
+
+export type PostSystemManageExtendIntegrationCasdoorLocalMembershipReviewError =
+  PostSystemManageExtendIntegrationCasdoorLocalMembershipReviewErrors[keyof PostSystemManageExtendIntegrationCasdoorLocalMembershipReviewErrors]
 
 export type PostSystemManageExtendIntegrationCasdoorLocalMembershipReviewResponses = {
   200: CasdoorLocalMembershipReviewResponse
@@ -648,6 +871,13 @@ export type GetSystemManageExtendIntegrationCasdoorLocalMembershipTargetsData = 
   url: '/system-manage-extend/integration/casdoor/local-membership/targets'
 }
 
+export type GetSystemManageExtendIntegrationCasdoorLocalMembershipTargetsErrors = {
+  default: ErrorResponse
+}
+
+export type GetSystemManageExtendIntegrationCasdoorLocalMembershipTargetsError =
+  GetSystemManageExtendIntegrationCasdoorLocalMembershipTargetsErrors[keyof GetSystemManageExtendIntegrationCasdoorLocalMembershipTargetsErrors]
+
 export type GetSystemManageExtendIntegrationCasdoorLocalMembershipTargetsResponses = {
   200: CasdoorLocalMembershipListResponse
 }
@@ -663,10 +893,11 @@ export type GetSystemManageExtendIntegrationCasdoorPermissionsData = {
 }
 
 export type GetSystemManageExtendIntegrationCasdoorPermissionsErrors = {
-  400: CasdoorManagementErrorResponse
-  403: CasdoorManagementErrorResponse
-  409: CasdoorManagementErrorResponse
-  500: CasdoorManagementErrorResponse
+  400: CasdoorManagementErrorResponse | ErrorResponse
+  403: CasdoorManagementErrorResponse | ErrorResponse
+  409: CasdoorManagementErrorResponse | ErrorResponse
+  500: CasdoorManagementErrorResponse | ErrorResponse
+  default: ErrorResponse
 }
 
 export type GetSystemManageExtendIntegrationCasdoorPermissionsError =
@@ -686,6 +917,13 @@ export type PostSystemManageExtendIntegrationCasdoorResetNamespaceData = {
   url: '/system-manage-extend/integration/casdoor/reset-namespace'
 }
 
+export type PostSystemManageExtendIntegrationCasdoorResetNamespaceErrors = {
+  default: ErrorResponse
+}
+
+export type PostSystemManageExtendIntegrationCasdoorResetNamespaceError =
+  PostSystemManageExtendIntegrationCasdoorResetNamespaceErrors[keyof PostSystemManageExtendIntegrationCasdoorResetNamespaceErrors]
+
 export type PostSystemManageExtendIntegrationCasdoorResetNamespaceResponses = {
   200: CasdoorConfigurationResponse
 }
@@ -699,6 +937,13 @@ export type PostSystemManageExtendIntegrationCasdoorResetNamespaceReviewData = {
   query?: never
   url: '/system-manage-extend/integration/casdoor/reset-namespace/review'
 }
+
+export type PostSystemManageExtendIntegrationCasdoorResetNamespaceReviewErrors = {
+  default: ErrorResponse
+}
+
+export type PostSystemManageExtendIntegrationCasdoorResetNamespaceReviewError =
+  PostSystemManageExtendIntegrationCasdoorResetNamespaceReviewErrors[keyof PostSystemManageExtendIntegrationCasdoorResetNamespaceReviewErrors]
 
 export type PostSystemManageExtendIntegrationCasdoorResetNamespaceReviewResponses = {
   200: CasdoorNamespaceResetReviewResponse
@@ -717,10 +962,11 @@ export type GetSystemManageExtendIntegrationCasdoorRpLogoutStatusData = {
 }
 
 export type GetSystemManageExtendIntegrationCasdoorRpLogoutStatusErrors = {
-  400: CasdoorManagementErrorResponse
-  403: CasdoorManagementErrorResponse
-  409: CasdoorManagementErrorResponse
-  500: CasdoorManagementErrorResponse
+  400: CasdoorManagementErrorResponse | ErrorResponse
+  403: CasdoorManagementErrorResponse | ErrorResponse
+  409: CasdoorManagementErrorResponse | ErrorResponse
+  500: CasdoorManagementErrorResponse | ErrorResponse
+  default: ErrorResponse
 }
 
 export type GetSystemManageExtendIntegrationCasdoorRpLogoutStatusError =
@@ -741,10 +987,11 @@ export type PostSystemManageExtendIntegrationCasdoorSyncRetryData = {
 }
 
 export type PostSystemManageExtendIntegrationCasdoorSyncRetryErrors = {
-  400: CasdoorManagementErrorResponse
-  403: CasdoorManagementErrorResponse
-  409: CasdoorManagementErrorResponse
-  500: CasdoorManagementErrorResponse
+  400: CasdoorManagementErrorResponse | ErrorResponse
+  403: CasdoorManagementErrorResponse | ErrorResponse
+  409: CasdoorManagementErrorResponse | ErrorResponse
+  500: CasdoorManagementErrorResponse | ErrorResponse
+  default: ErrorResponse
 }
 
 export type PostSystemManageExtendIntegrationCasdoorSyncRetryError =
@@ -768,10 +1015,11 @@ export type GetSystemManageExtendIntegrationCasdoorSyncRetryTargetsData = {
 }
 
 export type GetSystemManageExtendIntegrationCasdoorSyncRetryTargetsErrors = {
-  400: CasdoorManagementErrorResponse
-  403: CasdoorManagementErrorResponse
-  409: CasdoorManagementErrorResponse
-  500: CasdoorManagementErrorResponse
+  400: CasdoorManagementErrorResponse | ErrorResponse
+  403: CasdoorManagementErrorResponse | ErrorResponse
+  409: CasdoorManagementErrorResponse | ErrorResponse
+  500: CasdoorManagementErrorResponse | ErrorResponse
+  default: ErrorResponse
 }
 
 export type GetSystemManageExtendIntegrationCasdoorSyncRetryTargetsError =
@@ -792,10 +1040,11 @@ export type PostSystemManageExtendIntegrationCasdoorTestLoginData = {
 }
 
 export type PostSystemManageExtendIntegrationCasdoorTestLoginErrors = {
-  400: CasdoorManagementErrorResponse
-  403: CasdoorManagementErrorResponse
-  409: CasdoorManagementErrorResponse
-  500: CasdoorManagementErrorResponse
+  400: CasdoorManagementErrorResponse | ErrorResponse
+  403: CasdoorManagementErrorResponse | ErrorResponse
+  409: CasdoorManagementErrorResponse | ErrorResponse
+  500: CasdoorManagementErrorResponse | ErrorResponse
+  default: ErrorResponse
 }
 
 export type PostSystemManageExtendIntegrationCasdoorTestLoginError =
@@ -815,6 +1064,13 @@ export type PostSystemManageExtendIntegrationCasdoorTestReauthData = {
   url: '/system-manage-extend/integration/casdoor/test-reauth'
 }
 
+export type PostSystemManageExtendIntegrationCasdoorTestReauthErrors = {
+  default: ErrorResponse
+}
+
+export type PostSystemManageExtendIntegrationCasdoorTestReauthError =
+  PostSystemManageExtendIntegrationCasdoorTestReauthErrors[keyof PostSystemManageExtendIntegrationCasdoorTestReauthErrors]
+
 export type PostSystemManageExtendIntegrationCasdoorTestReauthResponses = {
   200: CasdoorNavigationResponse
 }
@@ -830,10 +1086,11 @@ export type PostSystemManageExtendIntegrationCasdoorTestRpLogoutData = {
 }
 
 export type PostSystemManageExtendIntegrationCasdoorTestRpLogoutErrors = {
-  400: CasdoorManagementErrorResponse
-  403: CasdoorManagementErrorResponse
-  409: CasdoorManagementErrorResponse
-  500: CasdoorManagementErrorResponse
+  400: CasdoorManagementErrorResponse | ErrorResponse
+  403: CasdoorManagementErrorResponse | ErrorResponse
+  409: CasdoorManagementErrorResponse | ErrorResponse
+  500: CasdoorManagementErrorResponse | ErrorResponse
+  default: ErrorResponse
 }
 
 export type PostSystemManageExtendIntegrationCasdoorTestRpLogoutError =
@@ -854,10 +1111,11 @@ export type PostSystemManageExtendIntegrationCasdoorValidateData = {
 }
 
 export type PostSystemManageExtendIntegrationCasdoorValidateErrors = {
-  400: CasdoorManagementErrorResponse
-  403: CasdoorManagementErrorResponse
-  409: CasdoorManagementErrorResponse
-  500: CasdoorManagementErrorResponse
+  400: CasdoorManagementErrorResponse | ErrorResponse
+  403: CasdoorManagementErrorResponse | ErrorResponse
+  409: CasdoorManagementErrorResponse | ErrorResponse
+  500: CasdoorManagementErrorResponse | ErrorResponse
+  default: ErrorResponse
 }
 
 export type PostSystemManageExtendIntegrationCasdoorValidateError =
@@ -881,10 +1139,11 @@ export type GetSystemManageExtendIntegrationCasdoorWorkspacesData = {
 }
 
 export type GetSystemManageExtendIntegrationCasdoorWorkspacesErrors = {
-  400: CasdoorManagementErrorResponse
-  403: CasdoorManagementErrorResponse
-  409: CasdoorManagementErrorResponse
-  500: CasdoorManagementErrorResponse
+  400: CasdoorManagementErrorResponse | ErrorResponse
+  403: CasdoorManagementErrorResponse | ErrorResponse
+  409: CasdoorManagementErrorResponse | ErrorResponse
+  500: CasdoorManagementErrorResponse | ErrorResponse
+  default: ErrorResponse
 }
 
 export type GetSystemManageExtendIntegrationCasdoorWorkspacesError =
@@ -904,6 +1163,13 @@ export type GetSystemManageExtendIntegrationDingtalkData = {
   url: '/system-manage-extend/integration/dingtalk'
 }
 
+export type GetSystemManageExtendIntegrationDingtalkErrors = {
+  default: ErrorResponse
+}
+
+export type GetSystemManageExtendIntegrationDingtalkError =
+  GetSystemManageExtendIntegrationDingtalkErrors[keyof GetSystemManageExtendIntegrationDingtalkErrors]
+
 export type GetSystemManageExtendIntegrationDingtalkResponses = {
   200: DingTalkConfigResponse
 }
@@ -917,6 +1183,13 @@ export type PostSystemManageExtendIntegrationDingtalkData = {
   query?: never
   url: '/system-manage-extend/integration/dingtalk'
 }
+
+export type PostSystemManageExtendIntegrationDingtalkErrors = {
+  default: ErrorResponse
+}
+
+export type PostSystemManageExtendIntegrationDingtalkError =
+  PostSystemManageExtendIntegrationDingtalkErrors[keyof PostSystemManageExtendIntegrationDingtalkErrors]
 
 export type PostSystemManageExtendIntegrationDingtalkResponses = {
   200: DingTalkConfigResponse
@@ -932,6 +1205,13 @@ export type PostSystemManageExtendIntegrationDingtalkDiagnosticsData = {
   url: '/system-manage-extend/integration/dingtalk/diagnostics'
 }
 
+export type PostSystemManageExtendIntegrationDingtalkDiagnosticsErrors = {
+  default: ErrorResponse
+}
+
+export type PostSystemManageExtendIntegrationDingtalkDiagnosticsError =
+  PostSystemManageExtendIntegrationDingtalkDiagnosticsErrors[keyof PostSystemManageExtendIntegrationDingtalkDiagnosticsErrors]
+
 export type PostSystemManageExtendIntegrationDingtalkDiagnosticsResponses = {
   200: DingTalkDiagnosticResponse
 }
@@ -945,6 +1225,13 @@ export type PostSystemManageExtendIntegrationDingtalkDisableData = {
   query?: never
   url: '/system-manage-extend/integration/dingtalk/disable'
 }
+
+export type PostSystemManageExtendIntegrationDingtalkDisableErrors = {
+  default: ErrorResponse
+}
+
+export type PostSystemManageExtendIntegrationDingtalkDisableError =
+  PostSystemManageExtendIntegrationDingtalkDisableErrors[keyof PostSystemManageExtendIntegrationDingtalkDisableErrors]
 
 export type PostSystemManageExtendIntegrationDingtalkDisableResponses = {
   200: DingTalkConfigResponse
@@ -960,6 +1247,13 @@ export type PostSystemManageExtendIntegrationDingtalkEnableData = {
   url: '/system-manage-extend/integration/dingtalk/enable'
 }
 
+export type PostSystemManageExtendIntegrationDingtalkEnableErrors = {
+  default: ErrorResponse
+}
+
+export type PostSystemManageExtendIntegrationDingtalkEnableError =
+  PostSystemManageExtendIntegrationDingtalkEnableErrors[keyof PostSystemManageExtendIntegrationDingtalkEnableErrors]
+
 export type PostSystemManageExtendIntegrationDingtalkEnableResponses = {
   200: DingTalkConfigResponse
 }
@@ -974,6 +1268,13 @@ export type PostSystemManageExtendIntegrationDingtalkRegistrationPollData = {
   url: '/system-manage-extend/integration/dingtalk/registration/poll'
 }
 
+export type PostSystemManageExtendIntegrationDingtalkRegistrationPollErrors = {
+  default: ErrorResponse
+}
+
+export type PostSystemManageExtendIntegrationDingtalkRegistrationPollError =
+  PostSystemManageExtendIntegrationDingtalkRegistrationPollErrors[keyof PostSystemManageExtendIntegrationDingtalkRegistrationPollErrors]
+
 export type PostSystemManageExtendIntegrationDingtalkRegistrationPollResponses = {
   200: DingTalkRegistrationResponse
 }
@@ -987,6 +1288,13 @@ export type PostSystemManageExtendIntegrationDingtalkRegistrationStartData = {
   query?: never
   url: '/system-manage-extend/integration/dingtalk/registration/start'
 }
+
+export type PostSystemManageExtendIntegrationDingtalkRegistrationStartErrors = {
+  default: ErrorResponse
+}
+
+export type PostSystemManageExtendIntegrationDingtalkRegistrationStartError =
+  PostSystemManageExtendIntegrationDingtalkRegistrationStartErrors[keyof PostSystemManageExtendIntegrationDingtalkRegistrationStartErrors]
 
 export type PostSystemManageExtendIntegrationDingtalkRegistrationStartResponses = {
   200: DingTalkRegistrationStartResponse
@@ -1004,6 +1312,13 @@ export type DeleteSystemManageExtendIntegrationDingtalkRegistrationByTransaction
   url: '/system-manage-extend/integration/dingtalk/registration/{transaction_id}'
 }
 
+export type DeleteSystemManageExtendIntegrationDingtalkRegistrationByTransactionIdErrors = {
+  default: ErrorResponse
+}
+
+export type DeleteSystemManageExtendIntegrationDingtalkRegistrationByTransactionIdError =
+  DeleteSystemManageExtendIntegrationDingtalkRegistrationByTransactionIdErrors[keyof DeleteSystemManageExtendIntegrationDingtalkRegistrationByTransactionIdErrors]
+
 export type DeleteSystemManageExtendIntegrationDingtalkRegistrationByTransactionIdResponses = {
   200: DingTalkRegistrationResponse
 }
@@ -1018,6 +1333,13 @@ export type GetSystemManageExtendIntegrationDingtalkTestData = {
   url: '/system-manage-extend/integration/dingtalk/test'
 }
 
+export type GetSystemManageExtendIntegrationDingtalkTestErrors = {
+  default: ErrorResponse
+}
+
+export type GetSystemManageExtendIntegrationDingtalkTestError =
+  GetSystemManageExtendIntegrationDingtalkTestErrors[keyof GetSystemManageExtendIntegrationDingtalkTestErrors]
+
 export type GetSystemManageExtendIntegrationDingtalkTestResponses = {
   200: IntegrationTestResponse
 }
@@ -1031,6 +1353,13 @@ export type PostSystemManageExtendIntegrationDingtalkTestCallbackData = {
   query?: never
   url: '/system-manage-extend/integration/dingtalk/test-callback'
 }
+
+export type PostSystemManageExtendIntegrationDingtalkTestCallbackErrors = {
+  default: ErrorResponse
+}
+
+export type PostSystemManageExtendIntegrationDingtalkTestCallbackError =
+  PostSystemManageExtendIntegrationDingtalkTestCallbackErrors[keyof PostSystemManageExtendIntegrationDingtalkTestCallbackErrors]
 
 export type PostSystemManageExtendIntegrationDingtalkTestCallbackResponses = {
   200: {
@@ -1048,6 +1377,13 @@ export type PostSystemManageExtendIntegrationEmailApiTestData = {
   url: '/system-manage-extend/integration/email-api/test'
 }
 
+export type PostSystemManageExtendIntegrationEmailApiTestErrors = {
+  default: ErrorResponse
+}
+
+export type PostSystemManageExtendIntegrationEmailApiTestError =
+  PostSystemManageExtendIntegrationEmailApiTestErrors[keyof PostSystemManageExtendIntegrationEmailApiTestErrors]
+
 export type PostSystemManageExtendIntegrationEmailApiTestResponses = {
   200: IntegrationTestResponse
 }
@@ -1062,42 +1398,57 @@ export type GetSystemManageExtendIntegrationOauth2Data = {
   url: '/system-manage-extend/integration/oauth2'
 }
 
+export type GetSystemManageExtendIntegrationOauth2Errors = {
+  default: ErrorResponse
+}
+
+export type GetSystemManageExtendIntegrationOauth2Error =
+  GetSystemManageExtendIntegrationOauth2Errors[keyof GetSystemManageExtendIntegrationOauth2Errors]
+
 export type GetSystemManageExtendIntegrationOauth2Responses = {
-  200: {
-    [key: string]: unknown
-  }
+  200: OAuth2IntegrationResponse
 }
 
 export type GetSystemManageExtendIntegrationOauth2Response =
   GetSystemManageExtendIntegrationOauth2Responses[keyof GetSystemManageExtendIntegrationOauth2Responses]
 
 export type PostSystemManageExtendIntegrationOauth2Data = {
-  body?: never
+  body: OAuth2IntegrationPayload
   path?: never
   query?: never
   url: '/system-manage-extend/integration/oauth2'
 }
 
+export type PostSystemManageExtendIntegrationOauth2Errors = {
+  default: ErrorResponse
+}
+
+export type PostSystemManageExtendIntegrationOauth2Error =
+  PostSystemManageExtendIntegrationOauth2Errors[keyof PostSystemManageExtendIntegrationOauth2Errors]
+
 export type PostSystemManageExtendIntegrationOauth2Responses = {
-  200: {
-    [key: string]: unknown
-  }
+  200: SimpleResultResponse
 }
 
 export type PostSystemManageExtendIntegrationOauth2Response =
   PostSystemManageExtendIntegrationOauth2Responses[keyof PostSystemManageExtendIntegrationOauth2Responses]
 
 export type PostSystemManageExtendIntegrationOauth2TestData = {
-  body?: never
+  body: OAuth2IntegrationPayload
   path?: never
   query?: never
   url: '/system-manage-extend/integration/oauth2/test'
 }
 
+export type PostSystemManageExtendIntegrationOauth2TestErrors = {
+  default: ErrorResponse
+}
+
+export type PostSystemManageExtendIntegrationOauth2TestError =
+  PostSystemManageExtendIntegrationOauth2TestErrors[keyof PostSystemManageExtendIntegrationOauth2TestErrors]
+
 export type PostSystemManageExtendIntegrationOauth2TestResponses = {
-  200: {
-    [key: string]: unknown
-  }
+  200: IntegrationTestResponse
 }
 
 export type PostSystemManageExtendIntegrationOauth2TestResponse =
@@ -1110,6 +1461,13 @@ export type GetSystemManageExtendPermissionsData = {
   url: '/system-manage-extend/permissions'
 }
 
+export type GetSystemManageExtendPermissionsErrors = {
+  default: ErrorResponse
+}
+
+export type GetSystemManageExtendPermissionsError =
+  GetSystemManageExtendPermissionsErrors[keyof GetSystemManageExtendPermissionsErrors]
+
 export type GetSystemManageExtendPermissionsResponses = {
   200: SystemManagementPermissionsResponse
 }
@@ -1120,30 +1478,44 @@ export type GetSystemManageExtendPermissionsResponse =
 export type GetSystemManageExtendQuotaManagementData = {
   body?: never
   path?: never
-  query?: never
+  query?: {
+    keyword?: string
+    page?: number
+    page_size?: number
+  }
   url: '/system-manage-extend/quota-management'
 }
 
+export type GetSystemManageExtendQuotaManagementErrors = {
+  default: ErrorResponse
+}
+
+export type GetSystemManageExtendQuotaManagementError =
+  GetSystemManageExtendQuotaManagementErrors[keyof GetSystemManageExtendQuotaManagementErrors]
+
 export type GetSystemManageExtendQuotaManagementResponses = {
-  200: {
-    [key: string]: unknown
-  }
+  200: AccountQuotaListResponse
 }
 
 export type GetSystemManageExtendQuotaManagementResponse =
   GetSystemManageExtendQuotaManagementResponses[keyof GetSystemManageExtendQuotaManagementResponses]
 
 export type PostSystemManageExtendQuotaManagementSetData = {
-  body?: never
+  body: AccountQuotaPayload
   path?: never
   query?: never
   url: '/system-manage-extend/quota-management/set'
 }
 
+export type PostSystemManageExtendQuotaManagementSetErrors = {
+  default: ErrorResponse
+}
+
+export type PostSystemManageExtendQuotaManagementSetError =
+  PostSystemManageExtendQuotaManagementSetErrors[keyof PostSystemManageExtendQuotaManagementSetErrors]
+
 export type PostSystemManageExtendQuotaManagementSetResponses = {
-  200: {
-    [key: string]: unknown
-  }
+  200: SimpleResultResponse
 }
 
 export type PostSystemManageExtendQuotaManagementSetResponse =

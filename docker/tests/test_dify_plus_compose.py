@@ -1,0 +1,102 @@
+"""Render only checked-in Plus inputs in a disposable directory. No daemon or deployment data."""
+
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+DOCKER_DIR = Path(__file__).resolve().parents[1]
+TOKENS = ("DIFY_AGENT_SERVER_SECRET_KEY", "DIFY_AGENT_API_TOKEN", "DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN")
+
+
+class PlusComposeTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="dify-plus-compose-")
+        self.addCleanup(temp.cleanup)
+        self.project = Path(temp.name)
+        for name in ("dify-plus", "local-build", "local-images"):
+            shutil.copyfile(DOCKER_DIR / f"docker-compose.{name}.yaml", self.project / f"{name}.yaml")
+        shutil.copyfile(DOCKER_DIR / ".env.example", self.project / ".env")
+        self.env = {key: os.environ[key] for key in ("PATH", "HOME") if key in os.environ}
+        self.env.update({key: f"test-{index}" for index, key in enumerate(TOKENS)})
+
+    def render(self, overlay=None, missing=None):
+        command = ["docker", "compose", "--profile", "*", "-f", "dify-plus.yaml"]
+        if overlay:
+            command.extend(["-f", f"{overlay}.yaml"])
+        result = subprocess.run(
+            [*command, "config", "--format", "json"], cwd=self.project, env=self.env, capture_output=True, text=True
+        )
+        if missing:
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(missing, result.stderr)
+            return
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)["services"]
+
+    def test_missing_agent_secrets_block_startup(self):
+        for name in TOKENS:
+            with self.subTest(name=name):
+                value = self.env.pop(name)
+                self.render(missing=name)
+                self.env[name] = value
+
+    def test_fork_precedence_and_credential_boundaries(self):
+        with (self.project / ".env").open("a") as env:
+            env.write("\nMIGRATION_ENABLED=true\nCELERY_WORKER_QUEUES=custom\nPASSWORD_PEPPER=sample\n")
+            env.write("PLUGIN_DIFY_INNER_API_KEY=inner\nDIFY_AGENT_API_TOKEN=overridden\n")
+        services = self.render()
+        agent = services["agent_backend"]["environment"]
+        sandbox = services["local_sandbox"]
+        self.assertEqual(agent["DIFY_AGENT_API_TOKEN"], self.env["DIFY_AGENT_API_TOKEN"])
+        self.assertEqual(agent["DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN"], sandbox["environment"]["SHELLCTL_AUTH_TOKEN"])
+        self.assertIn("--require-auth-token", sandbox["command"])
+        self.assertNotIn("default", sandbox["networks"])
+        self.assertEqual(agent["DIFY_AGENT_INNER_API_KEY"], "inner")
+        plugin = services["plugin_daemon"]
+        self.assertEqual(plugin["environment"]["DIFY_INNER_API_KEY"], "inner")
+        self.assertIn("init_permissions", plugin["depends_on"])
+        for name in ("web", "plugin_daemon", "nginx", "local_sandbox", "agent_backend"):
+            for key in ("PASSWORD_PEPPER", "AGENT_BACKEND_API_TOKEN"):
+                self.assertNotIn(key, services[name]["environment"])
+        for name in (
+            "api",
+            "api_websocket",
+            "worker",
+            "worker-gaia",
+            "worker-dataset",
+            "worker_external_agents",
+            "worker_beat",
+        ):
+            env = services[name]["environment"]
+            self.assertEqual(env["MIGRATION_ENABLED"], "false")
+            self.assertEqual(env["PASSWORD_PEPPER"], "sample")
+            self.assertEqual(env["AGENT_BACKEND_API_TOKEN"], agent["DIFY_AGENT_API_TOKEN"])
+            self.assertEqual(env["INNER_API_KEY_FOR_PLUGIN"], "inner")
+            self.assertEqual(services[name]["image"], services["migration"]["image"])
+        self.assertEqual(services["worker"]["environment"]["CELERY_WORKER_QUEUES"], "custom")
+        self.assertEqual(services["worker-gaia"]["environment"]["CELERY_WORKER_QUEUES"], "extend_high,extend_low")
+        self.assertEqual(services["worker-dataset"]["environment"]["CELERY_WORKER_QUEUES"], "dataset,priority_dataset")
+        external = services["worker_external_agents"]["environment"]
+        self.assertNotIn("CELERY_WORKER_QUEUES", external)
+        self.assertEqual(external["CELERY_WORKER_POOL"], "prefork")
+        migration = services["migration"]
+        self.assertEqual(migration["deploy"]["replicas"], 1)
+        script = migration["command"][0]
+        self.assertLess(script.index("flask db upgrade"), script.index("flask extend_db upgrade"))
+
+    def test_local_images_and_root_build_context(self):
+        for overlay in ("local-build", "local-images"):
+            services = self.render(overlay)
+            for name in ("api", "web", "agent_backend", "local_sandbox"):
+                service = services[name]
+                self.assertTrue(service["image"].endswith(":local"))
+                self.assertEqual(service["pull_policy"], "never")
+                if overlay == "local-build":
+                    self.assertEqual(Path(service["build"]["context"]).resolve(), self.project.parent.resolve())
+                    self.assertTrue((DOCKER_DIR.parent / service["build"]["dockerfile"]).is_file())
+                else:
+                    self.assertNotIn("build", service)

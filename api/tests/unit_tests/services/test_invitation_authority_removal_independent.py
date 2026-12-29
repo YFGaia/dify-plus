@@ -17,9 +17,10 @@ from repositories.invitation_authority_repository_extend import (
     InvitationAuthorityConflict,
     InvitationAuthorityRepository,
 )
-from services import account_service
-from services.account_service import TenantService
-from services.errors.account import CannotOperateSelfError
+from services.errors.workspace import CannotOperateSelfError
+from services.workspace import gateways
+from tests.unit_tests.services.account.test_adapters import _InvitationRedis
+from tests.unit_tests.services.test_invitation_token_consumption_extend import FakeRedis
 
 
 @pytest.fixture(autouse=True)
@@ -40,11 +41,20 @@ def deny_network(monkeypatch, config_overrides):
 
 
 @pytest.fixture
+def members(application_service_graph, redis_transport, monkeypatch):
+    """Run the member service against local SQL with the invitation lock and revocation scripts offline."""
+    wrapper, commands = redis_transport
+    commands.side_effect = _InvitationRedis().execute
+    monkeypatch.setattr(wrapper, "lock", FakeRedis().lock)
+    return application_service_graph.workspaces.members
+
+
+@pytest.fixture
 def effects(monkeypatch):
     result = SimpleNamespace(billing=Mock(), enterprise=Mock(return_value=True), rbac=Mock())
-    monkeypatch.setattr(account_service.BillingService, "clean_billing_info_cache", result.billing)
+    monkeypatch.setattr(gateways.BillingService, "clean_billing_info_cache", result.billing)
     monkeypatch.setattr("services.enterprise.account_deletion_sync.sync_workspace_member_removal", result.enterprise)
-    monkeypatch.setattr(account_service.RBACService.MemberRoles, "delete_rbac_bindings", result.rbac)
+    monkeypatch.setattr(gateways.RBACService.MemberRoles, "delete_rbac_bindings", result.rbac)
     return result
 
 
@@ -80,7 +90,7 @@ def get_lifecycle(session, state):
 @pytest.mark.parametrize("status", [AccountStatus.ACTIVE, AccountStatus.PENDING])
 @pytest.mark.parametrize("prior", [None, "active", "withdrawn"])
 def test_public_removal_commits_lifecycle_and_resources_before_external_effects(
-    sqlite_session_factory, monkeypatch, effects, status, prior
+    members, sqlite_session_factory, monkeypatch, effects, status, prior
 ):
     with sqlite_session_factory() as session:
         state = make_member(session, status)
@@ -97,19 +107,19 @@ def test_public_removal_commits_lifecycle_and_resources_before_external_effects(
         original = InvitationAuthorityRepository.set_lifecycle_state
 
         def observed(repo, supplied_session, **kwargs):
-            assert supplied_session is session
+            assert supplied_session.in_transaction()
             assert kwargs == {
                 "account_id": state.member.id,
                 "workspace_id": state.tenant.id,
                 "state": "withdrawn",
             }
-            assert session.get(TenantAccountJoin, state.join.id) is not None
-            assert session.get(App, state.app.id).maintainer == state.member.id
+            assert supplied_session.get(TenantAccountJoin, state.join.id) is not None
+            assert supplied_session.get(App, state.app.id).maintainer == state.member.id
             timeline.append("withdrawal")
             return original(repo, supplied_session, **kwargs)
 
         monkeypatch.setattr(InvitationAuthorityRepository, "set_lifecycle_state", observed)
-        sa.event.listen(session, "after_commit", lambda _: timeline.append("commit"))
+        sa.event.listen(sqlite_session_factory, "after_commit", lambda _: timeline.append("commit"))
 
         def external_effect(label, predecessor):
             def run(*_args, **_kwargs):
@@ -138,14 +148,12 @@ def test_public_removal_commits_lifecycle_and_resources_before_external_effects(
                 sql_writes.append(table)
 
         sa.event.listen(session.get_bind(), "after_cursor_execute", record_sql)
-        TenantService.remove_member_from_tenant(state.tenant, state.member, state.owner, session=session)
+        members.remove(state.tenant.id, state.member.id, state.owner.id)
 
         assert timeline == ["withdrawal", "commit", "billing", "enterprise"]
         expected_writes = ["apps", "datasets", "tenant_account_joins"]
         if prior != "withdrawn":
             expected_writes.insert(0, "invitation_authority_lifecycle_extend")
-        if status == AccountStatus.PENDING:
-            expected_writes.append("accounts")
         assert sql_writes == expected_writes
         effects.billing.assert_called_once_with(state.tenant.id)
         effects.enterprise.assert_called_once_with(
@@ -164,19 +172,19 @@ def test_public_removal_commits_lifecycle_and_resources_before_external_effects(
                 if prior == "withdrawn":
                     assert current == previous
             assert observer.get(TenantAccountJoin, state.join.id) is None
-            assert (observer.get(Account, state.member.id) is None) == (status == AccountStatus.PENDING)
+            assert observer.get(Account, state.member.id).status == status
             assert observer.get(App, state.app.id).maintainer == state.owner.id
             assert observer.get(Dataset, state.dataset.id).maintainer == state.owner.id
 
 
 def test_repository_failure_precedes_any_removal_write_or_postcommit_effect(
-    sqlite_session_factory, monkeypatch, effects
+    members, sqlite_session_factory, monkeypatch, effects
 ):
     with sqlite_session_factory() as session:
         state = make_member(session, AccountStatus.PENDING)
         sql_writes = []
         commits = []
-        sa.event.listen(session, "after_commit", lambda _: commits.append(True))
+        sa.event.listen(sqlite_session_factory, "after_commit", lambda _: commits.append(True))
 
         def fail(*_args, **_kwargs):
             raise RuntimeError("lifecycle storage unavailable")
@@ -189,7 +197,7 @@ def test_repository_failure_precedes_any_removal_write_or_postcommit_effect(
 
         sa.event.listen(session.get_bind(), "after_cursor_execute", record_sql)
         with pytest.raises(RuntimeError, match="lifecycle storage unavailable"):
-            TenantService.remove_member_from_tenant(state.tenant, state.member, state.owner, session=session)
+            members.remove(state.tenant.id, state.member.id, state.owner.id)
         assert sql_writes == []
         assert commits == []
         effects.billing.assert_not_called()
@@ -205,18 +213,18 @@ def test_repository_failure_precedes_any_removal_write_or_postcommit_effect(
             assert observer.get(Dataset, state.dataset.id).maintainer == state.member.id
 
 
-def test_self_rejection_occurs_before_lifecycle_creation(sqlite_session_factory, effects):
+def test_self_rejection_occurs_before_lifecycle_creation(members, sqlite_session_factory, effects):
     with sqlite_session_factory() as session:
         state = make_member(session)
         with pytest.raises(CannotOperateSelfError):
-            TenantService.remove_member_from_tenant(state.tenant, state.member, state.member, session=session)
+            members.remove(state.tenant.id, state.member.id, state.member.id)
         assert get_lifecycle(session, state) is None
         effects.billing.assert_not_called()
         effects.enterprise.assert_not_called()
 
 
 def test_prior_p2_receipt_is_rejected_after_public_withdrawal_without_rewriting_issuance(
-    sqlite_session_factory, effects
+    members, sqlite_session_factory, effects
 ):
     with sqlite_session_factory() as session:
         state = make_member(session)
@@ -257,7 +265,7 @@ def test_prior_p2_receipt_is_rejected_after_public_withdrawal_without_rewriting_
         receipt_json = json.dumps(receipt, separators=(",", ":"), sort_keys=True)
         session.commit()
 
-        TenantService.remove_member_from_tenant(state.tenant, state.member, state.owner, session=session)
+        members.remove(state.tenant.id, state.member.id, state.owner.id)
         with pytest.raises(InvitationAuthorityConflict):
             repository.record_consumption(session, receipt_json=receipt_json)
         session.rollback()

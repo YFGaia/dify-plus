@@ -14,7 +14,7 @@ from repositories.invitation_authority_repository_extend import (
     MAX_LIFECYCLE_EPOCH,
     InvitationAuthorityRepository,
 )
-from services.account_service import TenantService
+from repositories.workspace.workspace_repository import WorkspaceRepository
 
 
 @pytest.fixture(autouse=True)
@@ -82,7 +82,7 @@ def test_absent_lifecycle_is_created_after_join_and_commits_as_one_event(sqlite_
             return original(repo, supplied, **scope)
 
         monkeypatch.setattr(InvitationAuthorityRepository, "record_membership_creation", inspect_event)
-        result = TenantService.persist_tenant_member(state.workspace, state.account, session)
+        result = WorkspaceRepository.persist_tenant_member(state.workspace.id, state.account.id, session, "normal")
         record = get_lifecycle(session, state)
         assert result.membership_created and len(event_calls) == 1
         assert record.state == "active" and record.epoch == 1
@@ -103,7 +103,7 @@ def test_real_new_join_advances_existing_lifecycle_once(sqlite_session_factory, 
     with sqlite_session_factory() as session:
         state = seed(session, prior_state=prior_state, prior_epoch=9)
         before = get_lifecycle(session, state)
-        result = TenantService.persist_tenant_member(state.workspace, state.account, session)
+        result = WorkspaceRepository.persist_tenant_member(state.workspace.id, state.account.id, session, "normal")
         after = get_lifecycle(session, state)
         assert result.membership_created
         assert (after.lifecycle_id, after.created_at) == (before.lifecycle_id, before.created_at)
@@ -125,14 +125,14 @@ def test_existing_join_never_advances_lifecycle(sqlite_session_factory, monkeypa
         monkeypatch.setattr(InvitationAuthorityRepository, "record_membership_creation", event)
 
         if role == "normal":
-            result = TenantService.persist_tenant_member(state.workspace, state.account, session, role=role)
+            result = WorkspaceRepository.persist_tenant_member(state.workspace.id, state.account.id, session, role=role)
             assert not result.membership_created and result.join is original_join
             assert result.join.role == TenantAccountRole.NORMAL
             assert get_lifecycle(session, state) == before
             session.commit()
         else:
             with pytest.raises(InvitationAuthorityConflict, match="^invitation_lifecycle_epoch_exhausted$"):
-                TenantService.persist_tenant_member(state.workspace, state.account, session, role=role)
+                WorkspaceRepository.persist_tenant_member(state.workspace.id, state.account.id, session, role=role)
             assert (
                 session.scalar(sa.select(TenantAccountJoin.role).where(TenantAccountJoin.id == original_join_id))
                 == TenantAccountRole.EDITOR
@@ -160,7 +160,7 @@ def test_lifecycle_write_error_propagates_and_outer_rollback_removes_join_and_li
 
         monkeypatch.setattr(InvitationAuthorityRepository, "record_membership_creation", fail_after_write)
         with pytest.raises(RuntimeError, match="independent lifecycle failure"):
-            TenantService.persist_tenant_member(state.workspace, state.account, session)
+            WorkspaceRepository.persist_tenant_member(state.workspace.id, state.account.id, session, "normal")
         session.rollback()
         with sqlite_session_factory() as reader:
             assert get_lifecycle(reader, state) is None

@@ -1,19 +1,15 @@
-"""ExecutionControl.check_code 安全回退单测（openspec p5-admin-decommission 任务 2.7 / 13.4）。
-
-对应 spec「redis 异常安全回退」scenario：redis 键缺失、非法 JSON、DB 查询异常
-三分支均须返回 False 且不抛异常（code 节点回退普通 sandbox，不中断 workflow）。
-"""
-
 import json
 from unittest.mock import MagicMock
 
 import pytest
+from redis import RedisError
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
 import core.workflow.nodes.code.control_extend as control_module
 from core.workflow.nodes.code.control_extend import ExecutionControl
-
-TENANT_ID = "tenant-123"
+from enums.account import TenantAccountRole
+from models.account import Account, Tenant, TenantAccountJoin
 
 
 @pytest.fixture
@@ -23,64 +19,44 @@ def mock_redis(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     return redis
 
 
-@pytest.fixture
-def mock_db(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
-    db = MagicMock()
-    monkeypatch.setattr(control_module, "db", db)
-    return db
+@pytest.mark.parametrize("raw", [None, b"bad-json", b"\xff", b'{"bad":true}', b"[]", b'["owner@example.com", 1]'])
+def test_invalid_or_missing_allowlist_uses_regular_sandbox(raw, mock_redis, monkeypatch):
+    mock_redis.get.return_value = raw
+    monkeypatch.setattr(control_module.session_factory, "create_session", lambda: pytest.fail("Unexpected DB query"))
+
+    assert ExecutionControl().check_code("tenant") is False
 
 
-def test_missing_redis_key_returns_false(mock_redis: MagicMock, mock_db: MagicMock):
-    mock_redis.get.return_value = None
+@pytest.mark.parametrize("error", [RedisError("read failed"), RuntimeError("uninitialized")])
+def test_redis_failure_uses_regular_sandbox(error, mock_redis):
+    mock_redis.get.side_effect = error
 
-    assert ExecutionControl().check_code(TENANT_ID) is False
-    mock_db.session.query.assert_not_called()
-
-
-def test_invalid_json_returns_false(mock_redis: MagicMock, mock_db: MagicMock):
-    mock_redis.get.return_value = b"not-a-json-array"
-
-    assert ExecutionControl().check_code(TENANT_ID) is False
-    mock_db.session.query.assert_not_called()
+    assert ExecutionControl().check_code("tenant") is False
 
 
-def test_non_list_json_returns_false(mock_redis: MagicMock, mock_db: MagicMock):
-    mock_redis.get.return_value = json.dumps({"unexpected": "shape"})
+@pytest.mark.parametrize("error", [SQLAlchemyError("db down"), RuntimeError("unconfigured")])
+def test_db_failure_uses_regular_sandbox(error, mock_redis, monkeypatch):
+    mock_redis.get.return_value = b'["owner@example.com"]'
+    monkeypatch.setattr(control_module.session_factory, "create_session", MagicMock(side_effect=error))
 
-    assert ExecutionControl().check_code(TENANT_ID) is False
-    mock_db.session.query.assert_not_called()
-
-
-def test_empty_list_returns_false_without_db_query(mock_redis: MagicMock, mock_db: MagicMock):
-    mock_redis.get.return_value = json.dumps([])
-
-    assert ExecutionControl().check_code(TENANT_ID) is False
-    mock_db.session.query.assert_not_called()
+    assert ExecutionControl().check_code("tenant") is False
 
 
-def test_db_query_error_returns_false(mock_redis: MagicMock, mock_db: MagicMock):
-    mock_redis.get.return_value = json.dumps(["owner@example.com"])
-    mock_db.session.query.side_effect = SQLAlchemyError("db down")
+def test_only_current_workspace_owner_can_authorize_full_sandbox(mock_redis, sqlite_session: Session):
+    allowed = Account(name="Listed owner", email="listed@example.com")
+    ordinary = Account(name="Another owner", email="other@example.com")
+    allowed_workspace = Tenant(name="Allowed")
+    ordinary_workspace = Tenant(name="Ordinary")
+    sqlite_session.add_all([allowed, ordinary, allowed_workspace, ordinary_workspace])
+    sqlite_session.add_all(
+        [
+            TenantAccountJoin(tenant_id=allowed_workspace.id, account_id=allowed.id, role=TenantAccountRole.OWNER),
+            TenantAccountJoin(tenant_id=ordinary_workspace.id, account_id=ordinary.id, role=TenantAccountRole.OWNER),
+            TenantAccountJoin(tenant_id=ordinary_workspace.id, account_id=allowed.id, role=TenantAccountRole.ADMIN),
+        ]
+    )
+    sqlite_session.commit()
+    mock_redis.get.return_value = json.dumps([allowed.email])
 
-    assert ExecutionControl().check_code(TENANT_ID) is False
-
-
-def test_redis_get_error_returns_false(mock_redis: MagicMock, mock_db: MagicMock):
-    mock_redis.get.side_effect = ConnectionError("redis down")
-
-    assert ExecutionControl().check_code(TENANT_ID) is False
-    mock_db.session.query.assert_not_called()
-
-
-def test_owner_in_allowlist_returns_true(mock_redis: MagicMock, mock_db: MagicMock):
-    mock_redis.get.return_value = json.dumps(["owner@example.com"])
-    mock_db.session.query.return_value.join.return_value.filter.return_value.count.return_value = 1
-
-    assert ExecutionControl().check_code(TENANT_ID) is True
-
-
-def test_owner_not_in_allowlist_returns_false(mock_redis: MagicMock, mock_db: MagicMock):
-    mock_redis.get.return_value = json.dumps(["someone-else@example.com"])
-    mock_db.session.query.return_value.join.return_value.filter.return_value.count.return_value = 0
-
-    assert ExecutionControl().check_code(TENANT_ID) is False
+    assert ExecutionControl().check_code(allowed_workspace.id) is True
+    assert ExecutionControl().check_code(ordinary_workspace.id) is False

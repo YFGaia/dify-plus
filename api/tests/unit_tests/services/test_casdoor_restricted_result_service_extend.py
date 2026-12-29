@@ -23,10 +23,10 @@ from services.casdoor_local_http_service_extend import (
     _RestrictedResult,
 )
 from sqlalchemy.orm import Session
-from test_casdoor_local_http_service_extend import begin, complete, counts, mutate_active
-from test_gateway import response
+from tests.unit_tests.services.test_casdoor_local_http_service_extend import begin, complete, counts, mutate_active
+from tests.unit_tests.core.casdoor.test_gateway import response
 
-pytest_plugins = ("test_casdoor_local_http_service_extend",)
+pytest_plugins = ("tests.unit_tests.services.test_casdoor_local_http_service_extend",)
 IP = "192.0.2.7"
 
 
@@ -289,6 +289,7 @@ def test_consumer_original_production_gate_precedes_io(http_flow):
         session_factory=flow.service._session_factory,
         configuration_service=flow.config,
         account_activation=flow.service._account_activation,
+        account_lifecycle=flow.service._account_lifecycle,
         redis_client=flow.redis,
         settings=flow.settings,
     )

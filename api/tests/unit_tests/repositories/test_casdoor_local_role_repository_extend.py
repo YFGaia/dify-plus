@@ -15,6 +15,7 @@ from core.casdoor.errors import CasdoorDecisionReason
 from core.casdoor.local_roles import LocalRoleOutcome
 from core.casdoor.mapping import DesiredWorkspacePlan, DesiredWorkspaceTarget, MappingIdentityContext
 from core.casdoor.ownership import MembershipBackend, MembershipObservation, role_baseline_json, roles_fingerprint
+from models.casdoor_extend import CasdoorAuditExtend
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole
 from models.casdoor_extend import (
     CasdoorConfigRevisionExtend as Revision,
@@ -74,6 +75,7 @@ def storage(monkeypatch):
         Identity,
         History,
         Intent,
+        CasdoorAuditExtend,
         InvitationAuthorityLifecycleExtend,
     ):
         model.__table__.create(engine)
@@ -563,7 +565,7 @@ def test_exact_text_boundary_remains_byte_identical(storage):
 
 def test_flushed_actual_new_registration_can_apply_without_finalizing(storage):
     from repositories.casdoor_membership_repository_extend import CasdoorMembershipRepository
-    from services.account_service import TenantService
+    from repositories.workspace.workspace_repository import WorkspaceRepository
 
     s = storage
     with s.session.begin():
@@ -572,7 +574,7 @@ def test_flushed_actual_new_registration_can_apply_without_finalizing(storage):
     with s.session.begin():
         members = CasdoorMembershipRepository(s.session)
         token = members.prepare_new(s.version, s.target, backend=MembershipBackend.LOCAL)
-        member = TenantService.persist_tenant_member(s.workspace, s.account, s.session, "admin")
+        member = WorkspaceRepository.persist_tenant_member(s.workspace.id, s.account.id, s.session, "admin")
         managed = members.register_new(token, member)
         assert not s.session.new and not s.session.dirty
         receipt = apply(s)

@@ -54,13 +54,13 @@ from services.casdoor_local_login_coordinator_service_extend import (
 from services.casdoor_login_account_service_extend import CasdoorLoginAccountService
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from test_auth_transactions import FakeRedis
-from test_casdoor_local_login_service_extend import local as original_local
-from test_casdoor_local_login_service_extend import login_env as login_env
-from test_casdoor_login_account_service_extend import seed
-from test_claims import sign
-from test_gateway import SyntheticStrategy, response
-from test_leases import FakeRedisLua
+from tests.unit_tests.core.casdoor.test_auth_transactions import FakeRedis
+from tests.unit_tests.services.test_casdoor_local_login_service_extend import local as original_local
+from tests.unit_tests.services.test_casdoor_local_login_service_extend import login_env as login_env
+from tests.unit_tests.services.test_casdoor_login_account_service_extend import seed
+from tests.unit_tests.core.casdoor.test_claims import sign
+from tests.unit_tests.core.casdoor.test_gateway import SyntheticStrategy, response
+from tests.unit_tests.core.casdoor.test_leases import FakeRedisLua
 
 local_fixture = original_local
 
@@ -915,7 +915,7 @@ def test_drift_cleanup_cancellation_propagates_without_restarting(chain):
 
 @pytest.mark.parametrize("cleanup", ["success", "failure", "cancelled"])
 def test_actual_finalizer_tokens_delivered_only_after_owned_cleanup(chain, monkeypatch, cleanup):
-    from test_casdoor_local_login_finalization_service_extend import attach_finalizer
+    from tests.unit_tests.services.test_casdoor_local_login_finalization_service_extend import attach_finalizer
 
     finalized = attach_finalizer(chain, monkeypatch)
 

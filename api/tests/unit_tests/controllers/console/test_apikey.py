@@ -1,580 +1,529 @@
-from __future__ import annotations
+"""API key admission, delegation, error and response contracts."""
 
-import inspect
 from collections.abc import Callable
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from typing import cast
-from unittest.mock import MagicMock, patch
+from unittest.mock import Mock
 from uuid import UUID
 
 import pytest
 from flask import Flask
+from flask_restx import Api
 from sqlalchemy import event, select
-from sqlalchemy.orm import Session
-from werkzeug.exceptions import BadRequest, Forbidden, NotFound
+from sqlalchemy.orm import Session, sessionmaker
 
-from controllers.console.agent.roster import AgentApiKeyListApi
-from controllers.console.apikey import (
-    AppApiKeyListResource,
-    BaseApiKeyListResource,
-    BaseApiKeyResource,
-    DatasetApiKeyListResource,
-)
-from controllers.console.datasets.datasets import DatasetApiKeyApi
-from core.rbac import RBACPermission, RBACResourceScope
+from controllers.console import apikey, flask_admission, wraps
+from controllers.console.agent import roster
+from controllers.console.datasets import datasets
+from core.rbac import RBACPermission
 from enums import DeploymentEdition
-from models import Account
-from models.account import AccountStatus, TenantAccountRole
+from extensions.application_services.app import build_app_api_key_service
+from extensions.application_services.datasets import build_dataset_dependencies
+from extensions.application_services.knowledge import build_dataset_api_key_service
+from extensions.ext_application_services import ApplicationServices
+from libs.login import AccountWithTenant
+from machinery.context import RequestContext
+from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole
+from models.api_token_money_extend import ApiTokenMessageJoinsExtend, ApiTokenMoneyExtend
+from models.dataset import Dataset
 from models.enums import ApiTokenType
-from models.model import ApiToken, App, AppMode, IconType
-from services.agent.errors import AgentAccessNotReadyError
+from models.model import ApiToken, App, AppMode, DatasetApiTokenBinding
+from repositories.workspace.workspace_repository import WorkspaceRepository
+from services.api_token_service import ApiTokenCache
+from services.app.api_key_service import AppApiKeyNotReadyError, AppApiKeyQuota
+from services.auth.api_key_contracts import (
+    ApiKeyLimitExceededError,
+    ApiKeyNotFoundError,
+    ApiKeyRecord,
+    ApiKeyResourceNotFoundError,
+)
+
+RESOURCE_ID = UUID("00000000-0000-0000-0000-000000000001")
+KEY_ID = UUID("00000000-0000-0000-0000-000000000002")
 
 
-def _make_list_resource() -> BaseApiKeyListResource:
-    resource = BaseApiKeyListResource()
-    resource.resource_type = ApiTokenType.APP
-    resource.resource_model = App
-    resource.resource_id_field = "app_id"
-    resource.token_prefix = "app-"
-    return resource
+@dataclass
+class RecordingKeys:
+    calls: list[tuple[str, RequestContext, str, str, str | None]] = field(default_factory=list)
+    error: Exception | None = None
 
-
-def _make_key_resource() -> BaseApiKeyResource:
-    resource = BaseApiKeyResource()
-    resource.resource_type = ApiTokenType.APP
-    resource.resource_model = App
-    resource.resource_id_field = "app_id"
-    return resource
-
-
-def _make_account(role: TenantAccountRole) -> Account:
-    account = Account(
-        name="Test User",
-        email=f"{role.value}@example.com",
-        status=AccountStatus.ACTIVE,
-    )
-    account.id = f"{role.value}-user"
-    account.role = role
-    return account
-
-
-def _persist_app(session: Session, *, mode: AppMode = AppMode.CHAT, app_id: str = "app-1") -> App:
-    app = App(
-        id=app_id,
-        tenant_id="tenant-1",
-        name="API key app",
-        mode=mode,
-        icon_type=IconType.EMOJI,
-        icon="chat",
-        icon_background="#ffffff",
-        enable_site=False,
-        enable_api=True,
-    )
-    session.add(app)
-    session.flush()
-    return app
-
-
-def test_list_api_keys_uses_injected_session_and_tenant_id(sqlite_session: Session) -> None:
-    resource = _make_list_resource()
-    raw_get = cast(
-        Callable[[BaseApiKeyListResource, object, str, str], dict[str, object]],
-        inspect.unwrap(BaseApiKeyListResource.get),
-    )
-    session = sqlite_session
-    _persist_app(session)
-    api_key = ApiToken(
-        type=ApiTokenType.APP,
-        token="app-token",
-        app_id="app-1",
-        tenant_id="tenant-1",
-    )
-    api_key.id = "key-1"
-    session.add(api_key)
-    session.add(
-        ApiToken(
-            type=ApiTokenType.APP,
-            token="foreign-app-token",
-            app_id="app-1",
-            tenant_id="tenant-2",
-        )
-    )
-    legacy_api_key = ApiToken(type=ApiTokenType.APP, token="legacy-app-token", app_id="app-1", tenant_id=None)
-    session.add(legacy_api_key)
-    session.commit()
-
-    result = raw_get(resource, session, "app-1", "tenant-1")
-    data = cast(list[dict[str, object]], result["data"])
-
-    assert {item["token"] for item in data} == {"app-token", "legacy-app-token"}
-
-
-def test_create_api_key_uses_injected_session_and_tenant_id(sqlite_session: Session) -> None:
-    resource = _make_list_resource()
-    raw_post = cast(
-        Callable[[BaseApiKeyListResource, object, str, str], tuple[dict[str, object], int]],
-        inspect.unwrap(BaseApiKeyListResource.post),
-    )
-    session = sqlite_session
-    _persist_app(session)
-    session.add_all(
-        [
-            ApiToken(type=ApiTokenType.APP, token=f"foreign-token-{index}", app_id="app-1", tenant_id="tenant-2")
-            for index in range(resource.max_keys)
-        ]
-    )
-    session.commit()
-    commits: list[str] = []
-    event.listen(session, "after_commit", lambda _session: commits.append("commit"))
-
-    with patch(
-        "controllers.console.apikey.ApiToken.generate_api_key", return_value="app-generated-token"
-    ) as generate_api_key:
-        result, status = raw_post(resource, session, "app-1", "tenant-1")
-
-    assert status == 201
-    assert result["token"] == "app-generated-token"
-    api_token = session.scalar(select(ApiToken).where(ApiToken.token == "app-generated-token"))
-    assert api_token is not None
-    assert api_token.app_id == "app-1"
-    assert api_token.tenant_id == "tenant-1"
-    assert api_token.type == ApiTokenType.APP
-    generate_api_key.assert_called_once_with("app-", 24, session=session)
-    assert commits == ["commit"]
-
-
-def test_create_api_key_counts_legacy_tokens(sqlite_session: Session) -> None:
-    resource = _make_list_resource()
-    _persist_app(sqlite_session)
-    sqlite_session.add_all(
-        [
-            ApiToken(type=ApiTokenType.APP, token=f"legacy-token-{index}", app_id="app-1", tenant_id=None)
-            for index in range(resource.max_keys)
-        ]
-    )
-    sqlite_session.commit()
-
-    with pytest.raises(BadRequest):
-        resource._create_api_key("app-1", "tenant-1", session=sqlite_session)
-
-
-def test_create_agent_api_key_requires_published_access(sqlite_session: Session) -> None:
-    resource = _make_list_resource()
-    session = sqlite_session
-    app = _persist_app(session, mode=AppMode.AGENT)
-
-    with patch(
-        "controllers.console.apikey.AppService.ensure_agent_app_access_ready",
-        side_effect=AgentAccessNotReadyError(),
-    ) as ensure_access_ready:
-        with pytest.raises(AgentAccessNotReadyError):
-            resource._create_api_key("app-1", "tenant-1", session=session)
-
-    ensure_access_ready.assert_called_once_with(app, session=session)
-    assert session.scalar(select(ApiToken)) is None
-
-
-def test_delete_api_key_rejects_non_admin_account(sqlite_session: Session) -> None:
-    resource = _make_key_resource()
-    raw_delete = cast(
-        Callable[[BaseApiKeyResource, object, str, str, str, Account], tuple[str, int]],
-        inspect.unwrap(BaseApiKeyResource.delete),
-    )
-    session = sqlite_session
-    _persist_app(session)
-
-    with pytest.raises(Forbidden):
-        raw_delete(
-            resource,
-            session,
-            "app-1",
-            "key-1",
-            "tenant-1",
-            _make_account(TenantAccountRole.NORMAL),
+    def _record(
+        self,
+        operation: str,
+        context: RequestContext,
+        kind: str,
+        resource_id: str,
+        key_id: str | None = None,
+    ) -> ApiKeyRecord:
+        self.calls.append((operation, context, kind, resource_id, key_id))
+        if self.error:
+            raise self.error
+        return ApiKeyRecord(
+            id=str(KEY_ID),
+            type="dataset" if kind == "dataset" else "app",
+            token="app-secret-token",
+            created_at=datetime(2026, 1, 1, tzinfo=UTC),
+            dataset_ids=(resource_id,) if kind == "dataset" else (),
         )
 
+    def list_keys(self, context: RequestContext, app_id: str) -> tuple[ApiKeyRecord, ...]:
+        return (self._record("list", context, "app", app_id),)
 
-def test_delete_api_key_uses_injected_session_user_and_tenant(sqlite_session: Session) -> None:
-    resource = _make_key_resource()
-    raw_delete = cast(
-        Callable[[BaseApiKeyResource, object, str, str, str, Account], tuple[str, int]],
-        inspect.unwrap(BaseApiKeyResource.delete),
-    )
-    session = sqlite_session
-    _persist_app(session)
-    api_key = ApiToken(type=ApiTokenType.APP, token="app-token", app_id="app-1", tenant_id=None)
-    api_key.id = "key-1"
-    session.add(api_key)
-    session.commit()
-    commits: list[str] = []
-    event.listen(session, "after_commit", lambda _session: commits.append("commit"))
+    def create_key(self, context: RequestContext, app_id: str, *, quota: AppApiKeyQuota) -> ApiKeyRecord:
+        assert quota == AppApiKeyQuota(description="默认", day_limit_quota=-1, month_limit_quota=-1)
+        return self._record("create", context, "app", app_id)
 
-    with patch("controllers.console.apikey.ApiTokenCache.delete") as delete_cache:
-        result, status = raw_delete(
-            resource,
-            session,
-            "app-1",
-            "key-1",
-            "tenant-1",
-            _make_account(TenantAccountRole.OWNER),
+    def update_key(self, context: RequestContext, app_id: str, key_id: str, quota: AppApiKeyQuota) -> ApiKeyRecord:
+        assert quota == AppApiKeyQuota()
+        return self._record("update", context, "app", app_id, key_id)
+
+    def delete_key(self, context: RequestContext, app_id: str, key_id: str) -> None:
+        self._record("delete", context, "app", app_id, key_id)
+
+    def list_agent_keys(self, context: RequestContext, agent_id: str) -> tuple[ApiKeyRecord, ...]:
+        return (self._record("list", context, "agent", agent_id),)
+
+    def create_agent_key(self, context: RequestContext, agent_id: str) -> ApiKeyRecord:
+        return self._record("create", context, "agent", agent_id)
+
+    def delete_agent_key(self, context: RequestContext, agent_id: str, key_id: str) -> None:
+        self._record("delete", context, "agent", agent_id, key_id)
+
+
+@dataclass
+class RecordingDatasetKeys:
+    recorder: RecordingKeys
+
+    def list_keys(self, context: RequestContext, dataset_id: str) -> tuple[ApiKeyRecord, ...]:
+        return (self.recorder._record("list", context, "dataset", dataset_id),)
+
+    def create_key(self, context: RequestContext, dataset_id: str) -> ApiKeyRecord:
+        return self.recorder._record("create", context, "dataset", dataset_id)
+
+    def delete_key(self, context: RequestContext, dataset_id: str, key_id: str) -> None:
+        self.recorder._record("delete", context, "dataset", dataset_id, key_id)
+
+    def list_workspace_keys(self, context: RequestContext) -> tuple[ApiKeyRecord, ...]:
+        return (self.recorder._record("list", context, "dataset", "workspace"),)
+
+    def create_workspace_key(
+        self, context: RequestContext, _dataset_ids: tuple[str, ...], *, knowledge_space_ids: tuple[str, ...] = ()
+    ) -> ApiKeyRecord:
+        return replace(
+            self.recorder._record("create", context, "dataset", "workspace"), knowledge_space_ids=knowledge_space_ids
         )
 
-    delete_cache.assert_called_once_with("app-token", ApiTokenType.APP)
-    assert session.get(ApiToken, "key-1") is None
-    assert commits == ["commit"]
-    assert result == ""
-    assert status == 204
+    def delete_workspace_key(self, context: RequestContext, key_id: str) -> None:
+        self.recorder._record("delete", context, "dataset", "workspace", key_id)
 
 
-def test_delete_api_key_rejects_foreign_tenant_token(sqlite_session: Session) -> None:
-    resource = _make_key_resource()
-    session = sqlite_session
-    _persist_app(session)
-    api_key = ApiToken(type=ApiTokenType.APP, token="foreign-token", app_id="app-1", tenant_id="tenant-2")
-    api_key.id = "key-1"
-    session.add(api_key)
-    session.commit()
-
-    with patch("controllers.console.apikey.ApiTokenCache.delete") as delete_cache:
-        with pytest.raises(NotFound):
-            resource._delete_api_key(
-                "app-1",
-                "key-1",
-                "tenant-1",
-                _make_account(TenantAccountRole.OWNER),
-                session=session,
-            )
-
-    delete_cache.assert_not_called()
-    assert session.get(ApiToken, "key-1") is api_key
+@dataclass
+class ApiKeyTestServices:
+    app_api_keys: RecordingKeys
+    dataset_api_keys: RecordingDatasetKeys
 
 
-def test_api_key_lists_require_matching_rbac_permission(config_overrides: Callable[..., None]) -> None:
-    config_overrides(
-        DEPLOYMENT_EDITION=DeploymentEdition.CLOUD,
-        LOGIN_DISABLED=True,
-        RBAC_ENABLED=True,
-    )
+type KeysApp = tuple[Flask, RecordingKeys, Account]
+
+
+@pytest.fixture
+def keys_app(monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]) -> KeysApp:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, LOGIN_DISABLED=True, RBAC_ENABLED=False)
+    account = Account(name="Owner", email="owner@example.com", status=AccountStatus.ACTIVE)
+    account.id = "actor"
+    account.role = TenantAccountRole.OWNER
+
+    def current_account() -> AccountWithTenant:
+        return AccountWithTenant(account, "workspace")
+
+    monkeypatch.setattr(flask_admission, "current_account_with_tenant", current_account)
+    monkeypatch.setattr(wraps, "current_account_with_tenant", current_account)
+    monkeypatch.setattr(flask_admission, "get_request_id", lambda: "request-id")
+    monkeypatch.setattr(flask_admission, "get_trace_id", lambda: None)
+    keys = RecordingKeys()
+    services = cast(ApplicationServices, ApiKeyTestServices(keys, RecordingDatasetKeys(keys)))
+    monkeypatch.setattr(apikey, "application_services", lambda: services)
+    monkeypatch.setattr(roster, "application_services", lambda: services)
+    monkeypatch.setattr(datasets, "application_services", lambda: services)
     app = Flask(__name__)
-    account = _make_account(TenantAccountRole.OWNER)
-    api_id = UUID("00000000-0000-0000-0000-000000000001")
-    cases = [
-        (
-            lambda: AppApiKeyListResource().get(resource_id=api_id),
-            {
-                "scene": RBACPermission.APP_RELEASE_AND_VERSION,
-                "resource_type": RBACResourceScope.APP,
-                "resource_id": str(api_id),
-            },
-        ),
-        (
-            lambda: DatasetApiKeyApi().get(),
-            {"scene": RBACPermission.DATASET_API_KEY_MANAGE, "resource_type": None, "resource_id": None},
-        ),
-        (
-            lambda: DatasetApiKeyListResource().get(resource_id=api_id),
-            {
-                "scene": RBACPermission.DATASET_API_KEY_MANAGE,
-                "resource_type": RBACResourceScope.DATASET,
-                "resource_id": str(api_id),
-            },
-        ),
+    api = Api(app)
+    api.add_resource(apikey.AppApiKeyListResource, "/app/<uuid:resource_id>")
+    api.add_resource(apikey.AppApiKeyResource, "/app/<uuid:resource_id>/<uuid:api_key_id>")
+    api.add_resource(apikey.DatasetApiKeyListResource, "/dataset/<uuid:resource_id>")
+    api.add_resource(apikey.DatasetApiKeyResource, "/dataset/<uuid:resource_id>/<uuid:api_key_id>")
+    api.add_resource(roster.AgentApiKeyListApi, "/agent/<uuid:agent_id>")
+    api.add_resource(roster.AgentApiKeyApi, "/agent/<uuid:agent_id>/<uuid:api_key_id>")
+    api.add_resource(datasets.DatasetApiKeyApi, "/workspace-keys")
+    api.add_resource(datasets.DatasetApiDeleteApi, "/workspace-keys/<uuid:api_key_id>")
+    return app, keys, account
+
+
+@pytest.mark.parametrize("kind", ["app", "dataset", "agent"])
+def test_key_routes_forward_stable_context_and_serialize(keys_app: KeysApp, kind: str) -> None:
+    app, keys, _ = keys_app
+    client = app.test_client()
+    path = f"/{kind}/{RESOURCE_ID}"
+    headers = {"X-Trace-Id": "trace-id"}
+
+    listed = client.get(path, headers=headers)
+    created = client.post(path, headers=headers)
+    deleted = client.delete(f"{path}/{KEY_ID}", headers=headers)
+
+    assert listed.status_code == 200
+    assert listed.json is not None
+    assert listed.json["data"][0]["token"] == ("app-s...oken" if kind == "dataset" else "app-secret-token")
+    assert listed.json["data"][0]["dataset_ids"] == ([str(RESOURCE_ID)] if kind == "dataset" else [])
+    assert created.status_code == 201
+    assert created.json is not None
+    assert created.json["token"] == "app-secret-token"
+    assert created.json["created_at"] == 1767225600
+    assert deleted.status_code == 204
+    assert deleted.data == b""
+    context = RequestContext("request-id", "trace-id", "actor", "workspace")
+    assert keys.calls == [
+        ("list", context, kind, str(RESOURCE_ID), None),
+        ("create", context, kind, str(RESOURCE_ID), None),
+        ("delete", context, kind, str(RESOURCE_ID), str(KEY_ID)),
     ]
 
-    with (
-        app.test_request_context("/"),
-        patch("controllers.console.wraps.current_account_with_tenant", return_value=(account, "tenant-1")),
-        patch("controllers.common.wraps.current_account_with_tenant", return_value=(account, "tenant-1")),
-        patch("controllers.common.rbac.locators.agent_binding", return_value=None),
-        patch("controllers.common.rbac.locators.PlainApp.owner_id", return_value=None),
-        patch("controllers.common.rbac.locators.DatasetId.owner_id", return_value=None),
-        patch.object(BaseApiKeyListResource, "_get_api_key_list") as get_api_key_list,
-    ):
-        for invoke, expected_kwargs in cases:
-            with patch(
-                "controllers.common.rbac.checks.RBACService.CheckAccess.check", return_value=False
-            ) as check_access:
-                with pytest.raises(Forbidden):
-                    invoke()
 
-            check_access.assert_called_once_with(
-                "tenant-1",
-                account.id,
-                scene=expected_kwargs["scene"],
-                resource_type=expected_kwargs["resource_type"],
-                resource_id=expected_kwargs["resource_id"],
-            )
-
-    get_api_key_list.assert_not_called()
+@pytest.mark.parametrize("kind", ["app", "dataset", "agent"])
+@pytest.mark.parametrize("role", list(TenantAccountRole))
+def test_admission_preserves_role_policy(keys_app: KeysApp, kind: str, role: TenantAccountRole) -> None:
+    app, keys, account = keys_app
+    account.role = role
+    client = app.test_client()
+    for method in ("GET", "POST", "DELETE"):
+        keys.calls.clear()
+        path = f"/{kind}/{RESOURCE_ID}" + (f"/{KEY_ID}" if method == "DELETE" else "")
+        response = client.open(path, method=method)
+        allowed = role in (apikey.API_KEY_DELETE_ROLES if method == "DELETE" else apikey.API_KEY_EDIT_ROLES)
+        assert response.status_code == ({"GET": 200, "POST": 201, "DELETE": 204}[method] if allowed else 403)
+        assert bool(keys.calls) is allowed
+    if kind == "app":
+        keys.calls.clear()
+        response = client.put(f"/app/{RESOURCE_ID}", json={"id": str(KEY_ID)})
+        allowed = role in apikey.API_KEY_DELETE_ROLES
+        assert response.status_code == (200 if allowed else 403)
+        assert bool(keys.calls) is allowed
 
 
-def test_api_key_lists_reject_legacy_read_only_members(config_overrides: Callable[..., None]) -> None:
-    config_overrides(
-        DEPLOYMENT_EDITION=DeploymentEdition.CLOUD,
-        LOGIN_DISABLED=True,
-        RBAC_ENABLED=False,
-    )
-    app = Flask(__name__)
-    account = _make_account(TenantAccountRole.NORMAL)
-    api_id = UUID("00000000-0000-0000-0000-000000000001")
-    current_user = MagicMock()
-    current_user._get_current_object.return_value = account
-    current_user.has_edit_permission = False
-
-    with (
-        app.test_request_context("/"),
-        patch("libs.login.current_user", current_user),
-        patch("controllers.console.wraps.current_account_with_tenant", return_value=(account, "tenant-1")),
-        patch.object(BaseApiKeyListResource, "_get_api_key_list") as get_api_key_list,
-    ):
-        for invoke in (
-            lambda: AppApiKeyListResource().get(resource_id=api_id),
-            lambda: AgentApiKeyListApi().get(agent_id=api_id),
-            lambda: DatasetApiKeyApi().get(),
-            lambda: DatasetApiKeyListResource().get(resource_id=api_id),
-        ):
-            with pytest.raises(Forbidden):
-                invoke()
-
-    get_api_key_list.assert_not_called()
+@pytest.mark.parametrize(
+    ("error", "status", "message"),
+    [
+        (ApiKeyResourceNotFoundError("App not found."), 404, "App not found."),
+        (ApiKeyNotFoundError(), 404, "API key not found"),
+        (ApiKeyLimitExceededError(10), 400, "Cannot create more than 10 API keys for this resource type."),
+        (AppApiKeyNotReadyError(), 409, "Publish the Agent before enabling Web App or API access."),
+    ],
+)
+def test_errors_keep_http_contract(keys_app: KeysApp, error: Exception, status: int, message: str) -> None:
+    app, keys, _ = keys_app
+    keys.error = error
+    response = app.test_client().post(f"/app/{RESOURCE_ID}")
+    assert response.status_code == status
+    assert response.json is not None
+    assert response.json["message"].startswith(message)
+    if isinstance(error, ApiKeyLimitExceededError):
+        assert response.json["code"] == "max_keys_exceeded"
 
 
-@pytest.fixture(autouse=True)
-def quota_uuid_default(sqlite_session):
-    """Emulate the PostgreSQL UUID default without changing production metadata."""
-    import uuid
+@pytest.mark.parametrize(
+    ("kind", "permission"),
+    [
+        ("app", RBACPermission.APP_RELEASE_AND_VERSION),
+        ("dataset", RBACPermission.DATASET_API_KEY_MANAGE),
+        ("agent", RBACPermission.AGENT_ACCESS_POINT_VIEW),
+    ],
+)
+@pytest.mark.parametrize("allowed", [False, True])
+def test_rbac_admission_controls_service_access(
+    keys_app: KeysApp,
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+    permission: RBACPermission,
+    allowed: bool,
+) -> None:
+    from controllers.common.rbac import locators
+    from services.rbac import resource_access
 
-    sqlite_session.connection().connection.driver_connection.create_function(
-        "uuid_generate_v4", 0, lambda: str(uuid.uuid4())
-    )
+    app, keys, account = keys_app
+    account.role = TenantAccountRole.NORMAL
+    config_overrides(RBAC_ENABLED=True)
+    monkeypatch.setattr(locators, "agent_binding", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(locators.PlainApp, "owner_id", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(locators.DatasetId, "owner_id", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(locators.AgentId, "owner_id", lambda *_args, **_kwargs: None)
+    check = Mock(return_value=allowed)
+    monkeypatch.setattr(resource_access.RBACService.CheckAccess, "check", check)
 
+    response = app.test_client().get(f"/{kind}/{RESOURCE_ID}")
 
-def test_app_key_quota_crud_and_legacy_fallback(sqlite_session):
-    from controllers.console.apikey import ApiKeyQuotaUpdatePayload
-    from models.api_token_money_extend import ApiTokenMessageJoinsExtend, ApiTokenMoneyExtend
-
-    session = sqlite_session
-    resource = _make_list_resource()
-    _persist_app(session)
-    app = Flask(__name__)
-    with app.test_request_context(json={"description": "test", "day_limit_quota": 2, "month_limit_quota": -1}):
-        item = resource._create_api_key("app-1", "tenant-1", session=session)
-    quota = session.scalar(select(ApiTokenMoneyExtend).where(ApiTokenMoneyExtend.app_token_id == item.id))
-    assert quota is not None
-    assert item.description == "test"
-    assert item.day_limit_quota == 2
-    assert item.month_limit_quota == -1
-    assert item.id != quota.id
-    with patch("controllers.console.apikey.ApiTokenCache.delete") as invalidate:
-        updated = resource._update_api_key(
-            "app-1",
-            "tenant-1",
-            _make_account(TenantAccountRole.OWNER),
-            ApiKeyQuotaUpdatePayload(id=item.id, day_limit_quota=4),
-            session=session,
-        )
-    assert updated.description == "test"
-    assert updated.day_limit_quota == 4
-    invalidate.assert_called_once_with(item.token, ApiTokenType.APP)
-    session.add(ApiTokenMessageJoinsExtend(app_token_id=item.id, record_id="message-1", app_mode="chat"))
-    session.commit()
-    with patch("controllers.console.apikey.ApiTokenCache.delete") as invalidate:
-        _make_key_resource()._delete_api_key(
-            "app-1", item.id, "tenant-1", _make_account(TenantAccountRole.OWNER), session=session
-        )
-    invalidate.assert_called_once_with(item.token, ApiTokenType.APP)
-    assert session.get(ApiToken, item.id) is None
-    historical_join = session.scalar(select(ApiTokenMessageJoinsExtend))
-    assert historical_join.app_token_id == item.id
-    assert historical_join.record_id == "message-1"
-    session.refresh(quota)
-    assert quota.is_deleted
-
-    legacy = ApiToken(id="legacy", token="legacy", type=ApiTokenType.APP, app_id="app-1", tenant_id="tenant-1")
-    session.add(legacy)
-    session.commit()
-    item = resource._get_api_key_list("app-1", "tenant-1", session=session).data[0]
-    assert (item.description, item.accumulated_quota, item.day_used_quota, item.month_used_quota) == ("", 0, 0, 0)
-    assert (item.day_limit_quota, item.month_limit_quota) == (-1, -1)
-    with patch("controllers.console.apikey.ApiTokenCache.delete"):
-        resource._update_api_key(
-            "app-1",
-            "tenant-1",
-            _make_account(TenantAccountRole.ADMIN),
-            ApiKeyQuotaUpdatePayload(id="legacy", month_limit_quota=3),
-            session=session,
-        )
-    assert (
-        session.scalar(
-            select(ApiTokenMoneyExtend).where(ApiTokenMoneyExtend.app_token_id == "legacy")
-        ).month_limit_quota
-        == 3
-    )
+    assert response.status_code == (200 if allowed else 403)
+    assert check.call_args.kwargs["scene"] == permission
+    assert bool(keys.calls) is allowed
+    if kind == "app":
+        keys.calls.clear()
+        response = app.test_client().put(f"/app/{RESOURCE_ID}", json={"id": str(KEY_ID)})
+        assert response.status_code == (200 if allowed else 403)
+        assert check.call_args.kwargs["scene"] == permission
+        assert bool(keys.calls) is allowed
 
 
-@pytest.mark.parametrize("failure", ["quota_insert", "commit"])
-def test_quota_create_failure_rolls_back_token_and_quota(sqlite_session, failure):
-    from models.api_token_money_extend import ApiTokenMoneyExtend
-
-    session = sqlite_session
-    _persist_app(session)
-    session.commit()
-
-    def fail(*_args):
-        raise RuntimeError("injected failure")
-
-    target = ApiTokenMoneyExtend if failure == "quota_insert" else session
-    event_name = "before_insert" if failure == "quota_insert" else "before_commit"
-    event.listen(target, event_name, fail)
-    try:
-        with pytest.raises(RuntimeError, match="injected failure"):
-            _make_list_resource()._create_api_key("app-1", "tenant-1", session=session)
-        session.rollback()
-    finally:
-        event.remove(target, event_name, fail)
-    assert session.scalar(select(ApiToken)) is None
-    assert session.scalar(select(ApiTokenMoneyExtend)) is None
+def test_uninitialized_account_is_rejected(keys_app: KeysApp) -> None:
+    app, keys, account = keys_app
+    account.status = AccountStatus.UNINITIALIZED
+    assert app.test_client().post(f"/app/{RESOURCE_ID}").status_code == 400
+    assert keys.calls == []
 
 
-@pytest.mark.parametrize("case", ["member", "foreign", "wrong_app", "missing"])
-def test_quota_update_rejects_unauthorized_key(sqlite_session, case):
-    from controllers.console.apikey import ApiKeyQuotaUpdatePayload
-    from models.api_token_money_extend import ApiTokenMoneyExtend
+@pytest.mark.parametrize("role", list(TenantAccountRole))
+@pytest.mark.parametrize("method", ["GET", "POST", "DELETE"])
+def test_workspace_key_admission_preserves_admin_role_policy(
+    keys_app: KeysApp, role: TenantAccountRole, method: str
+) -> None:
+    app, keys, account = keys_app
+    account.role = role
+    path = "/workspace-keys" + (f"/{KEY_ID}" if method == "DELETE" else "")
+    response = app.test_client().open(path, method=method)
+    allowed = role in apikey.API_KEY_DELETE_ROLES
+    assert response.status_code == ({"GET": 200, "POST": 200, "DELETE": 204}[method] if allowed else 403)
+    assert bool(keys.calls) is allowed
 
-    _persist_app(sqlite_session)
-    sqlite_session.add(
-        ApiToken(
-            id="key",
-            token="secret",
-            type=ApiTokenType.APP,
-            app_id="other" if case == "wrong_app" else "app-1",
-            tenant_id="tenant-2" if case == "foreign" else "tenant-1",
-        )
+
+@pytest.fixture
+def persisted_keys_app(
+    keys_app: KeysApp,
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> KeysApp:
+    app, keys, account = keys_app
+    assert account.role is not None
+    tenant = Tenant(name="Workspace")
+    tenant.id = "workspace"
+    sqlite_session.add_all(
+        [
+            tenant,
+            App(
+                id=str(RESOURCE_ID),
+                tenant_id="workspace",
+                name="Application",
+                mode=AppMode.CHAT,
+                enable_site=True,
+                enable_api=True,
+            ),
+            TenantAccountJoin(tenant_id="workspace", account_id=account.id, role=account.role),
+            Dataset(id=str(RESOURCE_ID), tenant_id="workspace", name="Private", created_by="other", maintainer="other"),
+        ]
     )
     sqlite_session.commit()
-    role = TenantAccountRole.NORMAL if case == "member" else TenantAccountRole.OWNER
-    with (
-        pytest.raises(Forbidden if case == "member" else NotFound),
-        patch("controllers.console.apikey.ApiTokenCache.delete") as invalidate,
-    ):
-        _make_list_resource()._update_api_key(
-            "app-1",
-            "tenant-1",
-            _make_account(role),
-            ApiKeyQuotaUpdatePayload(id="absent" if case == "missing" else "key", day_limit_quota=1),
-            session=sqlite_session,
-        )
+    dataset_access = build_dataset_dependencies(
+        database_client=sqlite_session_factory,
+        workspace_roles=WorkspaceRepository(session_factory=sqlite_session_factory),
+    ).access
+    service = build_dataset_api_key_service(
+        database_client=sqlite_session_factory,
+        dataset_access=dataset_access,
+    )
+    services = Mock(
+        dataset_api_keys=service, app_api_keys=build_app_api_key_service(database_client=sqlite_session_factory)
+    )
+    monkeypatch.setattr(apikey, "application_services", lambda: services)
+    monkeypatch.setattr(datasets, "application_services", lambda: services)
+    return app, keys, account
+
+
+def test_private_dataset_rejects_editor_without_creating_token(
+    persisted_keys_app: KeysApp, sqlite_session: Session
+) -> None:
+    app, _, account = persisted_keys_app
+    account.role = TenantAccountRole.EDITOR
+    member = sqlite_session.scalar(select(TenantAccountJoin))
+    assert member is not None
+    member.role = account.role
+    sqlite_session.commit()
+    response = app.test_client().post(f"/dataset/{RESOURCE_ID}")
+    assert response.status_code == 403
+    assert sqlite_session.scalar(select(ApiToken)) is None
+
+
+def test_both_http_routes_enforce_the_same_key_limit(persisted_keys_app: KeysApp, sqlite_session: Session) -> None:
+    app, _, _ = persisted_keys_app
+    client = app.test_client()
+    for _ in range(5):
+        assert client.post("/workspace-keys").status_code == 200
+        assert client.post(f"/dataset/{RESOURCE_ID}").status_code == 201
+    for path in ("/workspace-keys", f"/dataset/{RESOURCE_ID}"):
+        response = client.post(path)
+        assert response.status_code == 400
+        assert response.json is not None
+        assert response.json["code"] == "max_keys_exceeded"
+    assert len(sqlite_session.scalars(select(ApiToken)).all()) == 10
+
+
+def test_app_key_quota_crud_and_legacy_fallback(
+    persisted_keys_app: KeysApp, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An authorized key edit preserves usage. Deletion retains history but removes access."""
+    app, _, account = persisted_keys_app
+    client = app.test_client()
+    path = f"/app/{RESOURCE_ID}"
+    invalidate = Mock()
+    monkeypatch.setattr(ApiTokenCache, "delete", invalidate)
+    created = client.post(path, json={"description": "test", "day_limit_quota": 2, "month_limit_quota": -1})
+    assert created.status_code == 201
+    item = created.get_json()
+    key_id = item["id"]
+    quota = sqlite_session.scalar(select(ApiTokenMoneyExtend).where(ApiTokenMoneyExtend.app_token_id == key_id))
+    assert quota is not None
+    assert key_id != quota.id
+    assert item["description"] == "test"
+    assert (item["day_limit_quota"], item["month_limit_quota"]) == (2, -1)
+    quota.accumulated_quota, quota.day_used_quota, quota.month_used_quota = 75, 1, 4
+    sqlite_session.add(ApiTokenMessageJoinsExtend(app_token_id=key_id, record_id="message-1", app_mode="chat"))
+    sqlite_session.commit()
+    updated = client.put(path, json={"id": key_id, "day_limit_quota": 4})
+    assert updated.status_code == 200
+    invalidate.assert_called_once_with(item["token"], ApiTokenType.APP)
+    (listed,) = client.get(path).get_json()["data"]
+    assert listed == updated.get_json()
+    assert (listed["id"], listed["token"], listed["description"]) == (key_id, item["token"], "test")
+    assert (listed["day_limit_quota"], listed["month_limit_quota"]) == (4, -1)
+    assert (listed["accumulated_quota"], listed["day_used_quota"], listed["month_used_quota"]) == (75, 1, 4)
+    invalidate.reset_mock()
+    assert client.delete(f"{path}/{key_id}").status_code == 204
+    invalidate.assert_called_once_with(item["token"], ApiTokenType.APP)
+    assert sqlite_session.get(ApiToken, key_id) is None
+    historical = sqlite_session.scalar(select(ApiTokenMessageJoinsExtend))
+    assert historical is not None
+    assert (historical.app_token_id, historical.record_id) == (key_id, "message-1")
+    sqlite_session.refresh(quota)
+    assert quota.is_deleted
+    assert quota.accumulated_quota == 75
+
+    legacy = ApiToken(id=str(KEY_ID), token="legacy", type=ApiTokenType.APP, app_id=str(RESOURCE_ID), tenant_id=None)
+    sqlite_session.add(legacy)
+    sqlite_session.commit()
+    (listed,) = client.get(path).get_json()["data"]
+    assert listed["description"] == ""
+    assert (listed["accumulated_quota"], listed["day_used_quota"], listed["month_used_quota"]) == (0, 0, 0)
+    assert (listed["day_limit_quota"], listed["month_limit_quota"]) == (-1, -1)
+    account.role = TenantAccountRole.ADMIN
+    assert client.put(path, json={"id": str(KEY_ID), "month_limit_quota": 3}).status_code == 200
+    stored = sqlite_session.scalar(select(ApiTokenMoneyExtend).where(ApiTokenMoneyExtend.app_token_id == str(KEY_ID)))
+    assert stored is not None
+    assert stored.month_limit_quota == 3
+
+
+def test_quota_failures_roll_back_key_and_usage(
+    persisted_keys_app: KeysApp,
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An insert or commit failure cannot leave partial rows or evict a still-valid key."""
+    app, _, _ = persisted_keys_app
+    app.testing = True
+    client = app.test_client()
+    path = f"/app/{RESOURCE_ID}"
+    invalidate = Mock()
+    monkeypatch.setattr(ApiTokenCache, "delete", invalidate)
+
+    def fail(*_args: object) -> None:
+        raise RuntimeError("injected failure")
+
+    for target, name in ((ApiTokenMoneyExtend, "before_insert"), (sqlite_session_factory.class_, "before_commit")):
+        event.listen(target, name, fail)
+        try:
+            with pytest.raises(RuntimeError, match="injected failure"):
+                client.post(path)
+        finally:
+            event.remove(target, name, fail)
+        assert sqlite_session.scalar(select(ApiToken)) is None
+        assert sqlite_session.scalar(select(ApiTokenMoneyExtend)) is None
+
+    key_id = client.post(path).get_json()["id"]
+    event.listen(sqlite_session_factory.class_, "before_commit", fail)
+    try:
+        with pytest.raises(RuntimeError, match="injected failure"):
+            client.put(path, json={"id": key_id, "day_limit_quota": 5})
+        with pytest.raises(RuntimeError, match="injected failure"):
+            client.delete(f"{path}/{key_id}")
+    finally:
+        event.remove(sqlite_session_factory.class_, "before_commit", fail)
+    assert sqlite_session.get(ApiToken, key_id) is not None
+    quota = sqlite_session.scalar(select(ApiTokenMoneyExtend))
+    assert quota is not None
+    assert quota.day_limit_quota == -1
+    assert not quota.is_deleted
+    invalidate.assert_not_called()
+
+
+def test_quota_update_rejects_foreign_and_missing_keys(
+    persisted_keys_app: KeysApp, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An owner cannot edit a key from a different workspace or app."""
+    app, _, _ = persisted_keys_app
+    invalidate = Mock()
+    monkeypatch.setattr(ApiTokenCache, "delete", invalidate)
+    for key_id, workspace, app_id in (("foreign", "other", str(RESOURCE_ID)), ("wrong-app", "workspace", "other")):
+        sqlite_session.add(ApiToken(id=key_id, token=key_id, type=ApiTokenType.APP, app_id=app_id, tenant_id=workspace))
+    sqlite_session.commit()
+    for key_id in ("foreign", "wrong-app", "missing"):
+        result = app.test_client().put(f"/app/{RESOURCE_ID}", json={"id": key_id, "day_limit_quota": 1})
+        assert result.status_code == 404
     invalidate.assert_not_called()
     assert sqlite_session.scalar(select(ApiTokenMoneyExtend)) is None
 
 
-@pytest.mark.parametrize("limit", [-2, -0.1, float("inf"), float("nan")])
-def test_quota_payload_rejects_invalid_limits(limit):
-    from pydantic import ValidationError
+@pytest.mark.parametrize("limit", [-2, -0.1, float("inf"), float("nan"), True, "1", 1000000000])
+def test_quota_payload_rejects_invalid_limits(keys_app: KeysApp, limit: object) -> None:
+    """Reject invalid limits before creating or patching a key."""
+    app, keys, _ = keys_app
+    client = app.test_client()
+    assert client.post(f"/app/{RESOURCE_ID}", json={"day_limit_quota": limit}).status_code == 422
+    assert client.put(f"/app/{RESOURCE_ID}", json={"id": "key", "month_limit_quota": limit}).status_code == 422
+    assert not keys.calls
 
-    from controllers.console.apikey import ApiKeyQuotaPayload
 
-    with pytest.raises(ValidationError):
-        ApiKeyQuotaPayload(day_limit_quota=limit)
-
-
-def test_dataset_binding_reveal_once_tenant_isolation_and_no_quota(sqlite_session):
-    from controllers.console.datasets.datasets import DatasetApiDeleteApi
-    from models.api_token_money_extend import ApiTokenMoneyExtend
-    from models.dataset import Dataset
-    from models.model import DatasetApiTokenBinding
-
-    dataset = Dataset(id="dataset-one", tenant_id="tenant-1", name="one", created_by="owner")
-    sqlite_session.add(dataset)
-    sqlite_session.commit()
-    resource = DatasetApiKeyApi()
-    with Flask(__name__).test_request_context(json={"dataset_ids": [dataset.id, dataset.id]}):
-        created, status = inspect.unwrap(resource.post)(resource, sqlite_session, "tenant-1")
-        sqlite_session.commit()
-    assert status == 200
-    assert created["token"].startswith("dataset-")
-    assert created["dataset_ids"] == [dataset.id]
-    listing = inspect.unwrap(resource.get)(resource, sqlite_session, "tenant-1")
-    assert listing["data"][0]["token"] != created["token"]
-    assert "..." in listing["data"][0]["token"]
-    assert listing["data"][0]["dataset_ids"] == [dataset.id]
-    assert inspect.unwrap(resource.get)(resource, sqlite_session, "tenant-other")["data"] == []
+def test_dataset_binding_reveal_once_tenant_isolation_and_no_quota(
+    persisted_keys_app: KeysApp, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Dataset keys are masked after creation, workspace scoped, and independent of app quotas."""
+    app, _, account = persisted_keys_app
+    client = app.test_client()
+    invalidate = Mock()
+    monkeypatch.setattr(ApiTokenCache, "delete", invalidate)
+    body = {"dataset_ids": [str(RESOURCE_ID), str(RESOURCE_ID)]}
+    created = client.post("/workspace-keys", json=body)
+    assert created.status_code == 200
+    item = created.get_json()
+    assert item["token"].startswith("dataset-")
+    assert item["dataset_ids"] == [str(RESOURCE_ID)]
+    (listed,) = client.get("/workspace-keys").get_json()["data"]
+    assert listed["token"] != item["token"]
+    assert "..." in listed["token"]
+    assert listed["dataset_ids"] == item["dataset_ids"]
     assert sqlite_session.scalar(select(ApiTokenMoneyExtend)) is None
-    with Flask(__name__).test_request_context(json={"dataset_ids": [dataset.id]}), pytest.raises(BadRequest):
-        inspect.unwrap(resource.post)(resource, sqlite_session, "tenant-other")
-    # SQLite needs FK enforcement enabled explicitly; upstream binding uses ON DELETE CASCADE.
-    sqlite_session.rollback()
-    sqlite_session.connection().exec_driver_sql("PRAGMA foreign_keys=ON")
-    deleter = DatasetApiDeleteApi()
-    with patch("controllers.console.datasets.datasets.ApiTokenCache.delete") as invalidate:
-        inspect.unwrap(deleter.delete)(deleter, sqlite_session, "tenant-1", UUID(created["id"]))
-        sqlite_session.commit()
-    invalidate.assert_called_once_with(created["token"], ApiTokenType.DATASET)
+    other_tenant = Tenant(name="Other workspace")
+    other_tenant.id = "other"
+    sqlite_session.add_all(
+        [other_tenant, TenantAccountJoin(tenant_id="other", account_id=account.id, role=TenantAccountRole.OWNER)]
+    )
+    sqlite_session.commit()
+    with monkeypatch.context() as other:
+        other.setattr(flask_admission, "current_account_with_tenant", lambda: AccountWithTenant(account, "other"))
+        assert client.get("/workspace-keys").get_json()["data"] == []
+        assert client.post("/workspace-keys", json=body).status_code == 400
+    # SQLite FK enforcement is connection-local. Enable it on the repository's own checkout.
+
+    @event.listens_for(sqlite_session.get_bind(), "checkout")
+    def enable_foreign_keys(connection, *_args: object) -> None:
+        connection.execute("PRAGMA foreign_keys=ON")
+
+    assert client.delete(f"/workspace-keys/{item['id']}").status_code == 204
+    invalidate.assert_called_once_with(item["token"], ApiTokenType.DATASET)
     assert sqlite_session.scalar(select(DatasetApiTokenBinding)) is None
-
-
-def test_app_quota_put_preserves_rbac_before_mutation(config_overrides):
-    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, LOGIN_DISABLED=True, RBAC_ENABLED=True)
-    account = _make_account(TenantAccountRole.OWNER)
-    api_id = UUID("00000000-0000-0000-0000-000000000001")
-    with (
-        Flask(__name__).test_request_context(json={"id": "key"}),
-        patch("controllers.console.wraps.current_account_with_tenant", return_value=(account, "tenant-1")),
-        patch("controllers.common.wraps.current_account_with_tenant", return_value=(account, "tenant-1")),
-        patch("controllers.common.rbac.locators.agent_binding", return_value=None),
-        patch("controllers.common.rbac.locators.PlainApp.owner_id", return_value=None),
-        patch("controllers.common.rbac.checks.RBACService.CheckAccess.check", return_value=False) as check,
-        patch.object(BaseApiKeyListResource, "_update_api_key") as update,
-    ):
-        with pytest.raises(Forbidden):
-            AppApiKeyListResource().put(resource_id=api_id)
-    check.assert_called_once()
-    assert check.call_args.kwargs["scene"] == RBACPermission.APP_RELEASE_AND_VERSION
-    update.assert_not_called()
-
-
-@pytest.mark.parametrize("operation", ["edit", "delete"])
-def test_quota_mutation_commit_failure_keeps_original_rows(sqlite_session, operation):
-    from controllers.console.apikey import ApiKeyQuotaUpdatePayload
-    from models.api_token_money_extend import ApiTokenMoneyExtend
-
-    session = sqlite_session
-    resource = _make_list_resource()
-    _persist_app(session)
-    item = resource._create_api_key("app-1", "tenant-1", session=session)
-    key_id = item.id
-
-    def fail(_session):
-        raise RuntimeError("commit failure")
-
-    def mutate():
-        if operation == "edit":
-            resource._update_api_key(
-                "app-1",
-                "tenant-1",
-                _make_account(TenantAccountRole.OWNER),
-                ApiKeyQuotaUpdatePayload(id=key_id, day_limit_quota=5),
-                session=session,
-            )
-        else:
-            _make_key_resource()._delete_api_key(
-                "app-1",
-                key_id,
-                "tenant-1",
-                _make_account(TenantAccountRole.OWNER),
-                session=session,
-            )
-
-    event.listen(session, "before_commit", fail)
-    try:
-        with (
-            patch("controllers.console.apikey.ApiTokenCache.delete"),
-            pytest.raises(RuntimeError, match="commit failure"),
-        ):
-            mutate()
-        session.rollback()
-    finally:
-        event.remove(session, "before_commit", fail)
-    quota = session.scalar(select(ApiTokenMoneyExtend).where(ApiTokenMoneyExtend.app_token_id == key_id))
-    assert session.get(ApiToken, key_id) is not None
-    assert quota.day_limit_quota == -1
-    assert quota.is_deleted is False

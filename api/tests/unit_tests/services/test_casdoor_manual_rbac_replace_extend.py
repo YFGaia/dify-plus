@@ -5,39 +5,50 @@ from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
-from werkzeug.exceptions import Forbidden
 
+from machinery.context import RequestContext
 from models.account import Account, AccountIntegrate, TenantAccountJoin
 from models.account_money_extend import AccountMoneyExtend
-from models.casdoor_extend import CasdoorMembershipOwnership, CasdoorOperationState
 from models.casdoor_extend import CasdoorIdentityExtend as Identity
 from models.casdoor_extend import CasdoorManagedMembershipExtend as History
+from models.casdoor_extend import CasdoorMembershipOwnership, CasdoorOperationState
 from models.invitation_authority_extend import (
     InvitationAuthorityLifecycleExtend as Lifecycle,
 )
 from repositories.casdoor_manual_ownership_repository_extend import (
     CasdoorManualOwnershipRepository,
 )
-from services.enterprise.rbac_service import RBACService
+from services.errors.base import NoPermissionError
+from services.errors.workspace import CannotOperateSelfError, RoleAlreadyAssignedError
 from tests.unit_tests.services.test_casdoor_manual_member_mutation_service_extend import (
     add_intent,
-    local_mode as local_mode_fixture,
     rows,
+)
+from tests.unit_tests.services.test_casdoor_manual_member_mutation_service_extend import (
+    local_mode as local_mode_fixture,
+)
+from tests.unit_tests.services.test_casdoor_manual_member_mutation_service_extend import (
     storage as storage_fixture,
 )
 
 local_mode = local_mode_fixture
-storage = storage_fixture
+base_storage = storage_fixture
 
 
-def replace_role(s, role="admin", *, actor=None):
-    return RBACService.MemberRoles.replace(
-        s.workspace.id,
-        s.operator.id if actor is None else actor,
-        s.account.id,
-        [role],
-        session=s.session,
-    )
+@pytest.fixture
+def storage(base_storage, rbac_domain):
+    """Use local member role assignment with the same database as the fixture."""
+    base_storage.members = rbac_domain.rbac.members
+    return base_storage
+
+
+def replace_role(s, role="admin"):
+    """Invoke the RBAC application service and refresh the fixture's committed joins."""
+    context = RequestContext("manual", None, s.operator.id, s.workspace.id)
+    response = s.members.replace(context, s.account.id, [role], language=None)
+    s.session.refresh(s.join)
+    s.session.refresh(s.owner_join)
+    return response
 
 
 def test_actual_normal_actor_denied_before_real_metadata_or_role_change(storage):
@@ -45,7 +56,7 @@ def test_actual_normal_actor_denied_before_real_metadata_or_role_change(storage)
     s.owner_join.role = "normal"
     s.session.commit()
     before = rows(s, History)
-    with pytest.raises(Forbidden):
+    with pytest.raises(NoPermissionError):
         replace_role(s)
     assert rows(s, History) == before
     assert s.join.role == "normal"
@@ -75,9 +86,9 @@ def test_direct_caller_cannot_supply_absent_or_nonmember_or_self_actor(storage, 
         s.session.commit()
         actor_id = account.id
     before = rows(s, History), rows(s, TenantAccountJoin)
-    with pytest.raises(Forbidden, match="No permission to update member role"):
-        RBACService.MemberRoles.replace(
-            s.workspace.id, actor_id, s.account.id, ["admin"], session=s.session
+    with pytest.raises(CannotOperateSelfError if actor == "self" else NoPermissionError):
+        s.members.replace(
+            RequestContext("manual", None, actor_id, s.workspace.id), s.account.id, ["admin"], language=None
         )
     assert before == (rows(s, History), rows(s, TenantAccountJoin))
 
@@ -108,7 +119,7 @@ def test_actual_admin_canonical_target_and_requested_owner_rules(
             rows(s, History)[0].ownership == CasdoorMembershipOwnership.LOCAL_OVERRIDE
         )
     else:
-        with pytest.raises(Forbidden):
+        with pytest.raises(NoPermissionError):
             replace_role(s, new)
         assert before == (rows(s, History), rows(s, TenantAccountJoin))
 
@@ -127,10 +138,10 @@ def test_noop_has_original_response_only_after_actual_authorization(
 
     monkeypatch.setattr(CasdoorManualOwnershipRepository, "prepare", forbidden_prepare)
     if actor_role in ("admin", "owner"):
-        result = replace_role(s, "normal")
-        assert result.account_id == s.account.id and result.roles[0].id == "normal"
+        with pytest.raises(RoleAlreadyAssignedError):
+            replace_role(s, "normal")
     else:
-        with pytest.raises(Forbidden):
+        with pytest.raises(NoPermissionError):
             replace_role(s, "normal")
     assert before == (rows(s, History), rows(s, TenantAccountJoin))
 
@@ -152,7 +163,7 @@ def test_clean_but_stale_identity_map_cannot_grant_permission(storage, which):
     s.session.commit()
     assert old == (s.owner_join.role, s.join.role) and not s.session.dirty
     before = rows(s, History), rows(s, TenantAccountJoin)
-    with pytest.raises(Forbidden):
+    with pytest.raises(NoPermissionError):
         replace_role(s)
     assert before == (rows(s, History), rows(s, TenantAccountJoin))
 
@@ -162,7 +173,7 @@ def test_original_required_intent_states_still_deny_real_change(storage, state):
     s = storage
     add_intent(s, state)
     before = rows(s, History), rows(s, TenantAccountJoin)
-    with pytest.raises(Forbidden):
+    with pytest.raises(NoPermissionError):
         replace_role(s)
     assert before == (rows(s, History), rows(s, TenantAccountJoin))
 
@@ -270,7 +281,7 @@ def test_managed_standing_owner_denies_transfer_without_partial_marker(storage):
     s = storage
     operator_history(s)
     before = rows(s, History), rows(s, TenantAccountJoin)
-    with pytest.raises(Forbidden):
+    with pytest.raises(NoPermissionError):
         replace_role(s, "owner")
     assert before == (rows(s, History), rows(s, TenantAccountJoin))
 
@@ -312,11 +323,11 @@ def test_fresh_postparent_admission_and_affected_set_detect_actual_sql_drift_and
                 .where(TenantAccountJoin.id == s.owner_join.id)
                 .values(id=str(uuid4()))
             )
-        s.session.execute(statement.execution_options(synchronize_session=False))
+        repo._session.execute(statement.execution_options(synchronize_session=False))
         return result
 
     monkeypatch.setattr(CasdoorManualOwnershipRepository, "mark_local_override", mark)
-    with pytest.raises(Forbidden):
+    with pytest.raises(NoPermissionError):
         replace_role(s, "owner" if drift == "owner-set" else "admin")
     s.session.rollback()
     assert before == (rows(s, History), rows(s, TenantAccountJoin), rows(s, Lifecycle))
@@ -324,11 +335,10 @@ def test_fresh_postparent_admission_and_affected_set_detect_actual_sql_drift_and
 
 @pytest.mark.parametrize("failure", ["authority", "commit-before", "commit-after"])
 def test_actual_writer_failure_and_unknown_ack_preserve_genuine_sql_boundary(
-    storage, monkeypatch, failure
+    storage, failure
 ):
     s = storage
     before = rows(s, History), rows(s, TenantAccountJoin), rows(s, Lifecycle)
-    commit = s.session.commit
     if failure == "authority":
 
         def fail(connection, cursor, statement, parameters, context, executemany):
@@ -340,12 +350,11 @@ def test_actual_writer_failure_and_unknown_ack_preserve_genuine_sql_boundary(
         sa.event.listen(s.engine, "before_cursor_execute", fail)
     else:
 
-        def fail_commit():
-            if failure == "commit-after":
-                commit()
+        def fail_commit(_session):
             raise RuntimeError("commit acknowledgement unavailable")
 
-        monkeypatch.setattr(s.session, "commit", fail_commit)
+        event = "after_commit" if failure == "commit-after" else "before_commit"
+        sa.event.listen(s.factory, event, fail_commit, once=True)
     try:
         with pytest.raises(RuntimeError):
             replace_role(s)
@@ -354,7 +363,8 @@ def test_actual_writer_failure_and_unknown_ack_preserve_genuine_sql_boundary(
             sa.event.remove(s.engine, "before_cursor_execute", fail)
         s.session.rollback()
     if failure == "commit-after":
-        assert s.session.get(TenantAccountJoin, s.join.id).role == "admin"
+        with s.factory() as reader:
+            assert reader.get(TenantAccountJoin, s.join.id).role == "admin"
         assert (
             rows(s, History)[0].ownership == CasdoorMembershipOwnership.LOCAL_OVERRIDE
         )

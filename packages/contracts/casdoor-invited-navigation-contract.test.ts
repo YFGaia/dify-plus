@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vite-plus/test'
-import { contractLoaders } from './generated/api/console/orpc.gen'
+import { contractLoaders } from './generated/api/console/orpc.gen.ts'
 
 const raw = JSON.parse(
   readFileSync(new URL('./openapi/console-openapi.json', import.meta.url), 'utf8'),

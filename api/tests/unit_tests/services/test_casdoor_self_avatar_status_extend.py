@@ -18,12 +18,12 @@ from models.model import UploadFile
 from repositories.casdoor_self_identity_repository_extend import CasdoorSelfIdentityRepository, CasdoorSelfReadConflict
 from services.casdoor_self_identity_service_extend import CasdoorSelfIdentityService
 from sqlalchemy.orm import sessionmaker
-from test_casdoor_avatar_attachment_extend import attach, attachment
-from test_casdoor_avatar_consumer_extend import consumer, run
-from test_casdoor_avatar_intent_extend import avatar as avatar_fixture
-from test_casdoor_avatar_intent_extend import pending, storage_fixture
-from test_casdoor_avatar_pre_storage_recovery_extend import produce
-from test_casdoor_profile_repository_extend import NOW
+from tests.unit_tests.repositories.test_casdoor_avatar_attachment_extend import attach, attachment
+from tests.unit_tests.services.test_casdoor_avatar_consumer_extend import consumer, run
+from tests.unit_tests.repositories.test_casdoor_avatar_intent_extend import avatar as avatar_fixture
+from tests.unit_tests.repositories.test_casdoor_avatar_intent_extend import pending, storage_fixture
+from tests.unit_tests.repositories.test_casdoor_avatar_pre_storage_recovery_extend import produce
+from tests.unit_tests.repositories.test_casdoor_profile_repository_extend import NOW
 
 avatar_fixture = avatar_fixture
 storage_fixture = storage_fixture

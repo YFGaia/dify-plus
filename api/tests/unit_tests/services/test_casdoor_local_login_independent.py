@@ -12,10 +12,10 @@ from models.casdoor_extend import CasdoorIdentityExtend as Identity
 from models.casdoor_extend import CasdoorSyncIntentExtend as Intent
 from repositories.casdoor_login_scope_repository_extend import CasdoorLoginScopeConflict, CasdoorLoginScopeRepository
 from services.casdoor_local_membership_service_extend import CasdoorLocalMembershipService
-from test_casdoor_local_login_service_extend import local as local_fixture
-from test_casdoor_local_login_service_extend import login_env as login_env_fixture
-from test_casdoor_local_login_service_extend import ready, run
-from test_casdoor_login_account_service_extend import counts, seed
+from tests.unit_tests.services.test_casdoor_local_login_service_extend import local as local_fixture
+from tests.unit_tests.services.test_casdoor_local_login_service_extend import login_env as login_env_fixture
+from tests.unit_tests.services.test_casdoor_local_login_service_extend import ready, run
+from tests.unit_tests.services.test_casdoor_login_account_service_extend import counts, seed
 
 local = local_fixture
 login_env = login_env_fixture
@@ -45,7 +45,7 @@ def test_scope_projection_uses_null_flags_for_password_presence(local):
 
 def test_linked_history_intent_with_misleading_workspace_fails_before_dml(local):
     from models.casdoor_extend import CasdoorManagedMembershipExtend as History
-    from test_casdoor_local_login_service_extend import committed
+    from tests.unit_tests.services.test_casdoor_local_login_service_extend import committed
 
     result = committed(local)
     bundle = ready(local, Action.USE_BOUND)

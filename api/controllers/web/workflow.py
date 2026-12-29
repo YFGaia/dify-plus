@@ -3,34 +3,53 @@ import logging
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import InternalServerError
 
-from controllers.common.controller_schemas import WorkflowRunPayload
+from controllers.common.controller_schemas import WorkflowRunPayload as BaseWorkflowRunPayload
+from controllers.common.end_user_connections import (
+    ConnectionCheckUnavailableHTTPError,
+    ConnectionConfigurationHTTPError,
+    ConnectionConflictHTTPError,
+    ConnectionCredentialsHTTPError,
+    ConnectionLoginRequiredError,
+    ConnectionNotFoundHTTPError,
+    ConnectionReauthorizationHTTPError,
+    ConnectionRequiredHTTPError,
+    ConnectionRevisionChangedHTTPError,
+    ConnectionSecretUnavailableHTTPError,
+    raise_connection_error,
+)
 from controllers.common.fields import GeneratedAppResponse, SimpleResultResponse
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console.app.wraps import with_session
 from controllers.web import web_ns
 from controllers.web.error import (
     CompletionRequestError,
+    EndUserBusyHTTPError,
     NotWorkflowAppError,
     ProviderModelCurrentlyNotSupportError,
     ProviderNotInitializeError,
     ProviderQuotaExceededError,
     TriggerWorkflowServiceModeUnavailableError,
+    WebExecutionResourcesChangedHTTPError,
 )
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
-from controllers.web.wraps import WebApiResource
-from core.app.apps.base_app_queue_manager import AppQueueManager
+from controllers.web.error_extend import AccountNoMoneyErrorExtend
+from controllers.web.wraps import WebApiResource, require_generation_payer
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.errors.error import (
     ModelCurrentlyNotSupportError,
     ProviderTokenNotInitError,
     QuotaExceededError,
 )
-from extensions.ext_redis import redis_client
-from graphon.graph_engine.manager import GraphEngineManager
+from extensions.ext_application_services import application_services
 from graphon.model_runtime.errors.invoke import InvokeError
 from libs import helper
+from libs.external_api import error_responses
 from models.model import App, AppMode, EndUser
-from services.app_generate_service import AppGenerateService
+from repositories.entities.web_execution import EndUserBusyError, WebExecutionResourcesChangedError
+from services.app_generate_service_extend import AppGenerateServiceExtend
+from services.app_task_service import AppTaskService
+from services.end_user_connections.errors import ConnectionError
+from services.end_user_connections.execution import ConnectionRunInput
 from services.errors.app import (
     TriggerWorkflowServiceModeUnavailableError as TriggerWorkflowServiceModeUnavailableServiceError,
 )
@@ -38,16 +57,10 @@ from services.errors.llm import InvokeRateLimitError
 
 logger = logging.getLogger(__name__)
 
-# extend: start 您必须登录才能访问您的帐户扩展功能
-from controllers.web.completion import is_end_login, is_money_limit
-from controllers.web.error_extend import (
-    AccountNoMoneyErrorExtend,
-    WebAuthRequiredErrorExtend,
-)
-from services.app_generate_service_extend import AppGenerateServiceExtend
-from services.webapp_auth_service_extend import WebAppAuthExtendService
 
-# extend: stop 您必须登录才能访问您的帐户扩展功能
+class WorkflowRunPayload(BaseWorkflowRunPayload, ConnectionRunInput):
+    pass
+
 
 register_schema_models(web_ns, WorkflowRunPayload)
 register_response_schema_models(web_ns, GeneratedAppResponse, SimpleResultResponse)
@@ -55,8 +68,38 @@ register_response_schema_models(web_ns, GeneratedAppResponse, SimpleResultRespon
 
 @web_ns.route("/workflows/run")
 class WorkflowRunApi(WebApiResource):
+    @error_responses(
+        AccountNoMoneyErrorExtend,
+        ConnectionCheckUnavailableHTTPError,
+        ConnectionConfigurationHTTPError,
+        ConnectionLoginRequiredError,
+        ConnectionConflictHTTPError,
+        ConnectionCredentialsHTTPError,
+        ConnectionNotFoundHTTPError,
+        ConnectionReauthorizationHTTPError,
+        ConnectionRequiredHTTPError,
+        ConnectionSecretUnavailableHTTPError,
+        ConnectionRevisionChangedHTTPError,
+        EndUserBusyHTTPError,
+        WebExecutionResourcesChangedHTTPError,
+        CompletionRequestError,
+        InvokeRateLimitHttpError,
+        NotWorkflowAppError,
+        ProviderModelCurrentlyNotSupportError,
+        ProviderNotInitializeError,
+        ProviderQuotaExceededError,
+        TriggerWorkflowServiceModeUnavailableError,
+    )
     @web_ns.doc("Run Workflow")
-    @web_ns.doc(description="Execute a workflow with provided inputs and files.")
+    @web_ns.doc(
+        description=(
+            "Execute a workflow with provided inputs and files. With Account Passport enabled, "
+            "current resource ownership "
+            "is rechecked and the Run is registered before execution. Admission can reject identity contention "
+            "or resources changed since preparation. Queued failures use the existing event stream; "
+            "synchronous conflicts return 409. Refresh and retry."
+        )
+    )
     @web_ns.expect(web_ns.models[WorkflowRunPayload.__name__])
     @web_ns.doc(
         responses={
@@ -78,63 +121,52 @@ class WorkflowRunApi(WebApiResource):
         if app_mode != AppMode.WORKFLOW:
             raise NotWorkflowAppError()
 
-        # ----------------- start You must log in to access your account extend ---------------
-        # no login（per-app 认证开关关闭时允许匿名访问；已登录用户短路跳过开关查询）
-        user_info = is_end_login(end_user)
-        if user_info is None and WebAppAuthExtendService.is_webapp_auth_enabled(app_model.id):
-            raise WebAuthRequiredErrorExtend()
-        # ----------------- stop You must log in to access your account extend ---------------
-
-        # ----------------- 二开部分Begin - 余额判断-----------------
-        if is_money_limit(end_user):
-            raise AccountNoMoneyErrorExtend()
-        # ----------------- 二开部分End - 余额判断-----------------
-
+        payer_account_id = require_generation_payer(app_model, end_user)
         payload = WorkflowRunPayload.model_validate(web_ns.payload or {})
-        args = payload.model_dump(exclude_none=True)
-
-        # Only the Console cookie admitted for this request may supply account attribution.
-        if user_info:
-            args["account_id"] = user_info.id
+        args = payload.model_dump(mode="json", exclude_none=True)
 
         try:
-            AppGenerateServiceExtend.calculate_cumulative_usage(
-                app_model=app_model,
-                args=args,
-            )  # Extend: App
-            # Center - Recommended list sorted by usage frequency
-            response = AppGenerateService.generate(
+            AppGenerateServiceExtend.calculate_cumulative_usage(app_model=app_model, args=args)
+            response = application_services().app_generation.generate(
                 session=session,
                 app_model=app_model,
                 user=end_user,
                 args=args,
                 invoke_from=InvokeFrom.WEB_APP,
+                payer_account_id=payer_account_id,
                 streaming=True,
             )
 
             # response-contract:ignore compact_generate_response
             return helper.compact_generate_response(response)
-        except TriggerWorkflowServiceModeUnavailableServiceError:
-            raise TriggerWorkflowServiceModeUnavailableError()
+        except EndUserBusyError as error:
+            raise EndUserBusyHTTPError() from error
+        except WebExecutionResourcesChangedError as error:
+            raise WebExecutionResourcesChangedHTTPError() from error
+        except ConnectionError as error:
+            raise_connection_error(error)
+        except TriggerWorkflowServiceModeUnavailableServiceError as caught_error:
+            raise TriggerWorkflowServiceModeUnavailableError() from caught_error
         except ProviderTokenNotInitError as ex:
-            raise ProviderNotInitializeError(ex.description)
-        except QuotaExceededError:
-            raise ProviderQuotaExceededError()
-        except ModelCurrentlyNotSupportError:
-            raise ProviderModelCurrentlyNotSupportError()
+            raise ProviderNotInitializeError(ex.description) from ex
+        except QuotaExceededError as caught_error:
+            raise ProviderQuotaExceededError() from caught_error
+        except ModelCurrentlyNotSupportError as caught_error:
+            raise ProviderModelCurrentlyNotSupportError() from caught_error
         except InvokeError as e:
-            raise CompletionRequestError(e.description)
+            raise CompletionRequestError(e.description) from e
         except InvokeRateLimitError as ex:
-            raise InvokeRateLimitHttpError(ex.description)
+            raise InvokeRateLimitHttpError(ex.description) from ex
         except ValueError as e:
             raise e
-        except Exception:
+        except Exception as caught_error:
             logger.exception("internal server error.")
-            raise InternalServerError()
+            raise InternalServerError() from caught_error
 
 
 @web_ns.route("/workflows/tasks/<string:task_id>/stop")
 class WorkflowTaskStopApi(WebApiResource):
+    @error_responses(NotWorkflowAppError)
     @web_ns.doc("Stop Workflow Task")
     @web_ns.doc(description="Stop a running workflow task.")
     @web_ns.doc(
@@ -147,7 +179,6 @@ class WorkflowTaskStopApi(WebApiResource):
             200: "Success",
             400: "Bad Request",
             401: "Unauthorized",
-            403: "Forbidden",
             404: "Task Not Found",
             500: "Internal Server Error",
         }
@@ -161,11 +192,12 @@ class WorkflowTaskStopApi(WebApiResource):
         if app_mode != AppMode.WORKFLOW:
             raise NotWorkflowAppError()
 
-        # Stop using both mechanisms for backward compatibility
-        # Legacy stop flag mechanism (without user check)
-        AppQueueManager.set_stop_flag_no_user_check(task_id)
-
-        # New graph engine command channel mechanism
-        GraphEngineManager(redis_client).send_stop_command(task_id)
+        AppTaskService.stop_workflow_task(
+            tenant_id=app_model.tenant_id,
+            app_id=app_model.id,
+            task_id=task_id,
+            app_mode=app_mode,
+            owner=None,
+        )
 
         return SimpleResultResponse(result="success").model_dump(mode="json")

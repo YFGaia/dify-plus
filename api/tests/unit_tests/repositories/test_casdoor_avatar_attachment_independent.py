@@ -5,9 +5,9 @@ import re
 import pytest
 import sqlalchemy as sa
 from sqlalchemy import event
-from test_casdoor_avatar_attachment_extend import attach, avatar_fixture, owner, snapshot, storage_fixture  # noqa: F401
-from test_casdoor_avatar_attachment_extend import attachment as configured_attachment  # noqa: F401
-from test_casdoor_profile_repository_extend import NOW
+from tests.unit_tests.repositories.test_casdoor_avatar_attachment_extend import attach, avatar_fixture, owner, snapshot, storage_fixture  # noqa: F401
+from tests.unit_tests.repositories.test_casdoor_avatar_attachment_extend import attachment as configured_attachment  # noqa: F401
+from tests.unit_tests.repositories.test_casdoor_profile_repository_extend import NOW
 
 from models.account import Account
 from models.casdoor_extend import CasdoorAuditExtend as Audit

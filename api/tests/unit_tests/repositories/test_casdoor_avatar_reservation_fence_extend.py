@@ -6,16 +6,16 @@ from uuid import UUID, uuid4
 import pytest
 import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
-from test_casdoor_avatar_attempt_extend import avatar_fixture as original_avatar_fixture
-from test_casdoor_avatar_attempt_extend import claim
-from test_casdoor_avatar_attempt_extend import storage_fixture as original_storage_fixture
-from test_casdoor_avatar_attempt_extend import worker as original_worker
+from tests.unit_tests.repositories.test_casdoor_avatar_attempt_extend import avatar_fixture as original_avatar_fixture
+from tests.unit_tests.repositories.test_casdoor_avatar_attempt_extend import claim
+from tests.unit_tests.repositories.test_casdoor_avatar_attempt_extend import storage_fixture as original_storage_fixture
+from tests.unit_tests.repositories.test_casdoor_avatar_attempt_extend import worker as original_worker
 
 from machinery.context import RequestContext
 from models.account import Account
 from models.casdoor_avatar_file_guard_extend import CasdoorAvatarFileGuardExtend as Guard
 from models.casdoor_extend import CasdoorAuditExtend as Audit
-from repositories.account_repository import SQLAlchemyAccountRepository
+from repositories.account.repository import SQLAlchemyAccountRepository
 from services.account_profile_service import AccountProfileService
 from services.entities.account_entities import AccountProfileChanges
 
@@ -250,7 +250,7 @@ def test_actual_fence_audit_sql_fault_rolls_back_original_claim_and_guard(fenced
 def test_actual_caller_rollback_and_busy_do_not_reissue_candidate(fenced_worker, monkeypatch):
     s = fenced_worker
     before = all_rows(s)
-    from test_casdoor_profile_repository_extend import NOW
+    from tests.unit_tests.repositories.test_casdoor_profile_repository_extend import NOW
 
     with pytest.raises(RuntimeError), s.session.begin():
         assert s.avatar_owner.claim_and_reserve(s.intent_id, now=NOW).code == "reserved"
@@ -295,7 +295,7 @@ def test_manual_and_real_claim_contend_on_same_file_parent(fenced_worker, tmp_pa
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event
 
-    from test_casdoor_profile_repository_extend import NOW
+    from tests.unit_tests.repositories.test_casdoor_profile_repository_extend import NOW
 
     import repositories.casdoor_avatar_repository_extend as module
     from repositories.casdoor_avatar_repository_extend import CasdoorAvatarRepository
@@ -406,7 +406,7 @@ def test_navigation_race_loser_only_retains_empty_guard(fenced_worker, tmp_path,
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event
 
-    from test_casdoor_profile_repository_extend import NOW
+    from tests.unit_tests.repositories.test_casdoor_profile_repository_extend import NOW
 
     from models.casdoor_extend import CasdoorSyncIntentExtend as Intent
     from repositories.casdoor_avatar_repository_extend import CasdoorAvatarRepository

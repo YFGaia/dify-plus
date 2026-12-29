@@ -8,9 +8,9 @@ from uuid import UUID, uuid4
 import pytest
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
-from test_casdoor_avatar_intent_extend import avatar as original_avatar
-from test_casdoor_avatar_intent_extend import pending, storage_fixture
-from test_casdoor_profile_repository_extend import NOW
+from tests.unit_tests.repositories.test_casdoor_avatar_intent_extend import avatar as original_avatar
+from tests.unit_tests.repositories.test_casdoor_avatar_intent_extend import pending, storage_fixture
+from tests.unit_tests.repositories.test_casdoor_profile_repository_extend import NOW
 
 from models.account import Account, Tenant, TenantAccountJoin
 from models.casdoor_extend import CasdoorAuditExtend as Audit
@@ -23,7 +23,7 @@ from models.model import UploadFile
 from repositories.casdoor_audit_repository_extend import CasdoorAuditRepository, _AvatarAttemptAudit
 from repositories.casdoor_avatar_repository_extend import CasdoorAvatarConflict
 from repositories.casdoor_profile_repository_extend import _dump
-from services.file_service import FileService
+from services.casdoor_avatar_file_service_extend import FileService
 
 avatar_fixture = original_avatar
 storage_fixture = storage_fixture

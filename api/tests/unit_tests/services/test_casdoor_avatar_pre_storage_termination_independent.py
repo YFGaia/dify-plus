@@ -5,7 +5,7 @@ import json
 import sqlalchemy as sa
 from models.casdoor_extend import CasdoorAuditExtend as Audit
 from sqlalchemy.orm import Session
-from test_casdoor_avatar_pre_storage_termination_extend import (
+from tests.unit_tests.services.test_casdoor_avatar_pre_storage_termination_extend import (
     actual_receipt,
     failure_source,
     row,
@@ -14,7 +14,7 @@ from test_casdoor_avatar_pre_storage_termination_extend import (
     terminal_root,
 )
 
-pytest_plugins = ("test_casdoor_avatar_pre_storage_termination_extend",)
+pytest_plugins = ("tests.unit_tests.services.test_casdoor_avatar_pre_storage_termination_extend",)
 
 
 def test_actual_storage_readback_failure_cannot_seal_pre_storage_proof(consumer):

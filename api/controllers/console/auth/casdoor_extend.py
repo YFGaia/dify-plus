@@ -11,6 +11,10 @@ from ipaddress import ip_address
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
 
+from flask import Response, jsonify, make_response, redirect, request
+from flask_restx import Resource
+from pydantic import Field, StrictStr, ValidationError, model_validator
+
 from controllers.common.schema import (
     query_params_from_model,
     register_response_schema_models,
@@ -49,8 +53,6 @@ from core.casdoor.request_safety import (
     record_safety_event,
 )
 from extensions.ext_application_services import application_services
-from flask import Response, jsonify, make_response, redirect, request
-from flask_restx import Resource
 from libs.helper import dump_response
 from libs.login import current_user, login_required
 from libs.token import (
@@ -62,7 +64,6 @@ from libs.token import (
     set_refresh_token_to_cookie,
 )
 from models.account import Account
-from pydantic import Field, StrictStr, ValidationError, model_validator
 from services.casdoor_diagnostic_service_extend import (
     CasdoorDiagnosticService,
     DiagnosticNavigation,
@@ -83,7 +84,7 @@ from services.casdoor_session_service_extend import (
     SessionObservation,
     SessionProvenanceSeed,
 )
-from services.entities.account_login_entities import AuthTokenPair
+from services.entities.account_entities import AccountSessionTokens
 
 
 class CasdoorLoginQuery(CasdoorPayload):
@@ -664,7 +665,7 @@ class CasdoorCallbackApi(_GetOnlyResource):
             directives = _validate_cookies(service, result.cookies, status=result.status, state=query.state)
             if result.error is not None:
                 return _apply_cookies(_error_response(result.error), directives)
-            if result.status != 302 or type(result.tokens) is not AuthTokenPair:
+            if result.status != 302 or type(result.tokens) is not AccountSessionTokens:
                 raise AuthTransactionError()
             response = redirect(result.redirect, code=result.status)
             # Only the actual A2 normal return carries a genuine completed pair.

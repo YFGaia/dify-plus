@@ -1,5 +1,6 @@
 """Independent transaction and compatibility checks for invitation preparation."""
 
+from contextlib import nullcontext
 from decimal import Decimal
 from unittest.mock import Mock
 
@@ -20,10 +21,9 @@ from models.casdoor_extend import (
     CasdoorNamespaceExtend,
     CasdoorSyncIntentExtend,
 )
+from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.account_activation_repository import SQLAlchemyAccountActivationRepository
-from services import account_service
 from services.account_activation_service import AccountActivationService, InvalidInvitationError
-from services.account_service import AccountService
 from services.entities.account_activation_entities import (
     AccountInvitation,
     AccountSetup,
@@ -49,7 +49,14 @@ def _fixture(session, factory, *, status=AccountStatus.PENDING, role="editor", s
     tokens, eligibility, cache, sync, policy = Mock(), Mock(), Mock(), Mock(), Mock()
     tokens.find.return_value = token
     eligibility.get_freeze_type.return_value = None
+    tokens.is_membership_consumed.return_value = False
+    tokens.claim.return_value = "claim-id"
+    capacity = Mock()
+    capacity.acquire.return_value = nullcontext()
+    capacity.can_join.return_value = True
     service = AccountActivationService(
+        invitation_admission=Mock(),
+        capacity=capacity,
         tokens=tokens,
         accounts=SQLAlchemyAccountActivationRepository(factory),
         workspace_policy=policy,
@@ -85,7 +92,8 @@ def test_prepare_is_a_read_only_receipt_and_does_not_turn_a_command_into_authori
     tokens.find.assert_called_once_with(command.invitation)
     eligibility.get_freeze_type.assert_called_once_with(account.email)
     policy.ensure_allowed.assert_not_called()  # That check remains separately owned by check().
-    tokens.revoke.assert_not_called()
+    tokens.claim.assert_not_called()
+    tokens.complete_activation.assert_not_called()
     cache.invalidate.assert_not_called()
     sync.sync.assert_not_called()
     with sqlite_session_factory() as reader:
@@ -107,7 +115,8 @@ def test_prepare_does_not_add_provider_status_admission_or_change_account(
         fresh = reader.get(Account, account.id)
         assert fresh.status == status
         assert fresh.initialized_at is None
-    tokens.revoke.assert_not_called()
+    tokens.claim.assert_not_called()
+    tokens.complete_activation.assert_not_called()
     cache.invalidate.assert_not_called()
     sync.sync.assert_not_called()
 
@@ -192,7 +201,8 @@ def test_single_use_receipt_and_repository_write_remain_inside_caller_transactio
     monkeypatch.setattr(repository, "_session_factory", sqlite_session_factory)
     fresh = service.prepare_activation(command, authenticated_account_id=None)
     assert service.persist_activation(fresh, session=sqlite_session).membership_created
-    tokens.revoke.assert_not_called()
+    tokens.claim.assert_not_called()
+    tokens.complete_activation.assert_not_called()
     cache.invalidate.assert_not_called()
     sync.sync.assert_not_called()
 
@@ -354,17 +364,19 @@ def test_invitation_join_identity_and_pending_finalization_intent_rollback_toget
         persisted_quota = reader.scalar(select(AccountMoneyExtend).where(AccountMoneyExtend.account_id == account.id))
         assert persisted_quota.total_quota == Decimal(8)
         assert persisted_quota.used_quota == Decimal(3)
-    tokens.revoke.assert_not_called()
+    tokens.claim.assert_not_called()
+    tokens.complete_activation.assert_not_called()
     cache.invalidate.assert_not_called()
     sync.sync.assert_not_called()
 
 
-def test_legacy_public_activation_keeps_revoke_commit_cache_sync_order_and_none_defect(
+def test_public_activation_completes_after_commit_and_releases_missing_result(
     sqlite_session, sqlite_session_factory
 ):
     tenant, account, service, command, tokens, _, cache, sync, _ = _fixture(sqlite_session, sqlite_session_factory)
     order = []
-    tokens.revoke.side_effect = lambda _: order.append("revoke")
+    tokens.claim.side_effect = lambda *_args, **_kwargs: order.append("claim") or "claim-id"
+    tokens.complete_activation.side_effect = lambda *_args: order.append("complete")
     cache.invalidate.side_effect = lambda _: order.append("cache")
     sync.sync.side_effect = lambda *_: order.append("sync")
 
@@ -379,8 +391,8 @@ def test_legacy_public_activation_keeps_revoke_commit_cache_sync_order_and_none_
         assert service.activate(command, authenticated_account_id=None) is None
     finally:
         event.remove(sqlite_session_factory.class_, "after_commit", visible_after_commit)
-    assert order == ["revoke", "commit", "cache", "sync"]
-    tokens.revoke.assert_called_once_with(InvitationLookup(tenant.id, "target@example.test", "opaque-test-token"))
+    assert order == ["claim", "commit", "cache", "sync", "complete"]
+    tokens.complete_activation.assert_called_once_with(InvitationLookup(tenant.id, "target@example.test", "opaque-test-token"), "claim-id")
 
     tenant2, account2, failing, command2, tokens2, _, cache2, sync2, _ = _fixture(
         sqlite_session, sqlite_session_factory
@@ -388,7 +400,8 @@ def test_legacy_public_activation_keeps_revoke_commit_cache_sync_order_and_none_
     failing._accounts.activate = Mock(return_value=None)
     with pytest.raises(InvalidInvitationError):
         failing.activate(command2, authenticated_account_id=None)
-    tokens2.revoke.assert_called_once()  # Historical token consumption still precedes a None result.
+    tokens2.release.assert_called_once()
+    tokens2.complete_activation.assert_not_called()
     cache2.invalidate.assert_not_called()
     sync2.sync.assert_not_called()
     assert tenant2.id != tenant.id
@@ -396,17 +409,14 @@ def test_legacy_public_activation_keeps_revoke_commit_cache_sync_order_and_none_
 
 
 def test_new_account_quota_setup_join_identity_and_intent_are_one_rollback_unit(
-    sqlite_session, sqlite_session_factory, monkeypatch, config_overrides
+    sqlite_session, sqlite_session_factory, monkeypatch, config_overrides, account_domain
 ):
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, ACCOUNT_TOTAL_QUOTA=Decimal(15))
-    license_service = Mock()
-    license_service.get_license.return_value.seats.is_available.return_value = True
-    monkeypatch.setattr(account_service, "SystemFeatureService", license_service)
     workspace = Tenant(name="Preexisting normal workspace")
     sqlite_session.add(workspace)
     namespace, revision = _casdoor_intent_context(sqlite_session, workspace)
     sqlite_session.expire_all()
-    prepared = AccountService.prepare_account_creation("new-org@example.test", "Org User", "en-US")
+    prepared = account_domain.accounts.prepare_account_creation("new-org@example.test", "Org User", "en-US")
     activation_repository = SQLAlchemyAccountActivationRepository(sqlite_session_factory)
     unit_models = (Account, AccountMoneyExtend, TenantAccountJoin, CasdoorIdentityExtend, CasdoorSyncIntentExtend)
     commit = Mock(wraps=sqlite_session.commit)
@@ -414,7 +424,7 @@ def test_new_account_quota_setup_join_identity_and_intent_are_one_rollback_unit(
 
     def provision_new_account_then_fail():
         with sqlite_session.begin():
-            account = AccountService.persist_account_creation(prepared, session=sqlite_session)
+            account = SQLAlchemyAccountRepository.add(prepared, session=sqlite_session)
             assert account.initialized_at is None  # Account default ACTIVE does not equal initialized.
             quota = sqlite_session.scalar(select(AccountMoneyExtend).where(AccountMoneyExtend.account_id == account.id))
             assert quota is not None
@@ -427,7 +437,7 @@ def test_new_account_quota_setup_join_identity_and_intent_are_one_rollback_unit(
             invitation = AccountInvitation(
                 account_id=account.id,
                 account_email=account.email,
-                account_status=account.status.value,
+                account_status=account.status.value, membership_exists=False,
                 workspace_id=workspace.id,
                 workspace_name=workspace.name,
                 role="normal",

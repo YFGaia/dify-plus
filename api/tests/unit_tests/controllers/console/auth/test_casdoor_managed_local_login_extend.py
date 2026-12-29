@@ -7,16 +7,16 @@ from uuid import UUID
 
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
-from test_casdoor_invited_local_http_extend import (
+from tests.unit_tests.controllers.console.auth.test_casdoor_invited_local_http_extend import (
     test_registered_invite_auto_session_original_init_native_and_sql as original_invite_success,
 )
-from test_casdoor_local_http_extend import begin, cookie, send
-from test_gateway import response as wire_response
+from tests.unit_tests.controllers.console.auth.test_casdoor_local_http_extend import begin, cookie, send
+from tests.unit_tests.core.casdoor.test_gateway import response as wire_response
 
 from core.casdoor.configuration import RoleRef, WorkspaceRoleMapping
 from core.helper import ssrf_proxy
 from libs.token import _real_cookie_name
-from models.account import Account, AccountIntegrate, AccountStatus, Tenant, TenantAccountJoin
+from models.account import Account, AccountIntegrate, AccountStatus, TenantAccountJoin
 from models.account_money_extend import AccountMoneyExtend
 from models.agent import Agent
 from models.casdoor_extend import (
@@ -29,10 +29,10 @@ from models.dataset import Dataset
 from models.invitation_authority_extend import InvitationAuthorityIssuanceExtend
 from models.model import App
 from repositories.casdoor_login_scope_repository_extend import CasdoorLoginScopeRepository
-from services.account_service import TenantService
+from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.casdoor_local_http_service_extend import CasdoorLocalHttpService
 
-pytest_plugins = ("test_casdoor_invited_local_http_extend",)
+pytest_plugins = ("tests.unit_tests.controllers.console.auth.test_casdoor_invited_local_http_extend",)
 
 
 def historical_rows(case):
@@ -183,9 +183,9 @@ def test_current_roles_withdraw_nohit_regrant_keep_historical_terminal_facts(inv
     with Session(f.local.engine) as session, session.begin():
         # A real original current-owner role effect also advances the old
         # invitation lifecycle; historical closure must survive that change.
-        TenantService.persist_tenant_member(
-            session.get(Tenant, str(f.local.config.default_workspace_id)),
-            session.get(Account, case.account),
+        WorkspaceRepository.persist_tenant_member(
+            str(f.local.config.default_workspace_id),
+            case.account,
             session,
             "normal",
         )

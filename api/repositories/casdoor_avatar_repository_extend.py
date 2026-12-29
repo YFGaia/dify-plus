@@ -71,7 +71,7 @@ from models.casdoor_extend import (
 from models.enums import CreatorUserRole
 from models.model import UploadFile
 from pydantic import ValidationError
-from services.file_service import (
+from services.casdoor_avatar_file_service_extend import (
     AvatarReservation,
     FileService,
     NormalizedAvatar,

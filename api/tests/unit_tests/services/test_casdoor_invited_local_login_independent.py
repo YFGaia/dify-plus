@@ -5,12 +5,12 @@ import sqlalchemy as sa
 from models.account_money_extend import AccountMoneyExtend
 from sqlalchemy.orm import Session
 
-from test_casdoor_invited_local_login_coordinator_extend import snapshot
+from tests.unit_tests.services.test_casdoor_invited_local_login_coordinator_extend import snapshot
 
 pytest_plugins = (
-    "test_casdoor_local_login_service_extend",
-    "test_casdoor_local_login_coordinator_service_extend",
-    "test_casdoor_invited_local_login_coordinator_extend",
+    "tests.unit_tests.services.test_casdoor_local_login_service_extend",
+    "tests.unit_tests.services.test_casdoor_local_login_coordinator_service_extend",
+    "tests.unit_tests.services.test_casdoor_invited_local_login_coordinator_extend",
 )
 
 

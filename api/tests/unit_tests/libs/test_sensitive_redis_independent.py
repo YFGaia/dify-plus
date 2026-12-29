@@ -9,8 +9,6 @@ from unittest.mock import Mock
 
 import pytest
 import sentry_sdk
-from core.casdoor.auth_transactions import AuthTransactionStore
-from libs.sensitive_redis import SensitiveRedisError, sensitive_redis_call
 from opentelemetry import context as otel_context
 from opentelemetry.instrumentation.redis import _traced_execute_factory
 from opentelemetry.instrumentation.utils import is_instrumentation_enabled
@@ -24,6 +22,9 @@ from sentry_sdk.integrations.redis.redis_cluster import _set_cluster_db_data
 from sentry_sdk.scope import use_isolation_scope, use_scope
 from sentry_sdk.transport import Transport
 from wrapt import FunctionWrapper
+
+from core.casdoor.auth_transactions import AuthTransactionStore
+from libs.sensitive_redis import SensitiveRedisError, sensitive_redis_call
 
 PRIVATE = "independent-private-eval-7cf2"
 
@@ -190,5 +191,5 @@ def test_failed_setup_is_sanitized_before_body(monkeypatch):
 
 def test_expected_sdk_build_is_present():
     assert version("sentry-sdk") == "2.57.0"
-    assert version("opentelemetry-instrumentation") == "0.65b0"
-    assert version("opentelemetry-instrumentation-redis") == "0.65b0"
+    assert version("opentelemetry-instrumentation") == "0.66b2"
+    assert version("opentelemetry-instrumentation-redis") == "0.66b2"

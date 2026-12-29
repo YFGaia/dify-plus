@@ -13,33 +13,40 @@ from uuid import UUID
 
 import pytest
 import sqlalchemy as sa
-from sqlalchemy.orm import Session, SessionTransaction
+from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
+
 from configs import dify_config
 from enums import DeploymentEdition
-
+from machinery.context import RequestContext
 from models.account import Account, AccountIntegrate, AccountStatus, Tenant, TenantAccountJoin
 from models.account_money_extend import AccountMoneyExtend
 from models.casdoor_extend import (
+    CasdoorAuditExtend,
+    CasdoorIdentityExtend,
     CasdoorManagedMembershipExtend,
     CasdoorSyncIntentExtend,
-    CasdoorIdentityExtend,
-    CasdoorAuditExtend,
 )
 from models.invitation_authority_extend import InvitationAuthorityIssuanceExtend as Issuance
 from repositories.account_activation_repository import SQLAlchemyAccountActivationRepository
 from repositories.casdoor_invited_login_scope_repository_extend import CasdoorInvitedLoginScopeRepository
-from services import account_adapters as adapters
+from repositories.workspace.workspace_repository import WorkspaceRepository
+from services.account import adapters
+from services.account.adapters import RedisInvitationTokenStore
 from services.account_activation_service import AccountActivationService
-from services.account_adapters import RedisInvitationTokenStore
 from services.invitation_issuance_service_extend import InvitationIssuer
-from services.account_service import RegisterService, TenantService
-from test_casdoor_invited_local_http_extend import initialization_wire
-from test_casdoor_invited_local_recovery_http_extend import new_attempt, finish
-from test_casdoor_local_http_extend import mounted as original_mounted, begin, callback
-from test_invitation_publication_transport_extend import Wire, client_for, resp
-from test_invitation_token_consumption_extend import FakeRedis as InvitationRedis
+from tests.helpers.unit.account_domain import build_account_domain
+from tests.unit_tests.controllers.console.auth.test_casdoor_invited_local_http_extend import initialization_wire
+from tests.unit_tests.controllers.console.auth.test_casdoor_invited_local_recovery_http_extend import (
+    finish,
+    new_attempt,
+)
+from tests.unit_tests.controllers.console.auth.test_casdoor_local_http_extend import begin, callback
+from tests.unit_tests.controllers.console.auth.test_casdoor_local_http_extend import mounted as original_mounted
+from tests.unit_tests.services.test_invitation_issuance_extend import invitation_service
+from tests.unit_tests.services.test_invitation_publication_transport_extend import Wire, client_for, resp
+from tests.unit_tests.services.test_invitation_token_consumption_extend import FakeRedis as InvitationRedis
 
-pytest_plugins = ("test_casdoor_local_http_service_extend",)
+pytest_plugins = ("tests.unit_tests.services.test_casdoor_local_http_service_extend",)
 mounted = original_mounted
 
 
@@ -142,27 +149,22 @@ def ordinary_then_invited(mounted, monkeypatch, request):
             )
             session.add_all((tenant, inviter))
             session.flush()
-            TenantService.persist_tenant_member(tenant, inviter, session, "owner")
+            WorkspaceRepository.persist_tenant_member(tenant.id, inviter.id, session, "owner")
             inviter_id = inviter.id
-        from services import account_service
+        from services.workspace import gateways
 
-        monkeypatch.setattr(account_service, "redis_client", wrapper)
         delivered = []
-        monkeypatch.setattr(
-            account_service.send_invite_member_mail_task, "delay", lambda **kwargs: delivered.append(kwargs)
-        )
-    with Session(f.local.engine) as session:
-        if public:
-            token = RegisterService.invite_new_member(
-                session.get(Tenant, str(UUID(int=300))),
-                "new@example.test",
-                "en-US",
-                "editor",
-                inviter=session.get(Account, inviter_id),
-                session=session,
+        monkeypatch.setattr(gateways.send_invite_member_mail_task, "delay", lambda **kwargs: delivered.append(kwargs))
+        token = (
+            invitation_service(sessionmaker(f.local.engine), wrapper, monkeypatch)
+            .invite(
+                RequestContext("invite", None, inviter_id, str(UUID(int=300))), "new@example.test", "en-US", "editor"
             )
-            assert len(delivered) == 1 and delivered[0]["token"] == token
-        else:
+            .token
+        )
+        assert len(delivered) == 1 and delivered[0]["token"] == token
+    else:
+        with Session(f.local.engine) as session:
             token = InvitationIssuer.issue(
                 session.get(Tenant, str(UUID(int=100))),
                 session.get(Account, account_id),
@@ -179,6 +181,8 @@ def ordinary_then_invited(mounted, monkeypatch, request):
     effects = [Mock() for _ in range(4)]
     effects[1].get_freeze_type.return_value = None
     activation = AccountActivationService(
+        invitation_admission=Mock(),
+        capacity=Mock(),
         tokens=RedisInvitationTokenStore(redis=f.redis),
         accounts=SQLAlchemyAccountActivationRepository(f.coordinator._session_factory),
         workspace_policy=effects[0],
@@ -196,7 +200,13 @@ def ordinary_then_invited(mounted, monkeypatch, request):
         return original_eval(script, numkeys, *args)
 
     monkeypatch.setattr(f.redis, "eval", evaluate)
-    monkeypatch.setattr(f.redis, "get", invitation.get, raising=False)
+
+    def get(key):
+        """Read the published bytes and retain public delivery's subject and index checks."""
+        return invitation.get(key) if not public or "member_invite:token:" in key else wrapper.get(key)
+
+    monkeypatch.setattr(f.redis, "get", get, raising=False)
+    monkeypatch.setattr(f.redis, "zrangebyscore_withscores", wrapper.zrangebyscore_withscores, raising=False)
     monkeypatch.setattr(f.redis, "_require_client", wrapper._require_client, raising=False)
     init_eval = f.init.eval
     monkeypatch.setattr(f.init, "eval", lambda *args: initialization_wire(f.init, init_eval, *args))
@@ -333,16 +343,11 @@ def test_actual_manual_writer_override_or_owner_is_preserved(ordinary_then_invit
         )
         session.add(operator)
         session.flush()
-        TenantService.persist_tenant_member(tenant, operator, session, "owner")
+        WorkspaceRepository.persist_tenant_member(tenant.id, operator.id, session, "owner")
         operator_id = operator.id
-    with Session(engine) as session:
-        TenantService.update_member_role(
-            session.get(Tenant, str(UUID(int=200))),
-            session.get(Account, case.account),
-            new_role,
-            session.get(Account, operator_id),
-            session=session,
-        )
+    build_account_domain(sessionmaker(engine)).members.update_role(
+        str(UUID(int=200)), case.account, new_role, operator_id
+    )
     with Session(engine) as session:
         prior = session.execute(
             sa.select(*CasdoorManagedMembershipExtend.__table__.columns).where(
@@ -366,8 +371,9 @@ def test_actual_manual_writer_override_or_owner_is_preserved(ordinary_then_invit
 
 @pytest.mark.parametrize("blocked", ["pending-history", "banned", "unknown-intent"])
 def test_existing_history_unknown_or_ineligible_scope_has_no_consume_or_issue(ordinary_then_invited, blocked):
-    from models.casdoor_extend import CasdoorIntentKind, CasdoorFinalizationState
     from hashlib import sha256
+
+    from models.casdoor_extend import CasdoorFinalizationState, CasdoorIntentKind
 
     case = ordinary_then_invited
     f = case.m.f

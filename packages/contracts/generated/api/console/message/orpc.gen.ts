@@ -7,7 +7,7 @@ import {
   zDeleteMessageContextResponse2,
   zGetMessageContextQuery,
   zGetMessageContextResponse,
-} from './zod.gen'
+} from './zod.gen.ts'
 
 /**
  * Remove one marker after checking the conversation's app edit permission

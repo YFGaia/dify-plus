@@ -2,15 +2,15 @@ import type {
   GetAccountCasdoorIdentityData,
   GetAccountCasdoorIdentityResponse,
 } from '@dify/contracts/api/console/account/types.gen'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, useMutation } from '@tanstack/react-query'
 import { act, renderHook } from '@testing-library/react'
-import { Request as NativeRequest } from 'next/dist/compiled/@edge-runtime/primitives/fetch'
 import { createElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { logoutMutationOptions } from '@/service/common-queries'
 import { consoleQuery } from '@/service/console'
-import { useLogout } from '@/service/use-common'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
+import { TestRequest } from '@/test/request'
 import { casdoorIdentityQueryOptions } from '../client'
 
 vi.mock('@/config', async (importOriginal) => ({
@@ -132,7 +132,7 @@ let client: QueryClient
 let fetchMock: ReturnType<typeof vi.fn<typeof fetch>>
 beforeEach(() => {
   vi.clearAllMocks()
-  vi.stubGlobal('Request', NativeRequest)
+  vi.stubGlobal('Request', TestRequest)
   fetchMock = vi.fn<typeof fetch>().mockImplementation(async () => json(fixture()))
   vi.stubGlobal('fetch', fetchMock)
   client = new QueryClient()
@@ -146,10 +146,9 @@ afterEach(() => {
 async function rejectsPayload(data: unknown) {
   fetchMock.mockResolvedValue(json(data))
   const options = casdoorIdentityQueryOptions(client)
-  await expect(client.fetchQuery(options)).rejects.toThrow('casdoor_self_invalid_response')
+  await expect(client.query(options)).rejects.toThrow('casdoor_self_invalid_response')
   expect(client.getQueryData(options.queryKey)).toBeUndefined()
   expect(client.getQueryState(options.queryKey)?.status).toBe('error')
-  expect(fetchMock).toHaveBeenCalledTimes(1)
 }
 
 describe('authenticated self strict before cache', () => {
@@ -158,9 +157,9 @@ describe('authenticated self strict before cache', () => {
     expect(options).toMatchObject({ retry: false, staleTime: 0, gcTime: 0, enabled: true })
     expect(options).not.toHaveProperty('initialData')
     expect(options).not.toHaveProperty('placeholderData')
-    await expect(client.fetchQuery(options)).resolves.toEqual(fixture())
+    await expect(client.query(options)).resolves.toEqual(fixture())
     expect(client.getQueryData(options.queryKey)).toEqual(fixture())
-    await client.fetchQuery(options)
+    await client.query(options)
     expect(fetchMock).toHaveBeenCalledTimes(2)
     for (const [input, init] of fetchMock.mock.calls) {
       const request = new Request(input, init)
@@ -179,7 +178,7 @@ describe('authenticated self strict before cache', () => {
       current_memberships: [],
     }
     fetchMock.mockResolvedValue(json(data))
-    await expect(client.fetchQuery(casdoorIdentityQueryOptions(client))).resolves.toEqual(data)
+    await expect(client.query(casdoorIdentityQueryOptions(client))).resolves.toEqual(data)
   })
   it('preserves canonical nullable IDs and unrestricted generated generations and timestamps', async () => {
     const data = fixture()
@@ -192,17 +191,19 @@ describe('authenticated self strict before cache', () => {
     data.identities[0]!.sync_generation = -2
     data.identities[0]!.organization = 'x'.repeat(255)
     fetchMock.mockResolvedValue(json(data))
-    await expect(client.fetchQuery(casdoorIdentityQueryOptions(client))).resolves.toEqual(data)
+    await expect(client.query(casdoorIdentityQueryOptions(client))).resolves.toEqual(data)
   })
   it.each(objectPaths)('rejects extra fields in object %s before cache', async (path) => {
     const data = fixture()
     objectAt(data, path).extra = sentinel
     await rejectsPayload(data)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
   it.each(fieldPaths)('rejects missing field $path / $key before cache', async ({ path, key }) => {
     const data = fixture()
     delete objectAt(data, path)[key]
     await rejectsPayload(data)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
   it.each(fieldPaths)(
     'rejects malformed field $path / $key before cache',
@@ -210,22 +211,26 @@ describe('authenticated self strict before cache', () => {
       const data = fixture()
       objectAt(data, path)[key] = { raw: sentinel }
       await rejectsPayload(data)
+      expect(fetchMock).toHaveBeenCalledTimes(1)
     },
   )
   it.each(idPaths)('rejects uppercase canonical identifier %s.%s', async (path, key) => {
     const data = fixture()
     objectAt(data, path)[key] = id.toUpperCase()
     await rejectsPayload(data)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
   it.each(idPaths)('rejects malformed canonical identifier %s.%s', async (path, key) => {
     const data = fixture()
     objectAt(data, path)[key] = sentinel
     await rejectsPayload(data)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
   it.each(Object.keys(fixture().actions))('rejects authority action %s', async (key) => {
     const data = fixture()
     objectAt(data, 'actions')[key] = true
     await rejectsPayload(data)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
   it.each([
     ['identities.0', 'masked_identifier', sentinel],
@@ -243,6 +248,7 @@ describe('authenticated self strict before cache', () => {
     const data = fixture()
     objectAt(data, path!)[key!] = value
     await rejectsPayload(data)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
   it.each(['identity_after', 'membership_after', 'current_membership_after'])(
     'keeps independent query cursor %s and anchor out of API',
@@ -250,7 +256,7 @@ describe('authenticated self strict before cache', () => {
       const options = casdoorIdentityQueryOptions(client, { [cursor]: id, limit: 50 })
       const other = casdoorIdentityQueryOptions(client, { [cursor]: otherId, limit: 50 })
       expect(options.queryKey).not.toEqual(other.queryKey)
-      await client.fetchQuery(options)
+      await client.query(options)
       const [input, init] = fetchMock.mock.calls[0]!
       expect(Object.fromEntries(new URL(new Request(input, init).url).searchParams)).toEqual({
         [cursor]: id,
@@ -278,20 +284,20 @@ describe('authenticated self strict before cache', () => {
   })
   it('isolates account changes and rejects stale options before dispatch', async () => {
     const first = casdoorIdentityQueryOptions(client)
-    await client.fetchQuery(first)
+    await client.query(first)
     seedAccountProfileQuery(client, { id: otherId })
     const second = casdoorIdentityQueryOptions(client)
     expect(first.queryKey).not.toEqual(second.queryKey)
     expect(client.getQueryData(second.queryKey)).toBeUndefined()
-    await expect(client.fetchQuery(first)).rejects.toThrow('casdoor_self_context_changed')
+    await expect(client.query(first)).rejects.toThrow('casdoor_self_context_changed')
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    await client.fetchQuery(second)
+    await client.query(second)
   })
   it('disables missing profile observers and rejects imperative reads without dispatch', async () => {
     client.removeQueries({ queryKey: userProfileQueryOptions().queryKey })
     const options = casdoorIdentityQueryOptions(client)
     expect(options.enabled).toBe(false)
-    await expect(client.fetchQuery(options)).rejects.toThrow('casdoor_self_context_changed')
+    await expect(client.query(options)).rejects.toThrow('casdoor_self_context_changed')
     expect(fetchMock).not.toHaveBeenCalled()
   })
   it.each(['change', 'remove'])('rejects a late response after profile %s', async (transition) => {
@@ -303,7 +309,7 @@ describe('authenticated self strict before cache', () => {
         }),
     )
     const options = casdoorIdentityQueryOptions(client)
-    const pending = client.fetchQuery(options)
+    const pending = client.query(options)
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
     if (transition === 'change') seedAccountProfileQuery(client, { id: otherId })
     else client.removeQueries({ queryKey: userProfileQueryOptions().queryKey })
@@ -321,9 +327,10 @@ describe('authenticated self strict before cache', () => {
           }),
     )
     const options = casdoorIdentityQueryOptions(client)
-    const pending = client.fetchQuery(options).catch((error) => error)
+    const pending = client.query(options).catch((error) => error)
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
-    const { result } = renderHook(() => useLogout(), {
+    vi.spyOn(window.location, 'replace').mockImplementation(() => {})
+    const { result } = renderHook(() => useMutation(logoutMutationOptions()), {
       wrapper: ({ children }) => createElement(QueryClientProvider, { client }, children),
     })
     await act(async () => {
@@ -333,12 +340,12 @@ describe('authenticated self strict before cache', () => {
     release(json(fixture()))
     await pending
     expect(client.getQueryData(options.queryKey)).toBeUndefined()
-    await expect(client.fetchQuery(options)).rejects.toThrow('casdoor_self_context_changed')
+    await expect(client.query(options)).rejects.toThrow('casdoor_self_context_changed')
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
   it('actual profile patch invalidates original profile and all anchored self pages only', async () => {
     const self = casdoorIdentityQueryOptions(client)
-    await client.fetchQuery(self)
+    await client.query(self)
     client.setQueryData(['unrelated'], 'keep')
     fetchMock.mockResolvedValue(json({ result: 'success' }))
     const mutation = client
@@ -352,9 +359,9 @@ describe('authenticated self strict before cache', () => {
   it('returns a fixed local transport code without raw error or retries', async () => {
     fetchMock.mockRejectedValue(new Error(sentinel))
     const log = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const { toast } = await import('@langgenius/dify-ui/toast')
+    const { toast } = await import('@/app/notifications')
     const notification = vi.spyOn(toast, 'error').mockImplementation(() => '')
-    await expect(client.fetchQuery(casdoorIdentityQueryOptions(client))).rejects.toThrow(
+    await expect(client.query(casdoorIdentityQueryOptions(client))).rejects.toThrow(
       'casdoor_self_unavailable',
     )
     expect(fetchMock).toHaveBeenCalledTimes(1)

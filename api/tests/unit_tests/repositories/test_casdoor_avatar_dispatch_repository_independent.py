@@ -5,13 +5,13 @@ import sqlalchemy as sa
 from models.account import Account
 from models.casdoor_extend import CasdoorAvatarDispatchCursorExtend as Cursor
 from repositories.casdoor_avatar_repository_extend import CasdoorAvatarConflict
-from test_casdoor_avatar_dispatch_repository_extend import cursor, page, snapshot
-from test_casdoor_avatar_attempt_extend import avatar_fixture as original_avatar_fixture
-from test_casdoor_avatar_attempt_extend import (
+from tests.unit_tests.repositories.test_casdoor_avatar_dispatch_repository_extend import cursor, page, snapshot
+from tests.unit_tests.repositories.test_casdoor_avatar_attempt_extend import avatar_fixture as original_avatar_fixture
+from tests.unit_tests.repositories.test_casdoor_avatar_attempt_extend import (
     storage_fixture as original_storage_fixture,
 )
-from test_casdoor_avatar_attempt_extend import worker as original_worker
-from test_casdoor_profile_repository_extend import NOW
+from tests.unit_tests.repositories.test_casdoor_avatar_attempt_extend import worker as original_worker
+from tests.unit_tests.repositories.test_casdoor_profile_repository_extend import NOW
 
 avatar_fixture = original_avatar_fixture
 storage_fixture = original_storage_fixture

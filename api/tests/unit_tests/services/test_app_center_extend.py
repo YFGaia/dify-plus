@@ -41,8 +41,7 @@ def persist_app(
     )
     session.add(app)
     if published and mode in {AppMode.WORKFLOW, AppMode.ADVANCED_CHAT}:
-        workflow = Workflow(
-            id=f"workflow-{app_id}",
+        workflow = Workflow.new(
             tenant_id=tenant_id,
             app_id=app_id,
             type=WorkflowType.WORKFLOW,

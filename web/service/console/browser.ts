@@ -1,13 +1,17 @@
 import type { ClientLink } from '@orpc/client'
-import type { AnyContractRouter, ContractRouterClient } from '@orpc/contract'
-import type { ConsoleClientContext } from './index'
+import type { AnyContractRouter } from '@orpc/contract'
+import type { ConsoleClient, ConsoleClientContext } from './index'
+import type { OnUploadProgress } from '@/service/xhr-fetch'
 import { createORPCClient, onError } from '@orpc/client'
 import { OpenAPILink } from '@orpc/openapi-client/fetch'
 import { API_PREFIX } from '@/config'
 // oxlint-disable-next-line no-restricted-imports -- The Console HTTP adapter must preserve existing auth refresh, CSRF, and error handling.
-import { request } from '../base'
-import { createConsoleContractLink } from './contract-loader'
+import { request } from '@/service/base'
+import { reportClientError } from '@/service/client-error'
+import { markErrorHandled } from '@/service/handled-error'
+import { validateDefinedErrors } from './defined-errors'
 import { normalizeConsoleOpenAPIURL } from './openapi-url'
+import { consoleRouteContract, loadRouteErrors } from './route-contract'
 
 function publicCasdoorOperation(path: readonly string[]) {
   if (
@@ -69,7 +73,37 @@ function privateCasdoorLocalMembershipOperation(path: readonly string[]) {
   )
 }
 
-function createBrowserLink(contract: AnyContractRouter): ClientLink<ConsoleClientContext> {
+type ConsoleTransportOptions = {
+  silent?: boolean
+  handleUnauthorizedLocally?: boolean
+  onUploadProgress?: OnUploadProgress
+  timeout?: false
+}
+
+/** Sends a same-origin request using the Console CSRF, refresh-token, and error transport. */
+export function fetchWithConsoleSession(
+  input: Request,
+  init?: RequestInit,
+  options?: ConsoleTransportOptions,
+): Promise<Response> {
+  return request<Response>(input.url, init, {
+    fetchCompat: true,
+    request: input,
+    silent: options?.silent,
+    handleUnauthorizedLocally: options?.handleUnauthorizedLocally,
+    onUploadProgress: options?.onUploadProgress,
+    timeout: options?.timeout,
+  })
+}
+
+export const consoleBrowserLink = createBrowserLink(consoleRouteContract, loadRouteErrors)
+const bootstrapClient =
+  createORPCClient<Pick<ConsoleClient, 'loginConfigBootstrap'>>(consoleBrowserLink)
+
+export function createBrowserLink(
+  contract: AnyContractRouter,
+  errors: Parameters<typeof validateDefinedErrors>[0] = contract,
+): ClientLink<ConsoleClientContext> {
   return new OpenAPILink<ConsoleClientContext>(contract, {
     url: () => new URL(API_PREFIX, window.location.origin),
     fetch: async (input, init, options, path) => {
@@ -91,6 +125,7 @@ function createBrowserLink(contract: AnyContractRouter): ClientLink<ConsoleClien
         )
           throw new Error('Logout continuation unavailable.')
         // Anonymous continuation never invokes the old refresh/login recovery.
+        // oxlint-disable-next-line no-restricted-properties -- Anonymous sign-in and logout must not enter Console session recovery.
         const response = await globalThis.fetch(
           new Request(normalizedRequest, {
             ...requestInit,
@@ -126,22 +161,22 @@ function createBrowserLink(contract: AnyContractRouter): ClientLink<ConsoleClien
           // The owner checks its live URL and removes the handoff immediately before dispatch.
           beforeRequest()
         }
+        // oxlint-disable-next-line no-restricted-properties -- Anonymous sign-in and logout must not enter Console session recovery.
         const response = await globalThis.fetch(dispatchRequest)
         if (response.status >= 300 && response.status < 400)
           throw new Error('Unexpected public sign-in redirect.')
         return response
       }
-      if (path[0] === 'systemManageExtend' && path[1] === 'integration' && path[2] === 'dingtalk')
-        requestInit = { ...requestInit, cache: 'no-store' }
+      if (path[0] === 'systemManageExtend') requestInit = { ...requestInit, cache: 'no-store' }
       if (path[0] === 'loginConfigBootstrap' || path[0] === 'loginConfig')
-        requestInit = { ...requestInit, credentials: 'include', cache: 'no-store' }
+        requestInit = {
+          ...requestInit,
+          credentials: 'include',
+          cache: 'no-store',
+          redirect: 'error',
+        }
       if (path[0] === 'loginConfig') {
         // Keep the token local to this request: no account switch or SSR request can reuse it.
-        const { contract: bootstrapContract } =
-          await import('@dify/contracts/api/console/login-config-bootstrap/orpc.gen')
-        const bootstrapClient = createORPCClient<
-          ContractRouterClient<typeof bootstrapContract, ConsoleClientContext>
-        >(createBrowserLink(bootstrapContract))
         const { zGetLoginConfigBootstrapResponse } =
           await import('@dify/contracts/api/console/login-config-bootstrap/zod.gen')
         const bootstrap = zGetLoginConfigBootstrapResponse.parse(
@@ -213,32 +248,49 @@ function createBrowserLink(contract: AnyContractRouter): ClientLink<ConsoleClien
           throw new Error('Invalid account identity request.')
         requestInit = { ...requestInit, cache: 'no-store' }
       }
-      // A 403 is propagated unchanged. A later query starts with a fresh bootstrap.
-      return request(normalizedURL, requestInit, {
-        fetchCompat: true,
-        request: normalizedRequest,
+      const response = await fetchWithConsoleSession(normalizedRequest, requestInit, {
         silent:
           privateCasdoorIdentity ||
           privateCasdoorSession ||
           privateLocalMembership ||
           privateRPDiagnostic ||
           options.context.silent,
+        handleUnauthorizedLocally: options.context.handleUnauthorizedLocally,
+        onUploadProgress: options.context.onUploadProgress,
+        timeout: options.context.stream ? false : undefined,
       })
+      options.context.onResponseHeaders?.(response.headers)
+      if (options.context.onRawResponse) {
+        options.context.onRawResponse(response)
+        return new Response(null, { status: 204 })
+      }
+      return response
     },
     interceptors: [
-      onError((error, options) => {
+      onError((error, { path, context }) => {
         if (
-          !publicCasdoorOperation(options.path) &&
-          !privateCasdoorIdentityOperation(options.path) &&
-          !privateCasdoorSessionOperation(options.path) &&
-          !privateCasdoorLocalMembershipOperation(options.path) &&
-          !anonymousRPLogoutOperation(options.path) &&
-          !privateRPDiagnosticOperation(options.path)
-        )
-          console.error(error)
+          publicCasdoorOperation(path) ||
+          privateCasdoorIdentityOperation(path) ||
+          privateCasdoorSessionOperation(path) ||
+          privateCasdoorLocalMembershipOperation(path) ||
+          privateRPDiagnosticOperation(path) ||
+          anonymousRPLogoutOperation(path) ||
+          path[0] === 'loginConfig' ||
+          path[0] === 'loginConfigBootstrap' ||
+          path.join('/') === 'auth/dingtalk/display/get'
+        ) {
+          markErrorHandled(error)
+          return
+        }
+        if (context.silent) markErrorHandled(error)
+        if (path[0] === 'systemManageExtend') {
+          // The error cause may include the original request with an integration secret.
+          reportClientError(new Error('System management request failed.'))
+          return
+        }
+        reportClientError(error)
       }),
+      validateDefinedErrors(errors),
     ],
   })
 }
-
-export const consoleBrowserLink = createConsoleContractLink(createBrowserLink)

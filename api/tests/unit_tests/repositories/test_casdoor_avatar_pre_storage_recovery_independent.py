@@ -10,7 +10,7 @@ from models.casdoor_extend import CasdoorAuditExtend as Audit
 from models.casdoor_extend import CasdoorSyncIntentExtend as Intent
 from repositories.casdoor_avatar_repository_extend import CasdoorAvatarRepository
 from sqlalchemy.orm import Session
-from test_casdoor_avatar_pre_storage_recovery_extend import (
+from tests.unit_tests.repositories.test_casdoor_avatar_pre_storage_recovery_extend import (
     audit_row,
     capture,
     produce,
@@ -18,7 +18,7 @@ from test_casdoor_avatar_pre_storage_recovery_extend import (
     repo,
 )
 
-pytest_plugins = ("test_casdoor_avatar_pre_storage_recovery_extend",)
+pytest_plugins = ("tests.unit_tests.repositories.test_casdoor_avatar_pre_storage_recovery_extend",)
 
 INTENT_FIELDS = (
     "namespace_id",

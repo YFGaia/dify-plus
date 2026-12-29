@@ -8,9 +8,9 @@ from enums import DeploymentEdition
 from models.casdoor_extend import CasdoorIntegrationExtend
 from repositories.casdoor_configuration_repository_extend import CasdoorConfigurationError
 from services.casdoor_local_login_coordinator_service_extend import CasdoorLocalLoginCoordinatorService
-from test_casdoor_local_login_coordinator_service_extend import rows
+from tests.unit_tests.services.test_casdoor_local_login_coordinator_service_extend import rows
 
-pytest_plugins = ["test_casdoor_local_login_coordinator_service_extend"]
+pytest_plugins = ["tests.unit_tests.services.test_casdoor_local_login_coordinator_service_extend"]
 
 
 def test_fresh_loader_rejects_remote_disable_under_complete_leases(chain):

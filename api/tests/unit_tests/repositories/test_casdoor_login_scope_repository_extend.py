@@ -12,11 +12,11 @@ from models.account import AccountStatus, Tenant
 from models.account import TenantAccountJoin as Join
 from models.casdoor_extend import CasdoorNamespaceExtend as Namespace
 from repositories.casdoor_login_scope_repository_extend import CasdoorLoginScopeConflict
-from test_casdoor_local_login_service_extend import local as local_fixture
-from test_casdoor_local_login_service_extend import login_env as login_env_fixture
-from test_casdoor_local_login_service_extend import ready, run
-from test_casdoor_login_account_service_extend import counts, seed
-from test_leases import FakeRedisLua
+from tests.unit_tests.services.test_casdoor_local_login_service_extend import local as local_fixture
+from tests.unit_tests.services.test_casdoor_local_login_service_extend import login_env as login_env_fixture
+from tests.unit_tests.services.test_casdoor_local_login_service_extend import ready, run
+from tests.unit_tests.services.test_casdoor_login_account_service_extend import counts, seed
+from tests.unit_tests.core.casdoor.test_leases import FakeRedisLua
 
 local = local_fixture
 login_env = login_env_fixture
@@ -112,7 +112,7 @@ def test_all_history_required_intents_applied_confirmed_block_before_dml(local, 
     from uuid import uuid4
 
     from models.casdoor_extend import CasdoorManagedMembershipExtend as History
-    from test_casdoor_local_login_service_extend import committed
+    from tests.unit_tests.services.test_casdoor_local_login_service_extend import committed
 
     result = committed(local)
     with local.session.begin():
@@ -164,8 +164,8 @@ def test_all_history_required_intents_applied_confirmed_block_before_dml(local, 
 
 @pytest.mark.parametrize("count", [2000, 2001])
 def test_namespace_total_budget_with_sentinel(local, count):
-    from test_casdoor_local_login_service_extend import discover
-    from test_casdoor_login_account_service_extend import prepare
+    from tests.unit_tests.services.test_casdoor_local_login_service_extend import discover
+    from tests.unit_tests.services.test_casdoor_login_account_service_extend import prepare
 
     with local.session.begin():
         base = dict(local.session.execute(sa.select(*Namespace.__table__.columns)).one()._mapping)
@@ -189,8 +189,8 @@ def test_history_total_budget_no_text_materialization(local, count):
 
     from models.casdoor_extend import CasdoorConfigRevisionExtend as Revision
     from models.casdoor_extend import CasdoorManagedMembershipExtend as History
-    from test_casdoor_local_login_service_extend import committed, discover
-    from test_casdoor_login_account_service_extend import prepare
+    from tests.unit_tests.services.test_casdoor_local_login_service_extend import committed, discover
+    from tests.unit_tests.services.test_casdoor_login_account_service_extend import prepare
 
     committed(local)
     with local.session.begin():
@@ -253,7 +253,7 @@ def test_archived_prior_only_scope_is_protected_but_configured_space_blocks(loca
 
     from models.account import TenantStatus
     from models.casdoor_extend import CasdoorManagedMembershipExtend as History
-    from test_casdoor_local_login_service_extend import committed
+    from tests.unit_tests.services.test_casdoor_local_login_service_extend import committed
 
     result = committed(local)
     with local.session.begin():
@@ -333,7 +333,7 @@ def test_actual_prelock_sql_compiles_for_update_with_prior_and_unmatched_parents
 def test_foreign_join_reference_is_corrupt_not_historical_absence(local):
     from models.account import Account
     from models.casdoor_extend import CasdoorManagedMembershipExtend as History
-    from test_casdoor_local_login_service_extend import committed
+    from tests.unit_tests.services.test_casdoor_local_login_service_extend import committed
 
     committed(local)
     with local.session.begin():

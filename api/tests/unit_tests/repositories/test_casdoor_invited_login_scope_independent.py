@@ -13,13 +13,13 @@ from repositories.casdoor_login_scope_repository_extend import (
     CasdoorLoginScopeConflict,
     CasdoorLoginScopeRepository,
 )
-from test_casdoor_invited_login_scope_repository_extend import (
+from tests.unit_tests.repositories.test_casdoor_invited_login_scope_repository_extend import (
     add_history_scope,
     configuration_factory,
     discover,
 )
 
-pytest_plugins = ("test_casdoor_invited_login_scope_repository_extend",)
+pytest_plugins = ("tests.unit_tests.repositories.test_casdoor_invited_login_scope_repository_extend",)
 
 
 def test_old_generation_applied_intent_is_retained_in_invited_scope(invited_scope_case):

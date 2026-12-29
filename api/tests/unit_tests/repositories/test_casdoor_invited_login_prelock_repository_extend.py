@@ -30,15 +30,15 @@ from repositories.casdoor_login_scope_repository_extend import (
 from repositories.invitation_authority_repository_extend import (
     InvitationAuthorityRepository,
 )
-from services.account_service import TenantService
+from repositories.workspace.workspace_repository import WorkspaceRepository
 from sqlalchemy.dialects import mysql, postgresql
 from sqlalchemy.exc import OperationalError
-from test_casdoor_invited_login_scope_repository_extend import (
+from tests.unit_tests.repositories.test_casdoor_invited_login_scope_repository_extend import (
     add_history_scope,
     configuration_factory,
     discover,
 )
-from test_casdoor_invited_login_scope_repository_extend import (
+from tests.unit_tests.repositories.test_casdoor_invited_login_scope_repository_extend import (
     invited_scope_case as original_case,
 )
 
@@ -402,7 +402,7 @@ def test_no_dml_lifecycle_or_external_owner_calls(invited_scope_case, monkeypatc
     for owner, name in [
         (case.store, "observe_versioned_invitation"),
         (case.store, "consume_versioned_invitation"),
-        (TenantService, "persist_tenant_member"),
+        (WorkspaceRepository, "persist_tenant_member"),
         (CasdoorCrypto, "decrypt"),
         (case.owner, "persist_invited_login_account"),
     ]:

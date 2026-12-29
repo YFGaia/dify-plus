@@ -7,31 +7,47 @@ from uuid import UUID
 from configs import dify_config
 from models.account import Account, TenantAccountJoin, TenantAccountRole
 from services.account_password_hasher import DefaultAccountPasswordHasher
-from test_casdoor_local_lifecycle_flow_extend import managed
-from test_casdoor_local_http_extend import begin as ordinary_begin
+from tests.unit_tests.services.test_casdoor_local_lifecycle_flow_extend import managed
+from tests.unit_tests.controllers.console.auth.test_casdoor_local_http_extend import begin as ordinary_begin
 from libs.token import _real_cookie_name
 
 import pytest
 import sqlalchemy as sa
-from test_casdoor_diagnostic_flow_extend import begin as diagnostic_begin
-from test_casdoor_diagnostic_flow_extend import complete as diagnostic_complete
-from test_casdoor_identity_action_flow_extend import begin, complete, reviewed_reauth
-from test_casdoor_local_lifecycle_flow_extend import review, send
-from test_casdoor_namespace_reset_flow_extend import ROOT, RESET, reset_review, rows
+from tests.unit_tests.services.test_casdoor_diagnostic_flow_extend import begin as diagnostic_begin
+from tests.unit_tests.services.test_casdoor_diagnostic_flow_extend import complete as diagnostic_complete
+from tests.unit_tests.services.test_casdoor_identity_action_flow_extend import begin, complete, reviewed_reauth
+from tests.unit_tests.services.test_casdoor_local_lifecycle_flow_extend import review, send
+from tests.unit_tests.services.test_casdoor_namespace_reset_flow_extend import ROOT, RESET, reset_review, rows
 
 from models.casdoor_extend import CasdoorIdentityExtend as Identity
 from models.casdoor_extend import CasdoorManagedMembershipExtend as History
 from models.casdoor_extend import CasdoorMembershipOwnership
 
-pytest_plugins = ("test_casdoor_local_lifecycle_flow_extend",)
+pytest_plugins = ("tests.unit_tests.services.test_casdoor_local_lifecycle_flow_extend",)
 
 
 def reset_link(d, monkeypatch):
+    from copy import copy
+
+    from extensions.ext_database import db
+
+    # Activation and subsequent callbacks read the same diagnostic records and signing cache.
+    monkeypatch.setitem(db._app_engines, d.app, {None: d.f.local.engine})
+    monkeypatch.setattr("extensions.ext_redis.redis_client", d.f.signing_cache)
+
+    # Configuration and diagnostic handoffs belong to the independent
+    # initialization-workspace administrator throughout membership changes.
+    d.management = copy(d)
+    d.management.actor = d.management_actor
+    d.management.client = d.management_client
+    d.management.csrf = d.management_csrf
+    d.management.token = d.management_token
     credential = DefaultAccountPasswordHasher().hash("SyntheticPassword12")
     with d.f.service._session_factory() as session, session.begin():
-        actor = session.get(Account, d.actor.id)
-        actor.password, actor.password_salt = credential.password_hash, credential.password_salt
-        actor.initialized_at = datetime.now(UTC).replace(tzinfo=None)
+        for account_id in (d.management_actor.id, d.actor.id):
+            actor = session.get(Account, account_id)
+            actor.password, actor.password_salt = credential.password_hash, credential.password_salt
+            actor.initialized_at = datetime.now(UTC).replace(tzinfo=None)
     monkeypatch.setattr(dify_config, "ENABLE_EMAIL_PASSWORD_LOGIN", True)
     first = managed(d)
     proof = review(d, first, "release")
@@ -39,13 +55,17 @@ def reset_link(d, monkeypatch):
     proof = review(d, first, "adopt")
     assert send(d, ROOT + "/local-membership/adopt", method="POST", json=proof).status_code == 200
     with d.f.service._session_factory() as session, session.begin():
-        session.add(
-            TenantAccountJoin(tenant_id=str(UUID(int=200)), account_id=d.actor.id, role=TenantAccountRole.NORMAL)
-        )
+        # The diagnostic fixture has already provisioned this membership.
+        mapped_join = session.scalars(
+            sa.select(TenantAccountJoin).where(
+                TenantAccountJoin.tenant_id == str(UUID(int=200)), TenantAccountJoin.account_id == d.actor.id
+            )
+        ).one()
+        mapped_join.role = TenantAccountRole.NORMAL
     mapped = first | {"workspace_id": str(UUID(int=200))}
     proof = review(d, mapped, "adopt")
     assert send(d, ROOT + "/local-membership/adopt", method="POST", json=proof).status_code == 200
-    snapshot = d.services.casdoor_configuration.get(d.actor)
+    snapshot = d.services.casdoor_configuration.get(d.management_actor)
     disabled = send(d, ROOT + "/disable", method="POST", json={"etag": snapshot.etag})
     assert disabled.status_code == 200, disabled.json
     for target in (first, mapped):
@@ -60,14 +80,17 @@ def reset_link(d, monkeypatch):
     response = send(d, RESET, method="POST", json=reset_review(d))
     assert response.status_code == 200, response.json
     current = send(d, ROOT).json
+    current["draft"]["configuration"].pop("certificates", None)
+    current["draft"]["configuration"].pop("signing_key_mode", None)
+    current["draft"]["configuration"]["schema_version"] = 2
     saved = send(
         d, ROOT, method="PUT", json={"etag": current["etag"], "configuration": current["draft"]["configuration"]}
     )
     assert saved.status_code == 200, saved.json
     # Fresh synthetic signed deployment manifest, consumed by the original policy owner.
-    reviewed_reauth(d)
-    snapshot, state = diagnostic_begin(d)
-    assert diagnostic_complete(d, state).status_code == 302
+    reviewed_reauth(d.management)
+    snapshot, state = diagnostic_begin(d.management)
+    assert diagnostic_complete(d.management, state).status_code == 302
     activated = send(
         d,
         ROOT + "/activate",
@@ -243,28 +266,31 @@ def operator(d):
 
 
 @pytest.mark.parametrize("mutation", ["tenant_role", "tenant_remove", "rbac_local"])
-def test_actual_current_manual_writers_preserve_all_archived_rows(lifecycle, monkeypatch, mutation):
-    from models.account import Tenant
-    from services.account_service import TenantService
-    from services.enterprise.rbac_service import RBACService
+def test_actual_current_manual_writers_preserve_all_archived_rows(lifecycle, monkeypatch, mutation, redis_transport):
+    from machinery.context import RequestContext
 
     d = lifecycle
     create_adoption(d, monkeypatch)
     ordinary(d, 1)
     owner_id = operator(d)
-    with d.f.service._session_factory() as session:
-        session.expire_on_commit = False
-        tenant = session.get(Tenant, str(UUID(int=200)))
-        actor = session.get(Account, d.actor.id)
-        owner = session.get(Account, owner_id)
-        if mutation == "tenant_role":
-            TenantService.update_member_role(tenant, actor, "editor", owner, session=session)
-        elif mutation == "tenant_remove":
-            TenantService.remove_member_from_tenant(tenant, actor, owner, session=session)
-        else:
-            result = RBACService.MemberRoles.replace(tenant.id, owner.id, actor.id, ["editor"], session=session)
-            assert result
-        session.flush()
+    workspace_id = str(UUID(int=200))
+    if mutation == "tenant_role":
+        d.services.workspaces.members.update_role(workspace_id, d.actor.id, "editor", owner_id)
+    elif mutation == "tenant_remove":
+        from tests.unit_tests.services.account.test_adapters import _InvitationRedis
+
+        # Member removal revokes both indexed and legacy invitations under the workspace lock.
+        invitations, commands = redis_transport
+        commands.side_effect = _InvitationRedis().execute
+        monkeypatch.setattr(d.f.redis, "register_script", invitations.register_script)
+        monkeypatch.setattr(d.f.redis, "setex", invitations.setex)
+        monkeypatch.setattr(d.f.redis, "zrangebyscore_withscores", invitations.zrangebyscore_withscores, raising=False)
+        d.services.workspaces.members.remove(workspace_id, d.actor.id, owner_id)
+    else:
+        context = RequestContext("manual-change", None, owner_id, workspace_id)
+        result = d.services.rbac.members.replace(context, d.actor.id, ["editor"], language=None)
+        assert result.account_id == d.actor.id
+        assert result.roles[0].id == "editor"
     after = rows(d, (History, Identity))
     assert all(row in after[History] for row in d.old_rows[History])
     assert all(row in after[Identity] for row in d.old_rows[Identity])
@@ -325,7 +351,7 @@ def native_source(d):
 def test_current_generation_withdraw_regrant_retains_old_release(lifecycle, monkeypatch):
     from core.casdoor.configuration import RoleRef, WorkspaceRoleMapping
     from core.helper import ssrf_proxy
-    from test_gateway import response as wire_response
+    from tests.unit_tests.core.casdoor.test_gateway import response as wire_response
 
     d = lifecycle
     create_adoption(d, monkeypatch)
@@ -335,7 +361,7 @@ def test_current_generation_withdraw_regrant_retains_old_release(lifecycle, monk
     with d.f.service._session_factory() as session:
         current = session.scalar(sa.select(History).where(History.namespace_id != d.reset_input["namespace_id"]))
         initial_id, initial_join, initial_baseline = current.id, current.join_id, current.baseline_json
-    snapshot = d.services.casdoor_configuration.get(d.actor)
+    snapshot = d.services.casdoor_configuration.get(d.management_actor)
     config = snapshot.draft.configuration.model_copy(
         update={
             "workspace_mappings": (
@@ -345,9 +371,9 @@ def test_current_generation_withdraw_regrant_retains_old_release(lifecycle, monk
     )
     saved = send(d, ROOT, method="PUT", json={"etag": snapshot.etag, "configuration": config.model_dump(mode="json")})
     assert saved.status_code == 200, saved.json
-    reviewed_reauth(d)
-    snapshot, state = diagnostic_begin(d)
-    assert diagnostic_complete(d, state).status_code == 302
+    reviewed_reauth(d.management)
+    snapshot, state = diagnostic_begin(d.management)
+    assert diagnostic_complete(d.management, state).status_code == 302
     assert (
         send(
             d,

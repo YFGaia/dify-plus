@@ -54,7 +54,7 @@ const accountMoneyQueryAtom = atomWithQuery((get) => {
 })
 
 const AccountMoneyExtend = () => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['extend'])
   const identity = useAtomValue(balanceIdentityAtom)
   const config = useAtomValue(balanceConfigQueryAtom)
   const money = useAtomValue(accountMoneyQueryAtom)

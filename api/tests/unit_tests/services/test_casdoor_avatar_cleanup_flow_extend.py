@@ -20,25 +20,25 @@ from models.human_input import HumanInputFormUploadFile
 from models.model import MessageFile
 from models.tools import ToolFile
 from models.workflow import WorkflowDraftVariableFile, WorkflowNodeExecutionOffload
-from repositories.account_repository import SQLAlchemyAccountRepository
+from repositories.account.repository import SQLAlchemyAccountRepository
 from services.account_errors import AvatarFileNotFoundError
 from services.account_profile_service import AccountProfileService
 from services.entities.account_entities import AccountProfileChanges
 from sqlalchemy.orm import Session
-from test_casdoor_avatar_consumer_extend import (
+from tests.unit_tests.services.test_casdoor_avatar_consumer_extend import (
     avatar_fixture as original_avatar_fixture,
 )
-from test_casdoor_avatar_consumer_extend import (
+from tests.unit_tests.services.test_casdoor_avatar_consumer_extend import (
     consumer as original_consumer,
 )
-from test_casdoor_avatar_consumer_extend import (
+from tests.unit_tests.services.test_casdoor_avatar_consumer_extend import (
     row,
     run,
 )
-from test_casdoor_avatar_consumer_extend import (
+from tests.unit_tests.services.test_casdoor_avatar_consumer_extend import (
     storage_fixture as original_storage_fixture,
 )
-from test_casdoor_avatar_consumer_extend import telemetry as original_telemetry
+from tests.unit_tests.services.test_casdoor_avatar_consumer_extend import telemetry as original_telemetry
 
 avatar_fixture = original_avatar_fixture
 consumer = original_consumer
@@ -225,7 +225,7 @@ def test_actual_ack_close_late_signal_and_provider_ambiguity_never_delete(native
 
 
 def test_genuine_original_count2_native_cleanup_retains_all_first_lineage(native):
-    from test_casdoor_avatar_retry_lineage_extend import prepare, produce
+    from tests.unit_tests.repositories.test_casdoor_avatar_retry_lineage_extend import prepare, produce
 
     s = native
     produce(s)
@@ -253,7 +253,7 @@ def test_genuine_original_count2_native_cleanup_retains_all_first_lineage(native
 
 
 def test_real_cleanup_complete_permanent_manual_fence_and_original_self_projection(native, monkeypatch):
-    from test_casdoor_self_avatar_status_extend import one
+    from tests.unit_tests.services.test_casdoor_self_avatar_status_extend import one
 
     from tests.unit_tests.controllers.console.test_casdoor_self_avatar_http_extend import (
         mounted,

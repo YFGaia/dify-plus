@@ -49,6 +49,11 @@ class FakeRedis:
         self.after_eval = None
         self.lose_reply = False
 
+    def execute_command(self, command, script, numkeys, *args):
+        """Accept only wrapper-issued EVAL commands and preserve the modeled script outcome."""
+        assert command == "EVAL"
+        return self.eval(script, numkeys, *args)
+
     def eval(self, script, numkeys, *args):
         assert numkeys == 2
         key, index, *argv = args

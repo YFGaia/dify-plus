@@ -5,7 +5,7 @@ from controllers.console.auth import casdoor_extend as transport
 from core.casdoor import auth_transactions as auth
 from models.account import Account
 from sqlalchemy.orm import Session
-from test_casdoor_local_http_extend import (
+from tests.unit_tests.controllers.console.auth.test_casdoor_local_http_extend import (
     PREFIX,
     assert_fixed,
     begin,
@@ -14,7 +14,7 @@ from test_casdoor_local_http_extend import (
     old_cookies,
 )
 
-pytest_plugins = ("test_casdoor_local_http_extend",)
+pytest_plugins = ("tests.unit_tests.controllers.console.auth.test_casdoor_local_http_extend",)
 
 
 def test_partial_session_cookie_write_is_discarded_on_setter_failure(mounted, monkeypatch):

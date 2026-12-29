@@ -5,9 +5,9 @@ import sqlalchemy as sa
 from core.casdoor.ownership import MAX_SNAPSHOT_BYTES, OwnershipDecision
 from models.casdoor_extend import CasdoorManagedMembershipExtend as History
 from repositories.casdoor_membership_repository_extend import CasdoorMembershipConflict
-from test_casdoor_membership_i11c_bounded_history import old_history
-from test_casdoor_membership_repository_extend import inspect, register
-from test_casdoor_membership_repository_extend import storage as storage_fixture
+from tests.unit_tests.repositories.test_casdoor_membership_i11c_bounded_history import old_history
+from tests.unit_tests.repositories.test_casdoor_membership_repository_extend import inspect, register
+from tests.unit_tests.repositories.test_casdoor_membership_repository_extend import storage as storage_fixture
 
 storage = storage_fixture
 

@@ -10,6 +10,10 @@ from uuid import UUID, uuid4
 
 import pytest
 import sqlalchemy as sa
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from configs import dify_config
 from core.casdoor.admission import AdmissionAction as Action
 from core.casdoor.admission import AdmissionContext, AdmissionPlan
 from core.casdoor.admission import SharedOwnerRequirement as Owner
@@ -22,6 +26,7 @@ from models.casdoor_extend import CasdoorIdentityExtend as Identity
 from models.casdoor_extend import CasdoorIntegrationExtend as Integration
 from models.casdoor_extend import CasdoorNamespaceExtend as Namespace
 from models.casdoor_extend import CasdoorNamespaceLifecycle
+from models.human_input_v2 import HumanInputContactIdentity
 from repositories.account_activation_repository import SQLAlchemyAccountActivationRepository
 from repositories.casdoor_account_preflight_repository_extend import (
     AccountCollisionUnknown,
@@ -34,20 +39,17 @@ from repositories.casdoor_identity_repository_extend import (
     CasdoorIdentityRepository,
     VerifiedIdentityKey,
 )
-from services import account_service
 from services.account_activation_service import AccountActivationService, FrozenAccountError
+from services.account_errors import SeatsLimitExceededError
 from services.casdoor_login_account_service_extend import CasdoorLoginAccountService
 from services.entities.account_activation_entities import AccountSetup
-from services.errors.account import SeatsLimitExceededError
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
 
 
 @pytest.fixture
-def env(tmp_path, monkeypatch):
+def env(tmp_path, account_domain, monkeypatch):
     engine = sa.create_engine(f"sqlite:///{tmp_path / 'login.sqlite'}")
     metadata = sa.MetaData()
-    for model in (Account, Quota, Integration, Namespace, Revision, Identity):
+    for model in (Account, HumanInputContactIdentity, Quota, Integration, Namespace, Revision, Identity):
         table = model.__table__.to_metadata(metadata)
         for column in table.columns:
             if column.server_default is not None and str(column.server_default.arg) == "CURRENT_TIMESTAMP(0)":
@@ -106,26 +108,24 @@ def env(tmp_path, monkeypatch):
         eligibility.get_freeze_type.side_effect = eligible
         activation = AccountActivationService(
             tokens=tokens,
+            capacity=Mock(),
+            invitation_admission=Mock(),
             accounts=SQLAlchemyAccountActivationRepository(None),
             workspace_policy=policy,
             eligibility=eligibility,
             membership_cache=cache,
             member_access_sync=sync,
         )
-        features, billing = Mock(), Mock()
-
         def license_check():
             assert not session.in_transaction(), "shared seat eligibility inside caller UoW"
             return True
 
-        features.get_license.return_value.seats.is_available.side_effect = license_check
-        billing.is_email_in_freeze.side_effect = lambda email: eligible(email) or False
-        monkeypatch.setattr(account_service, "SystemFeatureService", features)
-        monkeypatch.setattr(account_service, "BillingService", billing)
-        monkeypatch.setattr(account_service.dify_config, "DEPLOYMENT_EDITION", DeploymentEdition.CLOUD)
-        monkeypatch.setattr(account_service.dify_config, "ACCOUNT_TOTAL_QUOTA", Decimal("15"))
-        service = CasdoorLoginAccountService(activation=activation)
-        yield session, context, key, service, effects, features, billing
+        account_domain.policy.has_account_capacity.side_effect = license_check
+        account_domain.policy.get_email_freeze_type.side_effect = eligible
+        monkeypatch.setattr(dify_config, "DEPLOYMENT_EDITION", DeploymentEdition.CLOUD)
+        monkeypatch.setattr(dify_config, "ACCOUNT_TOTAL_QUOTA", Decimal("15"))
+        service = CasdoorLoginAccountService(activation=activation, lifecycle=account_domain.accounts)
+        yield session, context, key, service, effects, account_domain.policy
         for effect in (tokens, policy, cache, sync):
             assert effect.mock_calls == []
     engine.dispose()
@@ -219,14 +219,14 @@ def counts(engine):
 
 
 def test_new_original_owners_stable_uuid_one_quota_and_no_transaction_ownership(env, monkeypatch):
-    session, _, _, _, effects, features, billing = env
+    session, _, _, _, effects, policy = env
     setup_owner = Mock(wraps=SQLAlchemyAccountActivationRepository.persist_account_setup)
     monkeypatch.setattr(SQLAlchemyAccountActivationRepository, "persist_account_setup", setup_owner)
     prepared = prepare(env)
-    original_id = prepared._shared.account_id
+    original_id = prepared._shared.id
     assert prepared.account_id == UUID(original_id)
-    features.get_license.return_value.seats.is_available.assert_called_once()
-    billing.is_email_in_freeze.assert_called_once_with("new@example.test")
+    policy.has_account_capacity.assert_called_once()
+    policy.get_email_freeze_type.assert_called_once_with("new@example.test")
     effects[2].get_freeze_type.assert_not_called()
     with session.begin():
         with monkeypatch.context() as patch:
@@ -285,7 +285,7 @@ def test_new_failure_rolls_back_every_owner_and_requires_reprepare(env, monkeypa
 @pytest.mark.parametrize("status", [AccountStatus.PENDING, AccountStatus.UNINITIALIZED, AccountStatus.ACTIVE])
 @pytest.mark.parametrize("marker", [None, datetime(2020, 1, 2)])
 def test_bound_owner_selection_rollback_retry_preserves_quota_and_metadata(env, monkeypatch, status, marker):
-    session, _, _, _, effects, features, billing = env
+    session, _, _, _, effects, policy = env
     account, identity = seed(env, status, marker)
     aid, iid = account.id, identity.id
     action = (
@@ -321,8 +321,8 @@ def test_bound_owner_selection_rollback_retry_preserves_quota_and_metadata(env, 
         assert reader.get(Identity, iid).remote_email == "old-remote@example.test"
     assert setup_owner.call_count == (2 if marker is None else 0)
     assert effects[2].get_freeze_type.call_count == (0 if action is Action.USE_BOUND else 2)
-    features.get_license.assert_not_called()
-    billing.is_email_in_freeze.assert_not_called()
+    policy.has_account_capacity.assert_not_called()
+    policy.get_email_freeze_type.assert_not_called()
 
 
 @pytest.mark.parametrize("defect", ["missing", "nested", "new", "dirty", "deleted", "failed"])
@@ -366,7 +366,7 @@ def test_private_preparation_identity_owner_deadline_and_attempt_guards(env, def
     session, context, key, service, *_ = env
     prepared = prepare(env)
     bad = copy(prepared) if defect == "copy" else replace(prepared) if defect == "replace" else prepared
-    receiver = CasdoorLoginAccountService(activation=service._activation) if defect == "foreign" else service
+    receiver = CasdoorLoginAccountService(activation=service._activation, lifecycle=service._lifecycle) if defect == "foreign" else service
     if defect == "expired":
         monkeypatch.setattr(
             "services.casdoor_login_account_service_extend.time.monotonic", lambda: prepared.deadline + 1
@@ -406,7 +406,7 @@ def test_invalid_plan_or_preflight_rejects_before_any_shared_eligibility(env, de
         plan = replace(plan, setup=AccountSetup("Ready", "bogus", "UTC"))
     with pytest.raises(AccountPreflightConflict):
         env[3]._prepare_login(plan=plan, preflight=snapshot, deadline=monotonic() + 40, **kwargs)
-    env[5].get_license.assert_not_called()
+    env[5].has_account_capacity.assert_not_called()
     env[4][2].get_freeze_type.assert_not_called()
 
 
@@ -497,7 +497,7 @@ def test_new_current_preflight_rechecks_absence_and_complete_collision_scan(env,
 
 def test_shared_freeze_and_seat_denials_are_not_bypassed(env):
     plan, snapshot = inputs(env)
-    env[5].get_license.return_value.seats.is_available.side_effect = lambda: False
+    env[5].has_account_capacity.side_effect = lambda: False
     with pytest.raises(SeatsLimitExceededError):
         env[3]._prepare_login(plan=plan, preflight=snapshot, deadline=monotonic() + 40)
     seed(env)
@@ -554,7 +554,7 @@ def test_invalid_deadline_rejected_before_eligibility(env, deadline):
     plan, snapshot = inputs(env)
     with pytest.raises(AccountPreflightConflict):
         env[3]._prepare_login(plan=plan, preflight=snapshot, deadline=deadline)
-    env[5].get_license.assert_not_called()
+    env[5].has_account_capacity.assert_not_called()
 
 
 def test_eligibility_outlasting_attempt_does_not_issue_receipt(env, monkeypatch):
@@ -566,8 +566,27 @@ def test_eligibility_outlasting_attempt_does_not_issue_receipt(env, monkeypatch)
         monkeypatch.setattr("services.casdoor_login_account_service_extend.time.monotonic", lambda: deadline + 1)
         return True
 
-    env[5].get_license.return_value.seats.is_available.side_effect = slow_eligibility
+    env[5].has_account_capacity.side_effect = slow_eligibility
     with pytest.raises(AccountPreflightConflict):
         env[3]._prepare_login(plan=plan, preflight=snapshot, deadline=deadline)
     assert len(env[3]._issued) == 0
     assert counts(env[0].bind) == (0, 0, 0)
+
+
+def test_raw_account_pending_write_and_rolled_back_receipt_cannot_authorize_login(env):
+    session, context, key, service, *_ = env
+    raw = Account(name="Raw", email="new@example.test")
+    receipt = prepare(env)
+    with session.begin(), pytest.raises(AccountPreflightConflict):
+        service.persist_login_account(raw, session=session, context=context, key=key)
+    with pytest.raises(AccountPreflightConflict), session.begin():
+        session.add(raw)
+        persist(env, receipt)
+    assert receipt._consumed
+    receipt = prepare(env)
+    session.begin()
+    persist(env, receipt)
+    session.rollback()
+    with session.begin(), pytest.raises(AccountPreflightConflict):
+        persist(env, receipt)
+    assert counts(session.bind) == (0, 0, 0)

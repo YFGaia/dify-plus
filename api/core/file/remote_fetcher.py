@@ -152,10 +152,7 @@ def _parse_signed_file_path(path: str) -> _SignedFileUrl | None:
     upload_match = _UPLOAD_FILE_PATH_PATTERN.match(path)
     if upload_match:
         preview_kind: Literal["file-preview", "image-preview"]
-        if upload_match.group("preview_kind") == "image-preview":
-            preview_kind = "image-preview"
-        else:
-            preview_kind = "file-preview"
+        preview_kind = "image-preview" if upload_match.group("preview_kind") == "image-preview" else "file-preview"
 
         return _SignedFileUrl(
             file_id=upload_match.group("file_id"),
@@ -542,7 +539,7 @@ def fetch_bounded_external_file(url_supplier: Callable[[], str], expires_at: flo
         return BoundedExternalFile("rejected", "expired")
     if not (dify_config.SSRF_PROXY_ALL_URL or (dify_config.SSRF_PROXY_HTTP_URL and dify_config.SSRF_PROXY_HTTPS_URL)):
         return BoundedExternalFile("rejected", "proxy_required")
-    if ssrf_proxy._DEADLINE_RUNTIME_VERSIONS != ("0.28.1", "1.0.9", "4.14.1"):
+    if ssrf_proxy._DEADLINE_RUNTIME_VERSIONS != ("0.28.1", "1.0.9", "4.14.2"):
         return BoundedExternalFile("rejected", "runtime_unsupported")
     try:
         asyncio.get_running_loop()
@@ -557,7 +554,7 @@ def fetch_bounded_external_file(url_supplier: Callable[[], str], expires_at: flo
     try:
         # Pin the inspected APIs. Missing/incompatible SDKs fail before decrypt,
         # without changing the behavior of the legacy remote-file API.
-        if version("sentry-sdk") != "2.57.0" or version("opentelemetry-instrumentation") != "0.65b0":
+        if version("sentry-sdk") != "2.57.0" or version("opentelemetry-instrumentation") != "0.66b2":
             return outcome
         import sentry_sdk
         from opentelemetry.instrumentation.utils import suppress_http_instrumentation

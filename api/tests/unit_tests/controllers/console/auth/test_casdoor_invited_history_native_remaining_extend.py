@@ -12,31 +12,37 @@ from uuid import UUID
 
 import pytest
 import sqlalchemy as sa
+from sqlalchemy.orm import Session, sessionmaker
+
 from core.helper import ssrf_proxy
+from machinery.context import RequestContext
 from models.account import Account, AccountIntegrate, AccountStatus, Tenant
 from models.casdoor_extend import CasdoorIdentityExtend, CasdoorManagedMembershipExtend
 from models.invitation_authority_extend import InvitationAuthorityIssuanceExtend
 from repositories.account_activation_repository import (
     SQLAlchemyAccountActivationRepository,
 )
-from services import account_adapters as adapters
-from services import account_service
+from repositories.workspace.workspace_repository import WorkspaceRepository
+from services.account import adapters
+from services.account.adapters import RedisInvitationTokenStore
 from services.account_activation_service import AccountActivationService
-from services.account_adapters import RedisInvitationTokenStore
-from services.account_service import RegisterService, TenantService
-from sqlalchemy.orm import Session
-from test_casdoor_cross_namespace_adoption_flow_extend import create_adoption, ordinary
-from test_casdoor_identity_action_flow_extend import begin as link_begin
-from test_casdoor_identity_action_flow_extend import complete as link_complete
-from test_casdoor_invited_local_http_extend import initialization_wire
-from test_casdoor_invited_local_recovery_http_extend import finish, new_attempt
-from test_casdoor_local_lifecycle_flow_extend import lifecycle as original_lifecycle
-from test_casdoor_local_lifecycle_flow_extend import review, send
-from test_gateway import response
-from test_invitation_publication_transport_extend import Wire, client_for, resp
-from test_invitation_token_consumption_extend import FakeRedis as InvitationRedis
+from services.workspace import gateways
+from tests.unit_tests.controllers.console.auth.test_casdoor_invited_local_http_extend import initialization_wire
+from tests.unit_tests.controllers.console.auth.test_casdoor_invited_local_recovery_http_extend import (
+    finish,
+    new_attempt,
+)
+from tests.unit_tests.core.casdoor.test_gateway import response
+from tests.unit_tests.services.test_casdoor_cross_namespace_adoption_flow_extend import create_adoption, ordinary
+from tests.unit_tests.services.test_casdoor_identity_action_flow_extend import begin as link_begin
+from tests.unit_tests.services.test_casdoor_identity_action_flow_extend import complete as link_complete
+from tests.unit_tests.services.test_casdoor_local_lifecycle_flow_extend import lifecycle as original_lifecycle
+from tests.unit_tests.services.test_casdoor_local_lifecycle_flow_extend import review, send
+from tests.unit_tests.services.test_invitation_issuance_extend import invitation_service
+from tests.unit_tests.services.test_invitation_publication_transport_extend import Wire, client_for, resp
+from tests.unit_tests.services.test_invitation_token_consumption_extend import FakeRedis as InvitationRedis
 
-pytest_plugins = ("test_casdoor_local_lifecycle_flow_extend",)
+pytest_plugins = ("tests.unit_tests.services.test_casdoor_local_lifecycle_flow_extend",)
 lifecycle = original_lifecycle
 
 
@@ -56,7 +62,7 @@ def public_invitation(d, monkeypatch, *, account=None):
         tenant.id = str(UUID(int=300))
         session.add_all((owner, tenant))
         session.flush()
-        TenantService.persist_tenant_member(tenant, owner, session, "owner")
+        WorkspaceRepository.persist_tenant_member(tenant.id, owner.id, session, "owner")
         owner_id = owner.id
     invitation = InvitationRedis(prefix=f.redis._get_prefix())
     invitation.entries.clear()
@@ -70,18 +76,13 @@ def public_invitation(d, monkeypatch, *, account=None):
     wire = NativeWire()
     wrapper, raw, pool = client_for(wire, monkeypatch)
     monkeypatch.setattr(wrapper, "_get_prefix", f.redis._get_prefix)
-    monkeypatch.setattr(account_service, "redis_client", wrapper)
     mail = []
-    monkeypatch.setattr(account_service.send_invite_member_mail_task, "delay", lambda **kwargs: mail.append(kwargs))
-    with Session(f.local.engine) as session:
-        token = RegisterService.invite_new_member(
-            session.get(Tenant, str(UUID(int=300))),
-            account.email,
-            "en-US",
-            "editor",
-            inviter=session.get(Account, owner_id),
-            session=session,
-        )
+    monkeypatch.setattr(gateways.send_invite_member_mail_task, "delay", lambda **kwargs: mail.append(kwargs))
+    token = (
+        invitation_service(sessionmaker(f.local.engine), wrapper, monkeypatch)
+        .invite(RequestContext("invite", None, owner_id, str(UUID(int=300))), account.email, "en-US", "editor")
+        .token
+    )
     assert len(mail) == 1 and mail[0]["token"] == token
     frame = next(frame for frame in wire.frames if frame[0] == b"EVAL")
     invitation.entries[frame[3]] = ("string", wire.value, wire.ttl)
@@ -93,14 +94,19 @@ def public_invitation(d, monkeypatch, *, account=None):
         return original_eval(script, numkeys, *args)
 
     def get(key):
-        return invitation.get(key) if "member_invite:token:" in key else original_get(key)
+        if "member_invite:token:" in key:
+            return invitation.get(key)
+        return wrapper.get(key) if "member_invite:" in key else original_get(key)
 
     monkeypatch.setattr(f.redis, "eval", evaluate)
     monkeypatch.setattr(f.redis, "get", get)
+    monkeypatch.setattr(f.redis, "zrangebyscore_withscores", wrapper.zrangebyscore_withscores, raising=False)
     monkeypatch.setattr(f.redis, "_require_client", wrapper._require_client, raising=False)
     effects = [Mock() for _ in range(4)]
     effects[1].get_freeze_type.return_value = None
     activation = AccountActivationService(
+        invitation_admission=Mock(),
+        capacity=Mock(),
         tokens=RedisInvitationTokenStore(redis=f.redis),
         accounts=SQLAlchemyAccountActivationRepository(f.service._session_factory),
         workspace_policy=effects[0],
@@ -227,10 +233,10 @@ def test_actual_save_diagnostic_activate_default_mapped_role_then_public_invitat
     import json
 
     from core.casdoor.configuration import RoleRef, WorkspaceRoleMapping
-    from test_casdoor_diagnostic_flow_extend import begin as diagnostic_begin
-    from test_casdoor_diagnostic_flow_extend import complete as diagnostic_complete
-    from test_casdoor_identity_action_flow_extend import reviewed_reauth
-    from test_casdoor_local_http_extend import begin as ordinary_begin
+    from tests.unit_tests.controllers.console.auth.test_casdoor_local_http_extend import begin as ordinary_begin
+    from tests.unit_tests.services.test_casdoor_diagnostic_flow_extend import begin as diagnostic_begin
+    from tests.unit_tests.services.test_casdoor_diagnostic_flow_extend import complete as diagnostic_complete
+    from tests.unit_tests.services.test_casdoor_identity_action_flow_extend import reviewed_reauth
 
     d = lifecycle
     snapshot = d.services.casdoor_configuration.get(d.actor)
@@ -279,10 +285,10 @@ def test_actual_native_same_role_reason_change_then_public_invitation(lifecycle,
 
     from core.casdoor.configuration import RoleRef, WorkspaceRoleMapping
     from libs.token import _real_cookie_name
-    from test_casdoor_diagnostic_flow_extend import begin as diagnostic_begin
-    from test_casdoor_diagnostic_flow_extend import complete as diagnostic_complete
-    from test_casdoor_identity_action_flow_extend import reviewed_reauth
-    from test_casdoor_local_http_extend import begin as ordinary_begin
+    from tests.unit_tests.controllers.console.auth.test_casdoor_local_http_extend import begin as ordinary_begin
+    from tests.unit_tests.services.test_casdoor_diagnostic_flow_extend import begin as diagnostic_begin
+    from tests.unit_tests.services.test_casdoor_diagnostic_flow_extend import complete as diagnostic_complete
+    from tests.unit_tests.services.test_casdoor_identity_action_flow_extend import reviewed_reauth
 
     d = lifecycle
     ref = RoleRef(organization="Org", name="operators")
@@ -325,8 +331,9 @@ def test_actual_native_same_role_reason_change_then_public_invitation(lifecycle,
     activate(not initial_mapping)
     case = public_invitation(d, monkeypatch, account=account)
     if fault is not None:
-        from models.casdoor_extend import CasdoorAuditExtend
         from sqlalchemy.orm import SessionTransaction
+
+        from models.casdoor_extend import CasdoorAuditExtend
 
         flush, commit, lost = Session.flush, SessionTransaction.commit, []
 

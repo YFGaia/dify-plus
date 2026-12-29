@@ -11,11 +11,11 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.exc import IntegrityError
 
-pytest_plugins = ("test_casdoor_profile_repository_extend",)
+pytest_plugins = ("tests.unit_tests.repositories.test_casdoor_profile_repository_extend",)
 
 
 @pytest.mark.parametrize("fail_audit", [False, True])
-def test_b2_create_with_profile_disabled_has_no_second_name_write(storage, monkeypatch, fail_audit):
+def test_b2_create_with_profile_disabled_has_no_second_name_write(storage, monkeypatch, fail_audit, account_domain):
     """Compose actual B2 setup, generation allocation and profile on one SQLite root."""
     from core.casdoor.admission import (
         AdmissionAction,
@@ -42,7 +42,7 @@ def test_b2_create_with_profile_disabled_has_no_second_name_write(storage, monke
     from repositories.casdoor_account_preflight_repository_extend import CasdoorAccountPreflightRepository
     from repositories.casdoor_generation_repository_extend import CasdoorGenerationRepository
     from repositories.casdoor_identity_repository_extend import VerifiedIdentityKey
-    from services import account_service
+    from configs import dify_config
     from services.account_activation_service import AccountActivationService
     from services.casdoor_login_account_service_extend import CasdoorLoginAccountService
     from tests.unit_tests.core.casdoor import test_configuration_repository_extend as configuration
@@ -83,12 +83,11 @@ def test_b2_create_with_profile_disabled_has_no_second_name_write(storage, monke
                 )
             )
 
-    features = Mock()
-    features.get_license.return_value.seats.is_available.return_value = True
-    monkeypatch.setattr(account_service, "SystemFeatureService", features)
-    monkeypatch.setattr(account_service.dify_config, "DEPLOYMENT_EDITION", DeploymentEdition.COMMUNITY)
-    monkeypatch.setattr(account_service.dify_config, "ACCOUNT_TOTAL_QUOTA", Decimal(15))
+    monkeypatch.setattr(dify_config, "DEPLOYMENT_EDITION", DeploymentEdition.COMMUNITY)
+    monkeypatch.setattr(dify_config, "ACCOUNT_TOTAL_QUOTA", Decimal(15))
     activation = AccountActivationService(
+        invitation_admission=Mock(),
+        capacity=Mock(),
         tokens=Mock(),
         accounts=SQLAlchemyAccountActivationRepository(None),
         workspace_policy=Mock(),
@@ -96,7 +95,7 @@ def test_b2_create_with_profile_disabled_has_no_second_name_write(storage, monke
         membership_cache=Mock(),
         member_access_sync=Mock(),
     )
-    b2 = CasdoorLoginAccountService(activation=activation)
+    b2 = CasdoorLoginAccountService(activation=activation, lifecycle=account_domain.accounts)
     key = VerifiedIdentityKey(context.namespace_id, context.issuer, context.organization, context.subject)
     remote = VerifiedProfile(context.subject, "off@example.test", True, " Setup Owned Name ", None, None)
     setup = resolve_initial_setup(remote, local_email=remote.email, request_language="en-US", request_timezone="UTC")

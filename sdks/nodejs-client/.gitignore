@@ -31,13 +31,12 @@ pnpm-debug.log*
 # TypeScript
 *.tsbuildinfo
 
-# Lock files (use pnpm-lock.yaml in CI if needed)
+# Lock files
 package-lock.json
 yarn.lock
+pnpm-lock.yaml
 
 # Misc
 *.pem
 *.tgz
-
-# pmpm
-pnpm-lock.yaml
+.vitest/

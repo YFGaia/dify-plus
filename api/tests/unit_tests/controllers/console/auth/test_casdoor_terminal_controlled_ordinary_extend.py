@@ -3,12 +3,12 @@
 from urllib.parse import urlsplit
 
 import pytest
-from test_casdoor_invited_history_http_extend import ordinary_then_invited as original_case
-from test_casdoor_invited_history_remaining_http_extend import prepare_domain
-from test_casdoor_invited_local_recovery_http_extend import finish, new_attempt
-from test_casdoor_local_http_extend import begin, callback, mounted as original_mounted
+from tests.unit_tests.controllers.console.auth.test_casdoor_invited_history_http_extend import ordinary_then_invited as original_case
+from tests.unit_tests.controllers.console.auth.test_casdoor_invited_history_remaining_http_extend import prepare_domain
+from tests.unit_tests.controllers.console.auth.test_casdoor_invited_local_recovery_http_extend import finish, new_attempt
+from tests.unit_tests.controllers.console.auth.test_casdoor_local_http_extend import begin, callback, mounted as original_mounted
 
-pytest_plugins = ("test_casdoor_local_http_service_extend",)
+pytest_plugins = ("tests.unit_tests.services.test_casdoor_local_http_service_extend",)
 ordinary_then_invited = original_case
 mounted = original_mounted
 
@@ -68,7 +68,7 @@ def test_actual_d_commit_unknown_then_recovery_and_two_ordinary(ordinary_then_in
 @pytest.mark.parametrize("ordinary_then_invited", ["public-new-workspace"], indirect=True)
 @pytest.mark.parametrize("manual_role", ["editor", "owner"])
 def test_actual_manual_override_and_owner_remain_through_two_ordinary(ordinary_then_invited, monkeypatch, manual_role):
-    from test_casdoor_invited_history_remaining_http_extend import (
+    from tests.unit_tests.controllers.console.auth.test_casdoor_invited_history_remaining_http_extend import (
         test_actual_changed_signed_target_preserves_manual_override_and_owner,
     )
     from sqlalchemy.orm import Session

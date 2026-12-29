@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vite-plus/test'
 import {
   zCasdoorDraftDiagnosticPreviewResponse,
   zCasdoorTestLoginResponse,
-} from './generated/api/console/system-manage-extend/zod.gen'
+} from './generated/api/console/system-manage-extend/zod.gen.ts'
 
 const revisionId = '11111111-1111-4111-8111-111111111111'
 const namespaceId = '22222222-2222-4222-8222-222222222222'

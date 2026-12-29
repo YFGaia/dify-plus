@@ -1,5 +1,3 @@
-'use client'
-
 // Extend: permission bits come from the generated current workspace summary.
 // Until a valid summary is available, the initial state grants neither bit.
 import { atom, useAtomValue } from 'jotai'

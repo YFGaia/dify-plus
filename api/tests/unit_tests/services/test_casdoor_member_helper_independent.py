@@ -7,8 +7,8 @@ from sqlalchemy import func, select
 
 from enums import DeploymentEdition
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole
-from services import account_service
-from services.account_service import TenantService
+from repositories.workspace.workspace_repository import WorkspaceRepository
+from services.workspace import gateways
 
 
 def _count(session, model):
@@ -31,7 +31,7 @@ def test_persist_member_flush_is_invisible_to_reader_and_outer_rollback_removes_
 
         def flush_then_abort():
             with writer.begin():
-                persisted = TenantService.persist_tenant_member(tenant, account, writer)
+                persisted = WorkspaceRepository.persist_tenant_member(tenant.id, account.id, writer, "normal")
                 assert persisted.membership_created is True
                 assert persisted.join.role == TenantAccountRole.NORMAL
                 with sqlite_session_factory() as reader:
@@ -48,12 +48,12 @@ def test_persist_member_flush_is_invisible_to_reader_and_outer_rollback_removes_
             assert _count(reader, TenantAccountJoin) == 0
 
 
-def test_legacy_wrapper_commits_before_cache_and_dispatches_original_task(
-    sqlite_session_factory, config_overrides, monkeypatch
+def test_public_join_commits_before_cache_and_dispatches_original_task(
+    sqlite_session_factory, config_overrides, monkeypatch, application_service_graph
 ):
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, RBAC_ENABLED=True)
     billing = MagicMock()
-    monkeypatch.setattr(account_service, "BillingService", billing)
+    monkeypatch.setattr(gateways, "BillingService", billing)
     import tasks.initialize_created_app_rbac_access_task as rbac_tasks
 
     delay = MagicMock()
@@ -84,14 +84,15 @@ def test_legacy_wrapper_commits_before_cache_and_dispatches_original_task(
 
         billing.clean_billing_info_cache.side_effect = inspect_committed_cache_key
         delay.side_effect = inspect_task
-        result = TenantService.create_tenant_member(
-            tenant,
-            account,
-            writer,
+        result = application_service_graph.workspaces.members.join_member(
+            workspace_id=tenant.id,
+            account_id=account.id,
+            email=account.email,
+            role=TenantAccountRole.NORMAL,
             operator_account_id="independent-operator",
         )
 
-        assert isinstance(result, TenantAccountJoin)
+        assert (result.workspace_id, result.account_id) == (tenant.id, account.id)
         assert result.role == TenantAccountRole.NORMAL
         billing.clean_billing_info_cache.assert_called_once_with(tenant.id)
         delay.assert_called_once_with(str(tenant.id), str(account.id), operator_account_id="independent-operator")

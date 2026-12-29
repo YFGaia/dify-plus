@@ -17,8 +17,12 @@ from models.casdoor_extend import (
     CasdoorNamespaceExtend,
     CasdoorSyncIntentExtend,
 )
-from services import account_service
-from services.account_service import AccountService, TenantService
+from models.human_input_v2 import HumanInputContactIdentity
+from repositories.account.repository import SQLAlchemyAccountRepository
+from repositories.workspace.workspace_repository import WorkspaceRepository
+from services.account import adapters
+from services.errors.workspace import WorkspaceAlreadyHasOwnerError
+from services.workspace import gateways
 
 
 @pytest.fixture(autouse=True)
@@ -30,10 +34,25 @@ def dependencies(monkeypatch, config_overrides):
     features = MagicMock()
     features.get_license.return_value.seats.is_available.return_value = True
     delay = MagicMock()
-    monkeypatch.setattr(account_service, "BillingService", billing)
-    monkeypatch.setattr(account_service, "SystemFeatureService", features)
+    monkeypatch.setattr(gateways, "BillingService", billing)
+    monkeypatch.setattr(adapters, "SystemFeatureService", features)
     monkeypatch.setattr(rbac_tasks.sync_joined_workspace_member_rbac_access_task, "delay", delay)
     return billing, features, delay
+
+
+@pytest.fixture
+def join_member(application_service_graph):
+    """Join persisted accounts through the public service and its post-commit gateway."""
+    def join(tenant, account, role="normal", operator=None):
+        return application_service_graph.workspaces.members.join_member(
+            workspace_id=tenant.id,
+            account_id=account.id,
+            email=account.email,
+            role=TenantAccountRole(role),
+            operator_account_id=operator,
+        )
+
+    return join
 
 
 def _count(session, model):
@@ -60,9 +79,8 @@ def test_helper_flushes_default_join_without_committing_or_any_postcommit_effect
     create_workspace = MagicMock()
     monkeypatch.setattr(sqlite_session, "commit", commit)
     monkeypatch.setattr(sqlite_session, "rollback", rollback)
-    monkeypatch.setattr(TenantService, "create_tenant", create_workspace)
-    monkeypatch.setattr(TenantService, "create_owner_tenant", create_workspace)
-    result = TenantService.persist_tenant_member(tenant, account, sqlite_session)
+    monkeypatch.setattr(WorkspaceRepository, "provision", create_workspace)
+    result = WorkspaceRepository.persist_tenant_member(tenant.id, account.id, sqlite_session, "normal")
     assert result.membership_created is True
     assert result.join.role == TenantAccountRole.NORMAL
     assert result.join.current is False
@@ -88,7 +106,7 @@ def test_helper_reuses_existing_join_and_role_change_is_rolled_back(sqlite_sessi
     )
     sqlite_session.add(existing)
     sqlite_session.commit()
-    result = TenantService.persist_tenant_member(tenant, account, sqlite_session, "editor")
+    result = WorkspaceRepository.persist_tenant_member(tenant.id, account.id, sqlite_session, "editor")
     assert result.join is existing
     assert result.membership_created is False
     assert existing.role == TenantAccountRole.EDITOR
@@ -101,14 +119,19 @@ def test_helper_reuses_existing_join_and_role_change_is_rolled_back(sqlite_sessi
     dependencies[2].assert_not_called()
 
 
-@pytest.mark.parametrize("method", ["persist_tenant_member", "create_tenant_member"])
-def test_original_owner_uniqueness_check_rejects_even_existing_owner_reentry(method, sqlite_session, dependencies):
+def test_owner_uniqueness_rejects_public_reentry_and_second_owner(sqlite_session, dependencies, join_member):
     tenant, account = _seed(sqlite_session)
     owner = TenantAccountJoin(tenant_id=tenant.id, account_id=account.id, role=TenantAccountRole.OWNER)
     sqlite_session.add(owner)
     sqlite_session.commit()
-    with pytest.raises(Exception, match="Tenant already has an owner"):
-        getattr(TenantService, method)(tenant, account, sqlite_session, "owner")
+    with pytest.raises(WorkspaceAlreadyHasOwnerError, match="Tenant already has an owner"):
+        join_member(tenant, account, "owner")
+    other = Account(name="Another", email="other@example.test", status=AccountStatus.ACTIVE)
+    sqlite_session.add(other)
+    sqlite_session.commit()
+    with pytest.raises(WorkspaceAlreadyHasOwnerError, match="Tenant already has an owner"):
+        WorkspaceRepository.persist_tenant_member(tenant.id, other.id, sqlite_session, "owner")
+    sqlite_session.rollback()
     assert owner.role == TenantAccountRole.OWNER
     assert _count(sqlite_session, TenantAccountJoin) == 1
     dependencies[2].assert_not_called()
@@ -127,7 +150,7 @@ def test_helper_failure_leaves_rollback_to_caller(sqlite_session, dependencies, 
     event.listen(TenantAccountJoin, "before_insert", fail_join)
     try:
         with pytest.raises(RuntimeError, match="member insert failed"):
-            TenantService.persist_tenant_member(tenant, account, sqlite_session)
+            WorkspaceRepository.persist_tenant_member(tenant.id, account.id, sqlite_session, "normal")
         commit.assert_not_called()
         rollback.assert_not_called()
         dependencies[2].assert_not_called()
@@ -140,8 +163,8 @@ def test_helper_failure_leaves_rollback_to_caller(sqlite_session, dependencies, 
 
 @pytest.mark.parametrize("role", ["normal", "editor", "admin", "owner"])
 @pytest.mark.parametrize("existing", [False, True])
-def test_legacy_public_commits_before_cloud_cache_then_rbac_task(
-    role, existing, sqlite_session_factory, dependencies, config_overrides
+def test_public_commits_before_cloud_cache_then_rbac_task(
+    role, existing, sqlite_session_factory, dependencies, config_overrides, join_member
 ):
     billing, _, delay = dependencies
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
@@ -171,13 +194,14 @@ def test_legacy_public_commits_before_cloud_cache_then_rbac_task(
             assert kwargs == {"operator_account_id": "operator-1"}
             assert order == ["commit", "cache", "task"]
 
-        event.listen(session, "after_commit", committed)
+        event.listen(sqlite_session_factory, "after_commit", committed)
         billing.clean_billing_info_cache.side_effect = verify_cache
         delay.side_effect = verify_task
-        result = TenantService.create_tenant_member(tenant, account, session, role, operator_account_id="operator-1")
-        assert isinstance(result, TenantAccountJoin)
+        result = join_member(tenant, account, role, "operator-1")
+        assert (result.workspace_id, result.account_id) == (tenant.id, account.id)
         if existing:
-            assert result is previous
+            session.refresh(previous)
+            assert previous.role == TenantAccountRole(role)
         assert result.role == TenantAccountRole(role)
         assert order == (["commit", "cache"] if existing or role == "owner" else ["commit", "cache", "task"])
         if existing or role == "owner":
@@ -196,8 +220,8 @@ def test_legacy_public_commits_before_cloud_cache_then_rbac_task(
         (True, AccountStatus.PENDING, "admin", True, False),
     ],
 )
-def test_legacy_task_conditions_default_operator_and_existing_update(
-    rbac, status, role, existing, expected_task, sqlite_session_factory, dependencies, config_overrides
+def test_task_conditions_default_operator_and_existing_update(
+    rbac, status, role, existing, expected_task, sqlite_session_factory, dependencies, config_overrides, join_member
 ):
     billing, _, delay = dependencies
     config_overrides(RBAC_ENABLED=rbac)
@@ -208,12 +232,13 @@ def test_legacy_task_conditions_default_operator_and_existing_update(
             previous = TenantAccountJoin(tenant_id=tenant.id, account_id=account.id, role=TenantAccountRole.NORMAL)
             session.add(previous)
             session.commit()
-        result = TenantService.create_tenant_member(tenant, account, session, role)
-        if existing:
-            assert result is previous
+        result = join_member(tenant, account, role)
         assert result.role == TenantAccountRole(role)
         with sqlite_session_factory() as reader:
-            assert reader.get(TenantAccountJoin, result.id).role == TenantAccountRole(role)
+            row = reader.scalar(select(TenantAccountJoin).filter_by(tenant_id=tenant.id, account_id=account.id))
+            assert row.role == TenantAccountRole(role)
+            if existing:
+                assert row.id == previous.id
         assert _count(session, TenantAccountJoin) == 1
         if expected_task:
             delay.assert_called_once_with(str(tenant.id), str(account.id), operator_account_id=None)
@@ -223,18 +248,18 @@ def test_legacy_task_conditions_default_operator_and_existing_update(
 
 
 def test_public_commit_failure_does_not_dispatch_or_clean_cache(
-    sqlite_session, dependencies, config_overrides, monkeypatch
+    sqlite_session, sqlite_session_factory, dependencies, config_overrides, join_member
 ):
     tenant, account = _seed(sqlite_session)
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
     commit = MagicMock(side_effect=RuntimeError("caller commit failed"))
-    rollback = MagicMock(wraps=sqlite_session.rollback)
-    monkeypatch.setattr(sqlite_session, "commit", commit)
-    monkeypatch.setattr(sqlite_session, "rollback", rollback)
+    rollback = MagicMock()
+    event.listen(sqlite_session_factory, "before_commit", commit)
+    event.listen(sqlite_session_factory, "after_rollback", rollback)
     with pytest.raises(RuntimeError, match="caller commit failed"):
-        TenantService.create_tenant_member(tenant, account, sqlite_session)
+        join_member(tenant, account)
     commit.assert_called_once()
-    rollback.assert_not_called()  # Legacy public member owner has no automatic rollback.
+    rollback.assert_called_once()
     dependencies[0].clean_billing_info_cache.assert_not_called()
     dependencies[2].assert_not_called()
     sqlite_session.rollback()
@@ -243,7 +268,7 @@ def test_public_commit_failure_does_not_dispatch_or_clean_cache(
 
 @pytest.mark.parametrize("failed_effect", ["cache", "task"])
 def test_public_postcommit_failure_keeps_member_durable_and_preserves_effect_order(
-    failed_effect, sqlite_session_factory, dependencies, config_overrides
+    failed_effect, sqlite_session_factory, dependencies, config_overrides, join_member
 ):
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
     billing, _, delay = dependencies
@@ -252,7 +277,7 @@ def test_public_postcommit_failure_keeps_member_durable_and_preserves_effect_ord
     with sqlite_session_factory() as session:
         tenant, account = _seed(session)
         with pytest.raises(RuntimeError, match="postcommit failure"):
-            TenantService.create_tenant_member(tenant, account, session)
+            join_member(tenant, account)
     with sqlite_session_factory() as reader:
         row = reader.scalar(select(TenantAccountJoin).where(TenantAccountJoin.account_id == account.id))
         assert row is not None
@@ -264,7 +289,9 @@ def test_public_postcommit_failure_keeps_member_durable_and_preserves_effect_ord
         delay.assert_called_once_with(str(tenant.id), str(account.id), operator_account_id=None)
 
 
-def test_account_join_quota_identity_and_intent_roll_back_in_one_outer_transaction(sqlite_session, dependencies):
+def test_account_join_quota_identity_and_intent_roll_back_in_one_outer_transaction(
+    sqlite_session, dependencies, account_domain
+):
     tenant = Tenant(name="Pre-existing workspace")
     integration = CasdoorIntegrationExtend()
     sqlite_session.add_all([tenant, integration])
@@ -298,13 +325,20 @@ def test_account_join_quota_identity_and_intent_roll_back_in_one_outer_transacti
     )
     sqlite_session.add(revision)
     sqlite_session.commit()
-    prepared = AccountService.prepare_account_creation("new@example.test", "New", "en-US")
-    models = (Account, TenantAccountJoin, AccountMoneyExtend, CasdoorIdentityExtend, CasdoorSyncIntentExtend)
+    prepared = account_domain.accounts.prepare_account_creation("new@example.test", "New", "en-US")
+    models = (
+        Account,
+        HumanInputContactIdentity,
+        TenantAccountJoin,
+        AccountMoneyExtend,
+        CasdoorIdentityExtend,
+        CasdoorSyncIntentExtend,
+    )
 
     def provision_then_fail():
         with sqlite_session.begin():
-            account = AccountService.persist_account_creation(prepared, session=sqlite_session)
-            member = TenantService.persist_tenant_member(tenant, account, sqlite_session)
+            account = SQLAlchemyAccountRepository.add(prepared, session=sqlite_session)
+            member = WorkspaceRepository.persist_tenant_member(tenant.id, account.id, sqlite_session, "normal")
             assert member.membership_created
             identity = CasdoorIdentityExtend(
                 namespace_id=namespace.id,

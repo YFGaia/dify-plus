@@ -13,6 +13,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
 
+from sqlalchemy.orm import Session
+
 from configs import dify_config
 from core.casdoor.admission import AdmissionContext, decide_admission, local_account_email
 from core.casdoor.auth_transactions import AuthMode, ConsumedAuthTransaction
@@ -35,9 +37,7 @@ from repositories.casdoor_account_preflight_repository_extend import CasdoorAcco
 from repositories.casdoor_configuration_repository_extend import CasdoorConfigurationError
 from repositories.casdoor_identity_repository_extend import VerifiedIdentityKey
 from repositories.casdoor_login_scope_repository_extend import CasdoorLoginScopeRepository
-from sqlalchemy.orm import Session
-
-from services.account_login_adapters import RedisAccountSessionGateway
+from services.account.login_adapters import RedisAccountSessionGateway
 from services.casdoor_configuration_service_extend import CasdoorConfigurationService
 from services.casdoor_deployment_policy_service_extend import CasdoorDeploymentPolicyService
 from services.casdoor_local_login_finalization_service_extend import CasdoorLocalLoginFinalizationService
@@ -47,7 +47,7 @@ from services.casdoor_login_account_service_extend import CasdoorLoginAccountSer
 from services.casdoor_rp_logout_service_extend import RPLogoutTokenSnapshot
 from services.casdoor_session_service_extend import SessionProvenanceSeed
 from services.casdoor_signing_validator_service_extend import create_claims_validator
-from services.entities.account_login_entities import AuthTokenPair
+from services.entities.account_entities import AccountSessionTokens
 
 
 @dataclass(frozen=True, repr=False)
@@ -57,7 +57,7 @@ class _LocalLoginOutcome:
     persistence: LocalMembershipPersistence
     cleanup_released: bool
     local_outcome: str = "committed"
-    tokens: AuthTokenPair | None = None
+    tokens: AccountSessionTokens | None = None
     finalization_outcome: str = "not_started"
     token_outcome: str = "not_started"
     provenance: SessionProvenanceSeed | None = None
@@ -528,7 +528,7 @@ class CasdoorLocalLoginCoordinatorService:
                         float(bundle.identity.expires_at),
                         self._optional_rp_token(config, consumed, bundle, raw_tokens),
                     )
-                    if cleanup and type(tokens) is AuthTokenPair
+                    if cleanup and type(tokens) is AccountSessionTokens
                     else None,
                 )
             if not cleanup or pass_number == 1:

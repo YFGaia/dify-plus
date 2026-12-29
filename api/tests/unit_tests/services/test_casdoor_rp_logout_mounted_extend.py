@@ -6,10 +6,10 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from services.casdoor_rp_logout_service_extend import RP_CALLBACK_PATH
-from test_casdoor_diagnostic_flow_extend import MANAGEMENT, assert_source_unchanged, begin, complete, rows, send
-from test_casdoor_local_http_service_extend import counts
+from tests.unit_tests.services.test_casdoor_diagnostic_flow_extend import MANAGEMENT, assert_source_unchanged, begin, complete, rows, send
+from tests.unit_tests.services.test_casdoor_local_http_service_extend import counts
 
-pytest_plugins = ("test_casdoor_rp_logout_service_extend", "test_casdoor_diagnostic_flow_extend")
+pytest_plugins = ("tests.unit_tests.services.test_casdoor_rp_logout_service_extend", "tests.unit_tests.services.test_casdoor_diagnostic_flow_extend")
 
 
 @pytest.fixture

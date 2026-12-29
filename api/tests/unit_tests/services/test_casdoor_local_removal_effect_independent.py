@@ -1,20 +1,22 @@
 """Independent proof that a real later SQL failure remains caller-rollbackable."""
 
 import pytest
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+
 from enums import DeploymentEdition
 from models.account import Account, TenantAccountJoin
 from models.account_money_extend import AccountMoneyExtend
 from models.casdoor_extend import CasdoorIdentityExtend
 from models.dataset import Dataset
 from models.model import App
-from services.account_service import TenantService
-from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError
-
+from repositories.workspace.workspace_repository import WorkspaceMemberRemovalRepository
 from tests.unit_tests.services.test_casdoor_local_removal_effect_extend import seed, snapshot
 
 
-def test_public_removal_dataset_trigger_failure_rolls_back_prior_app_update(sqlite_session_factory, config_overrides):
+def test_repository_removal_dataset_trigger_failure_rolls_back_prior_app_update(
+    sqlite_session_factory, config_overrides
+):
     config_overrides(RBAC_ENABLED=False, DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
     protected = (Account, AccountMoneyExtend, CasdoorIdentityExtend)
     observed_models = (*protected, TenantAccountJoin, App, Dataset)
@@ -26,7 +28,7 @@ def test_public_removal_dataset_trigger_failure_rolls_back_prior_app_update(sqli
         owner_id = state.owner.id
         tenant_id = state.tenant.id
 
-        # A real SQLite trigger interrupts the public caller's second UPDATE.
+        # A real SQLite trigger interrupts the repository's second UPDATE.
         session.execute(
             text(
                 "CREATE TRIGGER fail_dataset_removal BEFORE UPDATE OF maintainer ON datasets "
@@ -34,7 +36,12 @@ def test_public_removal_dataset_trigger_failure_rolls_back_prior_app_update(sqli
             )
         )
         with pytest.raises(IntegrityError, match="injected dataset removal failure"):
-            TenantService.remove_member_from_tenant(state.tenant, state.member, state.owner, session=session)
+            WorkspaceMemberRemovalRepository(session).remove_member(
+                workspace_id=tenant_id,
+                account_id=member_id,
+                actor_account_id=owner_id,
+                require_privileged_operator=True,
+            )
 
         # SQLite preserved the first UPDATE inside the still-open root transaction.
         assert (
@@ -55,7 +62,7 @@ def test_public_removal_dataset_trigger_failure_rolls_back_prior_app_update(sqli
             == 1
         )
 
-        # The public service leaves transaction recovery to its caller.
+        # The transaction owner rolls back the entire failed operation.
         session.rollback()
 
     with sqlite_session_factory() as observer:

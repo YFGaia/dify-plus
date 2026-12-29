@@ -5,10 +5,9 @@ from types import SimpleNamespace
 import pytest
 import sqlalchemy as sa
 from flask import Flask
-from sqlalchemy.orm import scoped_session
 
 from controllers.console import bp as console_bp
-from controllers.console.workspace import rbac
+from controllers.console.workspace.rbac import members as rbac
 from models.account import TenantAccountJoin
 from models.casdoor_extend import CasdoorManagedMembershipExtend as History
 from models.casdoor_extend import CasdoorMembershipOwnership, CasdoorOperationState
@@ -20,8 +19,12 @@ from repositories.casdoor_manual_ownership_repository_extend import (
 )
 from tests.unit_tests.services.test_casdoor_manual_member_mutation_service_extend import (
     add_intent,
-    local_mode as local_mode_fixture,
     rows,
+)
+from tests.unit_tests.services.test_casdoor_manual_member_mutation_service_extend import (
+    local_mode as local_mode_fixture,
+)
+from tests.unit_tests.services.test_casdoor_manual_member_mutation_service_extend import (
     storage as storage_fixture,
 )
 
@@ -30,21 +33,17 @@ storage = storage_fixture
 
 
 @pytest.fixture
-def mounted(storage, monkeypatch):
+def mounted(storage, monkeypatch, rbac_domain):
     s = storage
     app = Flask(__name__)
     app.config.update(TESTING=True)
     app.register_blueprint(console_bp)
-    s.operator._current_tenant = s.workspace
+    s.operator.set_current_tenant_with_session(s.workspace, session=s.session)
+    s.session.commit()
     monkeypatch.setattr("libs.login.current_user", s.operator)
     monkeypatch.setattr("libs.login.check_csrf_token", lambda *args: None)
-    scoped = scoped_session(lambda: s.session)
-    monkeypatch.setattr(rbac, "db", SimpleNamespace(session=scoped))
-
-    @app.teardown_appcontext
-    def remove_request_session(error):
-        scoped.remove()
-
+    monkeypatch.setattr("controllers.console.wraps._is_setup_completed", lambda: True)
+    monkeypatch.setattr(rbac, "application_services", lambda: SimpleNamespace(rbac=rbac_domain.rbac))
     url = f"/console/api/workspaces/current/rbac/members/{s.account.id}/rbac-roles"
     rule = next(
         rule
@@ -88,6 +87,10 @@ def test_registered_route_exact_current_db_authorization_and_original_success_sh
     m.s.session.commit()
     before = rows(m.s, History), rows(m.s, TenantAccountJoin)
     response = m.client.put(m.url, json={"role_ids": [new_role]})
+    if allowed and new_role == target_role:
+        assert response.status_code == 400
+        assert before == (rows(m.s, History), rows(m.s, TenantAccountJoin))
+        return
     assert response.status_code == (200 if allowed else 403), response.get_json()
     if not allowed:
         assert response.get_json()["code"] == "forbidden"
@@ -108,7 +111,7 @@ def test_registered_route_self_actor_cannot_change_own_role(mounted):
     before = rows(m.s, History), rows(m.s, TenantAccountJoin)
     url = m.url.replace(m.s.account.id, m.s.operator.id)
     response = m.client.put(url, json={"role_ids": ["normal"]})
-    assert response.status_code == 403 and response.get_json()["code"] == "forbidden"
+    assert response.status_code == 400 and response.get_json()["code"] == "invalid_param"
     assert before == (rows(m.s, History), rows(m.s, TenantAccountJoin))
 
 
@@ -132,7 +135,7 @@ def test_registered_postparent_actual_sql_drift_refuses_and_request_close_rolls_
     def mark(repo, token):
         result = original(repo, token)
         join_id = m.s.owner_join.id if drift == "actor" else m.s.join.id
-        m.s.session.execute(
+        repo._session.execute(
             sa.update(TenantAccountJoin)
             .where(TenantAccountJoin.id == join_id)
             .values(role="normal" if drift == "actor" else "editor")
@@ -153,11 +156,10 @@ def test_registered_postparent_actual_sql_drift_refuses_and_request_close_rolls_
 
 @pytest.mark.parametrize("failure", ["authority", "commit-before", "commit-after"])
 def test_registered_sql_failure_and_commit_unknown_have_original_http_and_durable_boundaries(
-    mounted, monkeypatch, failure
+    mounted, failure
 ):
     m = mounted
     before = rows(m.s, History), rows(m.s, TenantAccountJoin), rows(m.s, Lifecycle)
-    commit = m.s.session.commit
     if failure == "authority":
 
         def fail(connection, cursor, statement, parameters, context, executemany):
@@ -169,12 +171,11 @@ def test_registered_sql_failure_and_commit_unknown_have_original_http_and_durabl
         sa.event.listen(m.s.engine, "before_cursor_execute", fail)
     else:
 
-        def fail_commit():
-            if failure == "commit-after":
-                commit()
+        def fail_commit(_session):
             raise RuntimeError("commit acknowledgement unavailable")
 
-        monkeypatch.setattr(m.s.session, "commit", fail_commit)
+        event = "after_commit" if failure == "commit-after" else "before_commit"
+        sa.event.listen(m.s.factory, event, fail_commit, once=True)
     try:
         response = m.client.put(m.url, json={"role_ids": ["admin"]})
         assert response.status_code == 500, response.get_json()

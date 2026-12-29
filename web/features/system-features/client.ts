@@ -1,3 +1,4 @@
+import type { GetSystemFeaturesResponse } from '@dify/contracts/api/console/system-features/types.gen'
 import { consoleQuery } from '@/service/console'
 import { parseLoginConfig } from './extend'
 import { parseSystemFeaturesSnapshot } from './snapshot'
@@ -23,9 +24,11 @@ export type LoginConfigIdentity =
 export const loginConfigQueryOptions = (identity: LoginConfigIdentity) => {
   const options = consoleQuery.loginConfig.get.queryOptions({
     queryKey: [...consoleQuery.loginConfig.get.queryKey(), identity],
-    staleTime: 0,
+    staleTime: Infinity,
     gcTime: 0,
     retry: false,
+    refetchOnReconnect: false,
+    refetchOnWindowFocus: false,
   })
   return {
     ...options,
@@ -36,3 +39,16 @@ export const loginConfigQueryOptions = (identity: LoginConfigIdentity) => {
     },
   }
 }
+
+type ResourceAccessConfigFeatures = Pick<
+  GetSystemFeaturesResponse,
+  'rbac_enabled' | 'deployment_edition'
+>
+
+// Temporarily hide resource access configuration UI and Permission Sets on Cloud while
+// workspace RBAC rolls out; resource access enforcement remains active on the backend.
+export const resourceAccessConfigAvailable = (systemFeatures: ResourceAccessConfigFeatures) =>
+  systemFeatures.rbac_enabled && systemFeatures.deployment_edition !== 'CLOUD'
+
+export const datasetPermissionFieldVisible = (systemFeatures: ResourceAccessConfigFeatures) =>
+  !systemFeatures.rbac_enabled || resourceAccessConfigAvailable(systemFeatures)

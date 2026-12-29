@@ -9,6 +9,16 @@ export type CasdoorConsoleLogoutResponse = {
   result?: 'success'
 }
 
+export type ErrorResponse = {
+  code: string
+  details?: {
+    [key: string]: unknown
+  }
+  message: string
+  params?: string
+  status: number
+}
+
 export type CasdoorLogoutResponse = {
   handoff?: CasdoorNavigationResponse | null
   status: 'handoff_ready' | 'local_only'
@@ -24,6 +34,12 @@ export type PostLogoutData = {
   query?: never
   url: '/logout'
 }
+
+export type PostLogoutErrors = {
+  default: ErrorResponse
+}
+
+export type PostLogoutError = PostLogoutErrors[keyof PostLogoutErrors]
 
 export type PostLogoutResponses = {
   200: CasdoorConsoleLogoutResponse

@@ -1,145 +1,235 @@
-"""Database and signed-token acceptance for built-in WebApp identity isolation."""
+"""Verify Console cookie and WebApp identity separately against persisted applications."""
 
 from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
-from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
-from sqlalchemy.orm import scoped_session
+from flask import Flask, request
+from sqlalchemy.orm import Session
+from werkzeug.exceptions import Unauthorized
 
 from controllers.console import wraps as console_wraps
-from controllers.web import completion, login, workflow
-from controllers.web.completion import is_end_login as real_is_end_login
-from controllers.web.error_extend import WebAuthRequiredErrorExtend
-from enums import DeploymentEdition
+from controllers.web import completion, login, workflow, wraps
+from controllers.web.error import WebAppNotFoundError
+from extensions.ext_application_services import ApplicationServices
+from extensions.ext_login import bind_account_loader
 from libs.passport import PassportService
-from models.account import Account, Tenant, TenantAccountJoin
-from models.enums import CustomizeTokenStrategy
-from models.model import App, DifySetup, EndUser, Site
+from libs.token import _real_cookie_name
+from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole
+from models.enums import CustomizeTokenStrategy, EndUserType
+from models.model import App, AppMode, AppModelConfig, EndUser, Site
 from models.model_extend import AppExtend
-from services import webapp_auth_service_extend as switch_module
+from models.workflow import Workflow, WorkflowType
+from services.webapp_actor_extend import verified_console_account
+from services.webapp_console_identity_extend import get_console_account_extend
 
 
 @pytest.fixture
-def persisted(monkeypatch, config_overrides, sqlite_session_factory):
-    config_overrides(
-        SECRET_KEY="m03-signed-console-cookie-secret",
-        DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY,
-        RBAC_ENABLED=False,
+def _signing_key(config_overrides) -> None:
+    """Configure the test signing key before the service graph captures it."""
+    config_overrides(SECRET_KEY="signed-console-cookie-test-secret-32-bytes", COOKIE_DOMAIN="")
+
+
+@pytest.fixture
+def persisted(
+    _signing_key: None,
+    app: Flask,
+    sqlite_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    account_application_services: ApplicationServices,
+) -> Account:
+    """Use real workspace admission, signed credentials and the isolated unit database."""
+    monkeypatch.setattr(console_wraps, "_is_setup_completed", lambda: True)
+    app.extensions["application_services"] = account_application_services
+    bind_account_loader(app, account_application_services.accounts.identity.load_user)
+    account = Account(name="Console", email="console@example.com", status=AccountStatus.ACTIVE)
+    tenant = Tenant(name="Workspace")
+    sqlite_session.add_all(
+        [
+            account,
+            tenant,
+            TenantAccountJoin(account_id=account.id, tenant_id=tenant.id, role=TenantAccountRole.OWNER, current=True),
+        ]
     )
-    console_wraps._is_setup_completed.reset_success()
-    sessions = scoped_session(sqlite_session_factory)
-    monkeypatch.setattr(login.db, "session", sessions)
-    monkeypatch.setattr(switch_module, "redis_client", MagicMock(get=lambda _key: None))
-    monkeypatch.setattr(completion, "is_end_login", real_is_end_login)
-    monkeypatch.setattr(workflow, "is_end_login", real_is_end_login)
-    with sqlite_session_factory() as session:
-        account = Account(name="Console", email="console@example.com")
-        tenant = Tenant(name="Workspace")
-        session.add_all([account, tenant, DifySetup(version="M03-test")])
-        session.commit()
-        session.add(TenantAccountJoin(account_id=account.id, tenant_id=tenant.id, role="owner", current=True))
-        app_row = App(tenant_id=tenant.id, name="Builtin", mode="chat", enable_site=True, enable_api=True)
-        session.add(app_row)
-        session.commit()
-        session.add(
-            Site(
-                app_id=app_row.id,
-                title="Builtin",
-                code="valid-code",
-                default_language="en-US",
-                customize_token_strategy=CustomizeTokenStrategy.NOT_ALLOW,
-            )
+    sqlite_session.commit()
+    return account
+
+
+def _publish(session: Session, account_id: str, mode: AppMode, code: str, enabled: bool | None) -> tuple[App, EndUser]:
+    """Seed a published site, its anonymous browser session and the per-app Console switch."""
+    model = App(tenant_id=str(uuid4()), name=code, mode=mode, enable_site=True, enable_api=True)
+    session.add(model)
+    if mode == AppMode.WORKFLOW:
+        published = Workflow.new(
+            tenant_id=model.tenant_id,
+            app_id=model.id,
+            type=WorkflowType.WORKFLOW,
+            version="published",
+            graph='{"nodes":[]}',
+            features="{}",
+            created_by=account_id,
+            environment_variables=[],
+            conversation_variables=[],
+            rag_pipeline_variables=[],
         )
-        end_user = EndUser(app_id=app_row.id, tenant_id=tenant.id, type="browser", session_id="browser")
-        session.add(end_user)
-        session.commit()
-        ids = SimpleNamespace(account_id=account.id, app_id=app_row.id, end_user_id=end_user.id)
-    yield sessions, ids
-    sessions.remove()
-    console_wraps._is_setup_completed.reset_success()
-
-
-def _cookie(account_id, *, subject="Console API Passport"):
-    token = PassportService().issue(
-        {"sub": subject, "user_id": account_id, "exp": datetime.now(UTC) + timedelta(minutes=5)}
-    )
-    return {"Cookie": f"access_token={token}"}
-
-
-@pytest.mark.parametrize("enabled", [None, True, False])
-@pytest.mark.parametrize("authenticated", [False, True])
-@pytest.mark.parametrize("kind", ["completion", "chat", "workflow"])
-def test_persisted_generation_matrix(app, persisted, monkeypatch, sqlite_session_factory, enabled, authenticated, kind):
-    sessions, ids = persisted
-    with sqlite_session_factory.begin() as session:
-        session.add(AppExtend(id=str(uuid4()), app_id=ids.app_id, webapp_auth_enabled=enabled))
-    module = workflow if kind == "workflow" else completion
-    endpoint = {
-        "workflow": workflow.WorkflowRunApi,
-        "chat": completion.ChatApi,
-        "completion": completion.CompletionApi,
-    }[kind]
-    generated = []
-    monkeypatch.setattr(module, "is_money_limit", lambda _user: False)
-    monkeypatch.setattr(module.AppGenerateService, "generate", lambda **kwargs: generated.append(kwargs) or "generated")
-    monkeypatch.setattr(module.AppGenerateServiceExtend, "calculate_cumulative_usage", lambda **_kwargs: None)
-    monkeypatch.setattr(module.helper, "compact_generate_response", lambda _response: {"ok": True})
-    headers = _cookie(ids.account_id) if authenticated else {"Authorization": "Bearer webapp-only"}
-    app_model = SimpleNamespace(id=ids.app_id, mode=kind)
-    with app.test_request_context("/", method="POST", json={"inputs": {}, "query": "hello"}, headers=headers):
-        user = sessions.get(EndUser, ids.end_user_id)
-        if not authenticated and enabled is not False:
-            with pytest.raises(WebAuthRequiredErrorExtend):
-                endpoint().post(app_model, user)
-            assert not generated
-        else:
-            assert endpoint().post(app_model, user) == {"ok": True}
-            assert generated[-1]["args"].get("account_id") == (ids.account_id if authenticated else None)
-    with sqlite_session_factory() as session:
-        user = session.get(EndUser, ids.end_user_id)
-        assert user.external_user_id == (ids.account_id if authenticated else None)
-
-
-@pytest.mark.parametrize("enabled", [None, True, False])
-def test_status_reads_real_site_and_app_switch(app, persisted, sqlite_session_factory, enabled):
-    _sessions, ids = persisted
-    with sqlite_session_factory.begin() as session:
-        session.add(AppExtend(id=str(uuid4()), app_id=ids.app_id, webapp_auth_enabled=enabled))
-    with app.test_request_context("/web/login/status?app_code=valid-code", headers=_cookie(ids.account_id)):
-        response = login.LoginStatusApi().get()
-    assert response["console_logged_in"] is True
-    assert response["webapp_auth_enabled_extend"] is (enabled is not False)
-
-
-@pytest.mark.usefixtures("persisted")
-def test_missing_and_invalid_code_never_report_public_switch(app):
-    with app.test_request_context("/web/login/status"):
-        response = login.LoginStatusApi().get()
-    assert response["webapp_auth_enabled_extend"] is True
-    with app.test_request_context("/web/login/status?app_code=unknown"):
-        with pytest.raises(ValueError, match="not found"):
-            login.LoginStatusApi().get()
-
-
-def test_apps_are_isolated_in_real_switch_lookup(app, persisted, sqlite_session_factory):
-    _sessions, ids = persisted
-    with sqlite_session_factory.begin() as session:
-        session.add(AppExtend(id=str(uuid4()), app_id=ids.app_id, webapp_auth_enabled=False))
-        other = App(tenant_id=str(uuid4()), name="Other", mode="chat", enable_site=True, enable_api=True)
-        session.add(other)
+        session.add(published)
+        model.workflow_id = published.id
+    else:
+        config = AppModelConfig(app_id=model.id)
+        session.add(config)
         session.flush()
-        session.add(
+        model.app_model_config_id = config.id
+    user = EndUser(
+        app_id=model.id,
+        tenant_id=model.tenant_id,
+        type=EndUserType.BROWSER,
+        session_id="browser",
+        external_user_id="old-bound-account",
+        _is_anonymous=True,
+    )
+    session.add_all(
+        [
+            user,
+            AppExtend(app_id=model.id, webapp_auth_enabled=enabled),
             Site(
-                app_id=other.id,
-                title="Other",
-                code="other-code",
+                app_id=model.id,
+                title=code,
+                code=code,
                 default_language="en-US",
                 customize_token_strategy=CustomizeTokenStrategy.NOT_ALLOW,
-            )
+            ),
+        ]
+    )
+    session.commit()
+    return model, user
+
+
+def _cookie(account_id: str, **overrides: object) -> str:
+    """Issue a synthetic Console cookie, optionally overriding claims for rejection tests."""
+    token = PassportService().issue(
+        {
+            "sub": "Console API Passport",
+            "user_id": account_id,
+            "exp": datetime.now(UTC) + timedelta(minutes=5),
+            **overrides,
+        }
+    )
+    return f"{_real_cookie_name('access_token')}={token}"
+
+
+def test_only_active_console_cookie_admits_a_payer(app: Flask, persisted: Account, sqlite_session: Session) -> None:
+    """Reject other token purposes, malformed and expired claims, and accounts without a live identity."""
+    cookie = _cookie(persisted.id)
+    token = cookie.split("=", 1)[1]
+    for headers in (
+        {"Authorization": f"Bearer {token}"},
+        {"Cookie": f"webapp_access_token={token}", "X-App-Passport": token},
+        {"Cookie": _cookie(persisted.id, sub="Web API Passport")},
+        {"Cookie": _cookie(persisted.id, token_source="webapp")},
+        {"Cookie": _cookie(persisted.id, exp=1)},
+        {"Cookie": _cookie(persisted.id, exp=None)},
+        {"Cookie": _cookie(str(uuid4()))},
+        {"Cookie": cookie + "corrupt"},
+    ):
+        with app.test_request_context("/", headers=headers):
+            assert get_console_account_extend(request) is None
+    with app.test_request_context("/", headers={"Cookie": cookie}):
+        assert get_console_account_extend(request) == persisted.id
+    persisted.status = AccountStatus.BANNED
+    sqlite_session.commit()
+    with app.test_request_context("/", headers={"Cookie": cookie}):
+        assert get_console_account_extend(request) is None
+
+
+def test_status_preserves_separate_console_identity_and_app_switch(
+    app: Flask, persisted: Account, sqlite_session: Session
+) -> None:
+    """Public access is per published site. Missing and invalid codes never imply public access."""
+    with app.test_request_context("/web/login/status"):
+        assert login.LoginStatusApi().get() == {
+            "logged_in": False,
+            "app_logged_in": False,
+            "console_logged_in": False,
+            "webapp_auth_enabled_extend": True,
+        }
+    with app.test_request_context("/web/login/status?app_code=missing"), pytest.raises(WebAppNotFoundError):
+        login.LoginStatusApi().get()
+    for enabled in (None, True, False):
+        code = f"site-{enabled}"
+        _publish(sqlite_session, persisted.id, AppMode.CHAT, code, enabled)
+    for enabled in (False, True, None):
+        for authenticated in (True, False):
+            headers = {"Cookie": _cookie(persisted.id)} if authenticated else {}
+            with app.test_request_context(f"/web/login/status?app_code=site-{enabled}", headers=headers):
+                status = login.LoginStatusApi().get()
+            assert status["console_logged_in"] is authenticated
+            assert status["app_logged_in"] is False
+            assert status["webapp_auth_enabled_extend"] is (enabled is not False)
+
+
+@pytest.mark.parametrize(
+    ("mode", "endpoint"),
+    [
+        (AppMode.COMPLETION, completion.CompletionApi),
+        (AppMode.CHAT, completion.ChatApi),
+        (AppMode.WORKFLOW, workflow.WorkflowRunApi),
+    ],
+)
+def test_persisted_generation_matrix(
+    app: Flask,
+    persisted: Account,
+    sqlite_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    account_application_services: ApplicationServices,
+    mode: AppMode,
+    endpoint,
+) -> None:
+    """A Web passport proves the browser identity. Only a matching admitted actor can pay for generation."""
+    generated = []
+    monkeypatch.setattr(
+        account_application_services.app_generation,
+        "generate",
+        lambda **kwargs: generated.append(kwargs) or {"ok": True},
+    )
+    monkeypatch.setattr(completion.AppGenerateServiceExtend, "calculate_cumulative_usage", lambda **_kwargs: None)
+    view = wraps.validate_jwt_token(endpoint().post)
+    for enabled in (None, True, False):
+        code = f"site-{enabled}"
+        model, user = _publish(sqlite_session, persisted.id, mode, code, enabled)
+        token = PassportService().issue(
+            {
+                "sub": "Web API Passport",
+                "app_id": model.id,
+                "app_code": code,
+                "end_user_id": user.id,
+                "exp": datetime.now(UTC) + timedelta(minutes=5),
+            }
         )
-    with app.test_request_context("/web/login/status?app_code=valid-code"):
-        assert login.LoginStatusApi().get()["webapp_auth_enabled_extend"] is False
-    with app.test_request_context("/web/login/status?app_code=other-code"):
-        assert login.LoginStatusApi().get()["webapp_auth_enabled_extend"] is True
+        for authenticated in (True, False):
+            generated.clear()
+            headers = {"X-App-Code": code, "X-App-Passport": token, "Authorization": f"Bearer {token}"}
+            if authenticated:
+                headers["Cookie"] = _cookie(persisted.id)
+            payload = {
+                "inputs": {},
+                "query": "hello",
+                "account_id": "forged",
+                "from_account_id": "forged",
+                "payer_account_id": "forged",
+            }
+            with app.test_request_context("/", method="POST", json=payload, headers=headers):
+                if not authenticated and enabled is not False:
+                    with pytest.raises(Unauthorized, match="Console login required"):
+                        view()
+                    assert generated == []
+                else:
+                    assert view().get_json() == {"ok": True}
+                    (call,) = generated
+                    assert call["payer_account_id"] == (persisted.id if authenticated else None)
+                    assert call["user"].id == user.id
+                    assert call["user"].account_id is None
+                    assert {"account_id", "from_account_id", "payer_account_id"}.isdisjoint(call["args"])
+                assert verified_console_account(model.id, user.id) is None
+            sqlite_session.refresh(user)
+            assert user.external_user_id == "old-bound-account"
+            assert user.account_id is None

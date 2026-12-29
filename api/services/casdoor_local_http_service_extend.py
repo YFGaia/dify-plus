@@ -78,8 +78,9 @@ from repositories.casdoor_configuration_repository_extend import (
 )
 from repositories.casdoor_identity_repository_extend import CasdoorIdentityConflict
 from repositories.casdoor_login_scope_repository_extend import CasdoorLoginScopeConflict
+from services.account.adapters import RedisInvitationTokenStore
+from services.account.service import AccountService
 from services.account_activation_service import AccountActivationService
-from services.account_adapters import RedisInvitationTokenStore
 from services.casdoor_configuration_service_extend import CasdoorConfigurationService
 from services.casdoor_deployment_policy_service_extend import (
     CasdoorDeploymentPolicyService,
@@ -96,7 +97,7 @@ from services.casdoor_session_service_extend import (
     CasdoorSessionService,
     SessionProvenanceSeed,
 )
-from services.entities.account_login_entities import AuthTokenPair
+from services.entities.account_entities import AccountSessionTokens
 
 
 def _record_event(event: SafetyEvent) -> None:
@@ -162,7 +163,7 @@ def _request_runtime(method):
             closed
             and type(candidate) is _CompleteResult
             and candidate.error is None
-            and type(candidate.tokens) is AuthTokenPair
+            and type(candidate.tokens) is AccountSessionTokens
             and self._session_service is not None
             and candidate.provenance is not None
         ):
@@ -199,7 +200,7 @@ class _PhaseFacts:
 
 @dataclass(frozen=True, repr=False)
 class _CompleteResult(_StartResult):
-    tokens: AuthTokenPair | None = None
+    tokens: AccountSessionTokens | None = None
     phases: _PhaseFacts = _PhaseFacts()
     provenance: SessionProvenanceSeed | None = None
     source_cookie: CookieDirective | None = None
@@ -254,6 +255,7 @@ class CasdoorLocalHttpService:
         session_factory: Callable[[], Session],
         configuration_service: CasdoorConfigurationService,
         account_activation: AccountActivationService,
+        account_lifecycle: AccountService,
         redis_client,
         settings,
         redis_runtime_factory=None,
@@ -264,6 +266,7 @@ class CasdoorLocalHttpService:
         self._session_factory = session_factory
         self._configuration_service = configuration_service
         self._account_activation = account_activation
+        self._account_lifecycle = account_lifecycle
         self._redis_client = redis_client
         self._settings = settings
         self._redis_runtime_factory = redis_runtime_factory
@@ -298,7 +301,7 @@ class CasdoorLocalHttpService:
         return CasdoorLocalLoginCoordinatorService.for_production(
             session_factory=self._session_factory,
             configuration_service=self._configuration_service,
-            account_owner=CasdoorLoginAccountService(activation=self._account_activation),
+            account_owner=CasdoorLoginAccountService(activation=self._account_activation, lifecycle=self._account_lifecycle),
             redis_client=self._redis_client,
             deployment_policy_service=self._deployment_policy_service,
         )
@@ -789,7 +792,7 @@ class CasdoorLocalHttpService:
                 and outcome.finalization_outcome == "committed"
                 and outcome.token_outcome == "issued"
                 and outcome.cleanup_released is True
-                and type(outcome.tokens) is AuthTokenPair
+                and type(outcome.tokens) is AccountSessionTokens
             ):
                 return self._create_restricted_navigation(
                     snapshot=snapshot,

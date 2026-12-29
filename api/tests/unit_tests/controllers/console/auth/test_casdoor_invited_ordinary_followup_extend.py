@@ -8,11 +8,11 @@ from uuid import UUID
 import pytest
 from core.casdoor.configuration import RoleRef, WorkspaceRoleMapping
 from sqlalchemy.orm import Session
-from test_casdoor_invited_history_http_extend import ordinary_then_invited as original_case
-from test_casdoor_invited_local_recovery_http_extend import finish, new_attempt
-from test_casdoor_local_http_extend import begin, callback, mounted as original_mounted
+from tests.unit_tests.controllers.console.auth.test_casdoor_invited_history_http_extend import ordinary_then_invited as original_case
+from tests.unit_tests.controllers.console.auth.test_casdoor_invited_local_recovery_http_extend import finish, new_attempt
+from tests.unit_tests.controllers.console.auth.test_casdoor_local_http_extend import begin, callback, mounted as original_mounted
 
-pytest_plugins = ("test_casdoor_local_http_service_extend",)
+pytest_plugins = ("tests.unit_tests.services.test_casdoor_local_http_service_extend",)
 ordinary_then_invited = original_case
 mounted = original_mounted
 

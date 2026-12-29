@@ -1,20 +1,26 @@
-import { render, screen } from '@testing-library/react'
-import Chart, { MessagesChart } from '../app-chart'
-import { defaultPeriod, getDefaultChartData } from '../app-chart-utils'
+import { act, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { consoleQuery } from '@/service/console'
+import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import Chart, { AppCharts } from '../app-chart'
 
 const reactEChartsMock = vi.fn()
-vi.mock('echarts-for-react', () => ({
+vi.mock('echarts-for-react/lib/core', () => ({
   default: (props: { option: unknown; opts?: unknown }) => {
     reactEChartsMock(props)
     return <div role="img" aria-label="Chart" />
   },
 }))
 
-const mockUseAppDailyMessages = vi.fn()
-
-vi.mock('@tanstack/react-query', () => ({
-  useQuery: (...args: unknown[]) => mockUseAppDailyMessages(...args),
+const { request } = vi.hoisted(() => ({ request: vi.fn<() => Promise<Response>>() }))
+vi.mock('@/service/base', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/base')>()),
+  request,
 }))
+
+beforeEach(() => {
+  request.mockReset()
+})
 
 describe('app-chart', () => {
   beforeEach(() => {
@@ -41,64 +47,176 @@ describe('app-chart', () => {
         />,
       )
 
-      expect(screen.getByText('Cost title')).toHaveAttribute('title', 'Cost title')
-      expect(screen.getByText('300'))!.toBeInTheDocument()
-      expect(screen.queryByText('Last 7 days'))!.not.toBeInTheDocument()
-      expect(screen.getByText(/\$3\.7500/))!.toBeInTheDocument()
-      expect(screen.getByRole('img', { name: 'Chart' }))!.toBeInTheDocument()
-    })
-  })
-
-  describe('MessagesChart', () => {
-    it('uses default dates for empty account-only all-time results', () => {
-      mockUseAppDailyMessages.mockReturnValue({ data: { data: [] }, isLoading: false })
-      render(<MessagesChart id="app-1" period={{ name: 'All time', query: { account: true } }} />)
+      expect(screen.getByText('300')).toBeInTheDocument()
+      expect(screen.getByText(/\$3\.7500/)).toBeInTheDocument()
       expect(screen.getByRole('img', { name: 'Chart' })).toBeInTheDocument()
-      const chartProps = reactEChartsMock.mock.calls[0]![0] as {
-        option: { dataset: { source: Array<Record<string, unknown>> } }
-      }
-      expect(chartProps.option.dataset.source).toEqual(
-        getDefaultChartData({ ...defaultPeriod, key: 'message_count' }),
-      )
-      expect(chartProps.option.dataset.source.length).toBeGreaterThan(0)
-    })
-
-    it('should render fallback chart data when the API returns no rows', () => {
-      mockUseAppDailyMessages.mockReturnValue({
-        data: { data: [] },
-        isLoading: false,
-      })
-
-      render(
-        <MessagesChart
-          id="app-1"
-          period={{
-            name: 'Last week',
-            query: {
-              start: 'Jan 1, 2024',
-              end: 'Jan 4, 2024',
-            },
-          }}
-        />,
-      )
-
-      expect(screen.getByText(/(?:^|\.)analysis\.totalMessages\.title(?=$|:)/))!.toBeInTheDocument()
-      expect(screen.getByText('0'))!.toBeInTheDocument()
-      expect(screen.getByRole('img', { name: 'Chart' }))!.toBeInTheDocument()
-
-      const chartProps = reactEChartsMock.mock.calls[0]![0] as {
-        option: {
-          dataset: { source: Array<Record<string, unknown>> }
-          yAxis: { max: number }
-        }
-        opts: { renderer: string }
-      }
-      const options = chartProps.option
-
-      expect(chartProps.opts).toEqual({ renderer: 'svg' })
-      expect(options.yAxis.max).toBe(500)
-      expect(options.dataset.source).toHaveLength(3)
-      expect(options.dataset.source[0]).toEqual({ date: 'Jan 1, 2024', message_count: 0 })
     })
   })
+})
+
+type RequestArgs = [url: string, init: RequestInit, options: { request: Request }]
+
+/** Leaves every statistics request open, to be answered by its path and query. */
+function holdStatistics() {
+  const held: Array<{ url: URL; respond: (data: object[]) => Promise<void> }> = []
+  request.mockImplementation(
+    (...args) =>
+      new Promise<Response>((resolve) => {
+        const [, , options] = args as unknown as RequestArgs
+        held.push({
+          url: new URL(options.request.url),
+          respond: (data) => act(async () => resolve(Response.json({ data }))),
+        })
+      }),
+  )
+  return held
+}
+
+const messages = () => screen.getByRole('region', { name: /analysis.totalMessages.title/ })
+const lastWeek = {
+  name: 'Last week',
+  query: { start: '2026-10-08 00:00', end: '2026-10-15 23:59' },
+}
+
+it.each([
+  ['workflow', ['daily-conversations', 'token-costs', 'average-app-interactions']],
+  ['chat', ['daily-conversations', 'average-session-interactions', 'token-costs']],
+  ['completion', ['daily-conversations', 'token-costs']],
+] as const)(
+  'requests only account-aware %s charts for personal statistics',
+  async (mode, endpoints) => {
+    const held = holdStatistics()
+    const { rerender } = render(
+      <AppCharts id="app-1" account appMode={mode} period={{ name: 'All time' }} />,
+    )
+    await waitFor(() => expect(held).toHaveLength(endpoints.length))
+    expect(held.map(({ url }) => url.pathname.split('/').at(-1))).toEqual(
+      expect.arrayContaining([...endpoints]),
+    )
+    for (const { url } of held) expect(url.searchParams.get('account')).toBe('true')
+    rerender(<AppCharts id="app-1" account appMode={mode} period={lastWeek} />)
+    await waitFor(() => expect(held).toHaveLength(endpoints.length * 2))
+    for (const { url } of held.slice(endpoints.length)) {
+      expect(url.searchParams.get('account')).toBe('true')
+      expect(url.searchParams.get('start')).toBe(lastWeek.query.start)
+    }
+  },
+)
+
+it('does not reuse aggregate charts in the personal view for the same app and period', async () => {
+  request.mockImplementation(async () => Response.json({ data: [{ date: '2026-10-15', runs: 5 }] }))
+  const { rerender } = render(<AppCharts id="app-1" appMode="workflow" period={lastWeek} />)
+  await waitFor(() => expect(screen.getAllByRole('img', { name: 'Chart' })).toHaveLength(4))
+  const held = holdStatistics()
+  rerender(<AppCharts id="app-1" account appMode="workflow" period={lastWeek} />)
+  await waitFor(() => expect(held).toHaveLength(3))
+  expect(screen.queryByRole('img', { name: 'Chart' })).not.toBeInTheDocument()
+})
+
+it('starts workflow statistics together and reveals each chart as its response arrives', async () => {
+  const held = holdStatistics()
+  render(<AppCharts id="app-1" appMode="workflow" period={{ name: 'Today' }} />)
+  await waitFor(() => expect(held).toHaveLength(4))
+  expect(screen.getAllByRole('region', { busy: true })).toHaveLength(4)
+  expect(screen.queryByRole('img', { name: 'Chart' })).not.toBeInTheDocument()
+
+  await held.find(({ url }) => url.pathname.endsWith('/daily-conversations'))!.respond([])
+
+  await waitFor(() => expect(within(messages()).getByRole('img', { name: 'Chart' })).toBeVisible())
+  expect(messages()).not.toHaveAttribute('aria-busy')
+  expect(screen.getAllByRole('region', { busy: true })).toHaveLength(3)
+})
+
+it('keeps the charts of the previous time range until the new ones arrive', async () => {
+  request.mockImplementation(async () => Response.json({ data: [{ date: '2026-10-15', runs: 5 }] }))
+  const { rerender } = render(
+    <AppCharts id="app-1" appMode="workflow" period={{ name: 'Today' }} />,
+  )
+  await waitFor(() => expect(screen.getAllByRole('img', { name: 'Chart' })).toHaveLength(4))
+  expect(within(messages()).getByText('5')).toBeInTheDocument()
+  expect(screen.queryByRole('region', { busy: true })).not.toBeInTheDocument()
+
+  const held = holdStatistics()
+  rerender(<AppCharts id="app-1" appMode="workflow" period={lastWeek} />)
+  await waitFor(() => expect(held).toHaveLength(4))
+  expect(within(messages()).getByText('5')).toBeInTheDocument()
+  expect(screen.getAllByRole('img', { name: 'Chart' })).toHaveLength(4)
+  expect(screen.getAllByRole('region', { busy: true })).toHaveLength(4)
+
+  await held
+    .find(({ url }) => url.pathname.endsWith('/daily-conversations'))!
+    .respond([{ date: '2026-10-15', runs: 9 }])
+  await waitFor(() => expect(within(messages()).getByText('9')).toBeVisible())
+  expect(messages()).not.toHaveAttribute('aria-busy')
+  expect(screen.getAllByRole('region', { busy: true })).toHaveLength(3)
+})
+
+it('does not draw zeros for a new time range while the previous one was empty', async () => {
+  request.mockImplementation(async () => Response.json({ data: [] }))
+  const { rerender } = render(
+    <AppCharts id="app-1" appMode="workflow" period={{ name: 'Today' }} />,
+  )
+  await waitFor(() => expect(within(messages()).getByText('0')).toBeInTheDocument())
+
+  const held = holdStatistics()
+  rerender(<AppCharts id="app-1" appMode="workflow" period={lastWeek} />)
+  await waitFor(() => expect(held).toHaveLength(4))
+  expect(within(messages()).queryByText('0')).not.toBeInTheDocument()
+  expect(screen.queryByRole('img', { name: 'Chart' })).not.toBeInTheDocument()
+  expect(messages()).toHaveAttribute('aria-busy', 'true')
+})
+
+it('does not show the charts of the previous app while another app loads', async () => {
+  request.mockImplementation(async () => Response.json({ data: [{ date: '2026-10-15', runs: 5 }] }))
+  const { rerender } = render(
+    <AppCharts id="app-1" appMode="workflow" period={{ name: 'Today' }} />,
+  )
+  await waitFor(() => expect(screen.getAllByRole('img', { name: 'Chart' })).toHaveLength(4))
+  expect(within(messages()).getByText('5')).toBeInTheDocument()
+
+  const held = holdStatistics()
+  rerender(<AppCharts id="app-2" appMode="workflow" period={lastWeek} />)
+  await waitFor(() => expect(held).toHaveLength(4))
+  expect(within(messages()).queryByText('5')).not.toBeInTheDocument()
+  expect(screen.queryByRole('img', { name: 'Chart' })).not.toBeInTheDocument()
+})
+
+it('renders zero-valued charts for an empty statistics response', async () => {
+  request.mockImplementation(async () => Response.json({ data: [] }))
+  render(<AppCharts id="app-1" appMode="workflow" period={{ name: 'Today' }} />)
+  await waitFor(() => expect(screen.getAllByRole('img', { name: 'Chart' })).toHaveLength(4))
+  expect(within(messages()).getByText('0')).toBeInTheDocument()
+  expect(within(messages()).queryByRole('alert')).not.toBeInTheDocument()
+})
+
+it('recovers failed statistics through retry after the batch settles', async () => {
+  request.mockImplementation(async () => Response.json({ message: 'Unavailable' }, { status: 503 }))
+  render(<AppCharts id="app-1" appMode="workflow" period={{ name: 'Today' }} />)
+  const retries = () => screen.getAllByRole('button', { name: 'common.errorBoundary.tryAgain' })
+  await waitFor(() => expect(retries()).toHaveLength(4))
+  expect(screen.queryByRole('region', { busy: true })).not.toBeInTheDocument()
+  request.mockImplementation(async () => Response.json({ data: [] }))
+  const user = userEvent.setup()
+  await user.click(retries()[0]!)
+  await waitFor(() => expect(screen.getAllByRole('img', { name: 'Chart' })).toHaveLength(4))
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+it('retains loaded charts when a background statistics refresh fails', async () => {
+  request.mockImplementation(async () => Response.json({ data: [] }))
+  const { queryClient } = render(
+    <AppCharts id="app-1" appMode="workflow" period={{ name: 'Today' }} />,
+  )
+  await waitFor(() => expect(screen.getAllByRole('img', { name: 'Chart' })).toHaveLength(4))
+  request.mockImplementation(async () =>
+    Response.json({ message: 'Refresh unavailable' }, { status: 503 }),
+  )
+  await act(async () => {
+    await queryClient.invalidateQueries({
+      queryKey: consoleQuery.apps.byAppId.workflow.statistics.key(),
+    })
+  })
+  expect(screen.getAllByRole('img', { name: 'Chart' })).toHaveLength(4)
+  expect(screen.queryByRole('region', { busy: true })).not.toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })

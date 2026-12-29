@@ -26,8 +26,8 @@ from repositories.casdoor_required_intent_repository_extend import (
 from services.casdoor_invitation_operation_service_extend import (
     CommittedInvitationOperation,
 )
-from test_casdoor_invitation_operation_repository_extend import TOKEN, prepare
-from test_casdoor_invitation_operation_repository_extend import (
+from tests.unit_tests.repositories.test_casdoor_invitation_operation_repository_extend import TOKEN, prepare
+from tests.unit_tests.repositories.test_casdoor_invitation_operation_repository_extend import (
     operation_case as base_operation_case,  # noqa: F401
 )
 

@@ -1,31 +1,30 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import AccountDropdown from '@/app/components/header/account-dropdown'
+import AccountMenu from '@/app/components/header/account-menu'
 import { createAccountProfileQueryClient } from '@/test/console/account-profile'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/query-data'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 
-const { transport, legacyPost, push, resetUser, events } = vi.hoisted(() => ({
+const { transport, legacyPost, resetUser, events } = vi.hoisted(() => ({
   transport: vi.fn(),
   legacyPost: vi.fn(),
-  push: vi.fn(),
   resetUser: vi.fn(),
   events: [] as string[],
 }))
 vi.mock('@/service/base', () => ({ request: transport, post: legacyPost, get: vi.fn() }))
-vi.mock('@/config', () => ({ API_PREFIX: 'https://console.example/console/api' }))
-vi.mock('@/env', () => ({ env: { NEXT_PUBLIC_API_PREFIX: 'https://console.example/console/api' } }))
-vi.mock('@/utils/client', () => ({ isClient: true, isServer: false }))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useRouter: () => ({ push }),
+vi.mock('@/config', async (original) => ({
+  ...(await original<typeof import('@/config')>()),
+  API_PREFIX: 'https://console.example/console/api',
 }))
+vi.mock('@/utils/client', () => ({ isClient: true, isServer: false }))
 vi.mock('@/app/components/base/amplitude/utils', () => ({ resetUser }))
-vi.mock('next-themes', () => ({ useTheme: () => ({ theme: 'system', setTheme: vi.fn() }) }))
 vi.mock('nuqs', async (importOriginal) => ({
   ...(await importOriginal<typeof import('nuqs')>()),
   useQueryState: () => [null, vi.fn()],
 }))
 
+const navigation = createTestNavigation({ url: '/apps' })
+const renderWithConsoleQuery = createRouterTestRenderer(renderWithoutRouter, navigation)
 const local = `/console/api/auth/casdoor/logout/${'A'.repeat(43)}`
 let reply: unknown
 let failed: boolean
@@ -45,11 +44,9 @@ beforeEach(() => {
     casdoor_logout: { status: 'handoff_ready', handoff: { handoff_path: local } },
   }
   resetUser.mockImplementation(() => events.push('reset'))
-  push.mockImplementation(() => events.push('signin'))
   transport.mockImplementation(async (_url, _init, options) => {
     const path = new URL(options.request.url).pathname
     if (path.endsWith('/logout')) {
-      expect(options.request.method).toBe('POST')
       events.push('local')
       return response(reply, failed ? 500 : 200)
     }
@@ -72,12 +69,12 @@ async function logout() {
     events.push('cache')
     clear()
   })
-  const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => {
+  const replace = vi.spyOn(window.location, 'replace').mockImplementation((url) => {
     expect(client.getQueryData(['previous-account-secret'])).toBeUndefined()
-    events.push('handoff')
+    events.push(url === '/signin' ? 'signin' : 'handoff')
   })
   renderWithConsoleQuery(
-    <AccountDropdown
+    <AccountMenu
       trigger={({ ariaLabel }) => (
         <button type="button" aria-label={ariaLabel}>
           Account
@@ -87,9 +84,18 @@ async function logout() {
     { queryClient: client, features: { education: { enabled: false } } },
   )
   const user = userEvent.setup()
-  await user.click(screen.getByRole('button', { name: 'common.account.account' }))
+  await user.click(screen.getByRole('button', { name: 'accountSettings.account.account' }))
   await user.click(await screen.findByText('common.userProfile.logout'))
-  return { client, assign }
+  await waitFor(() =>
+    expect(
+      transport.mock.calls.some(
+        ([, , options]) =>
+          new URL(options.request.url).pathname.endsWith('/logout') &&
+          options.request.method === 'POST',
+      ),
+    ).toBe(true),
+  )
+  return { client, replace }
 }
 
 afterEach(() => {
@@ -98,13 +104,13 @@ afterEach(() => {
 
 describe('Original logout owner with RP navigation', () => {
   it('clears the real QueryClient before the sole Header navigation to a local handoff', async () => {
-    const { assign, client } = await logout()
+    const { replace, client } = await logout()
     await waitFor(() =>
-      expect(assign).toHaveBeenCalledExactlyOnceWith(`https://console.example${local}`),
+      expect(replace).toHaveBeenCalledExactlyOnceWith(`https://console.example${local}`),
     )
-    expect(events).toEqual(['local', 'cache', 'reset', 'handoff'])
+    expect(events).toEqual(['local', 'reset', 'cache', 'handoff'])
     expect(client.getQueryData(['previous-account-secret'])).toBeUndefined()
-    expect(push).not.toHaveBeenCalled()
+    expect(navigation.router.push).not.toHaveBeenCalled()
     expect(legacyPost).not.toHaveBeenCalled()
   })
 
@@ -125,20 +131,20 @@ describe('Original logout owner with RP navigation', () => {
     { result: 'success', casdoor_logout: { status: 'handoff_ready', handoff: null } },
   ])('preserves successful original local/other-provider sign-out for %j', async (value) => {
     reply = value
-    const { assign, client } = await logout()
-    await waitFor(() => expect(push).toHaveBeenCalledExactlyOnceWith('/signin'))
-    expect(events).toEqual(['local', 'cache', 'reset', 'signin'])
+    const { replace, client } = await logout()
+    await waitFor(() => expect(replace).toHaveBeenCalledExactlyOnceWith('/signin'))
+    expect(events).toEqual(['local', 'reset', 'cache', 'signin'])
     expect(client.getQueryData(['previous-account-secret'])).toBeUndefined()
-    expect(assign).not.toHaveBeenCalled()
+    expect(navigation.router.push).not.toHaveBeenCalled()
   })
 
   it('preserves local state and performs no navigation when the original logout fails', async () => {
     failed = true
-    const { assign, client } = await logout()
-    await waitFor(() => expect(transport).toHaveBeenCalled())
+    const { replace, client } = await logout()
+    await waitFor(() => expect(events).toEqual(['local']))
     expect(client.getQueryData(['previous-account-secret'])).toBe('private')
-    expect(assign).not.toHaveBeenCalled()
-    expect(push).not.toHaveBeenCalled()
+    expect(replace).not.toHaveBeenCalled()
+    expect(navigation.router.push).not.toHaveBeenCalled()
     expect(resetUser).not.toHaveBeenCalled()
   })
 })

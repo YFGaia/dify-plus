@@ -5,11 +5,11 @@ from uuid import UUID, uuid4
 
 import pytest
 import sqlalchemy as sa
-from test_casdoor_cross_namespace_adoption_flow_extend import (
+from tests.unit_tests.services.test_casdoor_cross_namespace_adoption_flow_extend import (
     create_adoption,
 )
-from test_casdoor_namespace_reset_flow_extend import rows
-from test_casdoor_namespace_reset_repository_extend import insert_intent
+from tests.unit_tests.services.test_casdoor_namespace_reset_flow_extend import rows
+from tests.unit_tests.repositories.test_casdoor_namespace_reset_repository_extend import insert_intent
 
 from core.casdoor.auth_transactions import AuthTransactionError
 from core.casdoor.leases import CasdoorLeases
@@ -20,7 +20,7 @@ from models.casdoor_extend import CasdoorNamespaceExtend as Namespace
 from models.casdoor_extend import CasdoorOperationState, CasdoorIntentKind
 from repositories.casdoor_local_lifecycle_repository_extend import CasdoorLocalLifecycleRepository, canonical
 
-pytest_plugins = ("test_casdoor_local_lifecycle_flow_extend",)
+pytest_plugins = ("tests.unit_tests.services.test_casdoor_local_lifecycle_flow_extend",)
 
 
 @pytest.fixture

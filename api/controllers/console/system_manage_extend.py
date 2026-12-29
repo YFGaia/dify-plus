@@ -11,7 +11,9 @@ from flask import abort, make_response, request
 from flask_restx import Resource
 from pydantic import BaseModel, ValidationError
 
+from controllers.common.fields import SimpleResultResponse
 from controllers.common.schema import (
+    query_params_from_model,
     register_response_schema_models,
     register_schema_models,
 )
@@ -27,7 +29,20 @@ from controllers.console.dingtalk_schemas_extend import (
     EmailLookupTestPayload,
     IntegrationTestResponse,
 )
-from controllers.console.wraps import account_initialization_required, setup_required
+from controllers.console.system_manage_schemas_extend import (
+    AccountQuotaListResponse,
+    AccountQuotaPayload,
+    CodeExecutionControlAddResponse,
+    CodeExecutionControlListResponse,
+    CodeExecutionControlPayload,
+    CodeExecutionControlRemoveResponse,
+    ForwardTokenListResponse,
+    ForwardTokenPayload,
+    ForwardTokenResponse,
+    OAuth2IntegrationPayload,
+    OAuth2IntegrationResponse,
+)
+from controllers.console.wraps import account_initialization_required, setup_required, validate_payload
 from extensions.ext_database import db
 from libs.helper import dump_response
 from libs.login import current_user, login_required
@@ -45,10 +60,26 @@ from services.system_management_access_service_extend import SystemManagementAcc
 logger = logging.getLogger(__name__)
 
 register_schema_models(
-    api, DingTalkConfigPayload, EmailLookupTestPayload, DingTalkDiagnosticPayload, DingTalkRegistrationPollPayload
+    api,
+    OAuth2IntegrationPayload,
+    ForwardTokenPayload,
+    AccountQuotaPayload,
+    CodeExecutionControlPayload,
+    DingTalkConfigPayload,
+    EmailLookupTestPayload,
+    DingTalkDiagnosticPayload,
+    DingTalkRegistrationPollPayload,
 )
 register_response_schema_models(
     api,
+    SimpleResultResponse,
+    OAuth2IntegrationResponse,
+    ForwardTokenListResponse,
+    ForwardTokenResponse,
+    AccountQuotaListResponse,
+    CodeExecutionControlListResponse,
+    CodeExecutionControlAddResponse,
+    CodeExecutionControlRemoveResponse,
     DingTalkConfigResponse,
     IntegrationTestResponse,
     DingTalkDiagnosticResponse,
@@ -248,23 +279,27 @@ class OAuth2ConfigExtend(Resource):
     @login_required
     @account_initialization_required
     @system_admin_required_extend
+    @api.response(200, "OAuth2 configuration", api.models[OAuth2IntegrationResponse.__name__])
     def get(self):
         """获取 OAuth2 配置"""
         config = SystemIntegrationManageService.get_config(classify=4)
-        return config, 200
+        return dump_response(OAuth2IntegrationResponse, config, exclude_unset=True), 200
 
     @setup_required
     @login_required
     @account_initialization_required
     @system_admin_required_extend
+    @api.expect(api.models[OAuth2IntegrationPayload.__name__])
+    @api.response(200, "OAuth2 configuration saved", api.models[SimpleResultResponse.__name__])
     def post(self):
         """保存 OAuth2 配置"""
         data = request.get_json()
         if not data:
             abort(400, "Request body is required.")
+        payload = validate_payload(OAuth2IntegrationPayload, data)
         try:
-            SystemIntegrationManageService.set_config(classify=4, data=data)
-            return {"result": "success"}, 200
+            SystemIntegrationManageService.set_config(classify=4, data=payload.model_dump(exclude_unset=True))
+            return dump_response(SimpleResultResponse, {"result": "success"}), 200
         except ValueError as e:
             abort(400, str(e))
         except Exception as e:
@@ -279,14 +314,17 @@ class OAuth2TestExtend(Resource):
     @login_required
     @account_initialization_required
     @system_admin_required_extend
+    @api.expect(api.models[OAuth2IntegrationPayload.__name__])
+    @api.response(200, "OAuth2 connection tested", api.models[IntegrationTestResponse.__name__])
     def post(self):
         """测试 OAuth2 连接"""
         data = request.get_json()
         if not data:
             abort(400, "Request body is required.")
+        payload = validate_payload(OAuth2IntegrationPayload, data)
         try:
-            result = SystemIntegrationManageService.test_oauth2_connection(data)
-            return result, 200
+            result = SystemIntegrationManageService.test_oauth2_connection(payload.model_dump(exclude_unset=True))
+            return dump_response(IntegrationTestResponse, result, exclude_unset=True), 200
         except ValueError as e:
             abort(400, str(e))
         except Exception as e:
@@ -336,11 +374,12 @@ class ForwardTokenListExtend(Resource):
     @login_required
     @account_initialization_required
     @system_admin_required_extend
+    @api.response(200, "Forward tokens", api.models[ForwardTokenListResponse.__name__])
     def get(self):
         """获取转发 Token 列表"""
         try:
             tokens = SystemIntegrationManageService.get_forward_tokens()
-            return {"tokens": tokens}, 200
+            return dump_response(ForwardTokenListResponse, {"tokens": tokens}), 200
         except Exception as e:
             logger.exception("Failed to get forward tokens")
             abort(500, f"Failed to get tokens: {e}")
@@ -349,14 +388,17 @@ class ForwardTokenListExtend(Resource):
     @login_required
     @account_initialization_required
     @system_admin_required_extend
+    @api.expect(api.models[ForwardTokenPayload.__name__])
+    @api.response(201, "Forward token created", api.models[ForwardTokenResponse.__name__])
     def post(self):
         """创建转发 Token"""
         data = request.get_json()
         if not data or "name" not in data:
             abort(400, "Token name is required.")
+        payload = validate_payload(ForwardTokenPayload, data)
         try:
-            token = SystemIntegrationManageService.create_forward_token(name=data["name"])
-            return token, 201
+            token = SystemIntegrationManageService.create_forward_token(name=payload.name)
+            return dump_response(ForwardTokenResponse, token), 201
         except ValueError as e:
             abort(400, str(e))
         except Exception as e:
@@ -371,11 +413,12 @@ class ForwardTokenDetailExtend(Resource):
     @login_required
     @account_initialization_required
     @system_admin_required_extend
+    @api.response(200, "Forward token deleted", api.models[SimpleResultResponse.__name__])
     def delete(self, seq):
         """删除转发 Token"""
         try:
             SystemIntegrationManageService.delete_forward_token(seq=seq)
-            return {"result": "success"}, 200
+            return dump_response(SimpleResultResponse, {"result": "success"}), 200
         except ValueError as e:
             abort(400, str(e))
         except Exception as e:
@@ -421,6 +464,8 @@ class QuotaManagementListExtend(Resource):
     @login_required
     @account_initialization_required
     @system_admin_required_extend
+    @api.doc(params=query_params_from_model(QuotaListQueryExtend))
+    @api.response(200, "Account quotas in USD", api.models[AccountQuotaListResponse.__name__])
     def get(self):
         """获取用户额度分页列表，支持按 name/email 搜索"""
         args = QuotaListQueryExtend.model_validate(request.args.to_dict(flat=True))
@@ -431,7 +476,7 @@ class QuotaManagementListExtend(Resource):
                 page_size=args.page_size,
                 keyword=args.keyword or "",
             )
-            return result, 200
+            return dump_response(AccountQuotaListResponse, result), 200
         except Exception as e:
             logger.exception("Failed to get quota list")
             abort(500, f"Failed to get quota list: {e}")
@@ -444,6 +489,8 @@ class QuotaManagementSetExtend(Resource):
     @login_required
     @account_initialization_required
     @system_admin_required_extend
+    @api.expect(api.models[AccountQuotaPayload.__name__])
+    @api.response(200, "Account quota updated", api.models[SimpleResultResponse.__name__])
     def post(self):
         """设置指定用户的总额度（UPSERT）"""
         data = request.get_json()
@@ -458,9 +505,10 @@ class QuotaManagementSetExtend(Resource):
         if quota is None or not isinstance(quota, (int, float)):
             abort(400, "quota must be a number.")
 
+        payload = validate_payload(AccountQuotaPayload, {"account_id": account_id, "quota": quota})
         try:
-            QuotaManageService.set_user_quota(account_id=account_id, quota=float(quota))
-            return {"result": "success"}, 200
+            QuotaManageService.set_user_quota(account_id=payload.account_id, quota=payload.quota)
+            return dump_response(SimpleResultResponse, {"result": "success"}), 200
         except ValueError as e:
             abort(400, str(e))
         except Exception as e:
@@ -492,32 +540,40 @@ class CodeExecutionControlListExtend(Resource):
     @login_required
     @account_initialization_required
     @system_admin_required_extend
+    @api.response(200, "Authorized owner emails", api.models[CodeExecutionControlListResponse.__name__])
     def get(self):
         """获取授权邮箱名单（created_at 升序）"""
         records = CodeExecutionControlService.list_emails()
-        return {"items": [_serialize_code_execution_control(r) for r in records]}, 200
+        items = [_serialize_code_execution_control(r) for r in records]
+        return dump_response(CodeExecutionControlListResponse, {"items": items}), 200
 
     @setup_required
     @login_required
     @account_initialization_required
     @system_admin_required_extend
+    @api.expect(api.models[CodeExecutionControlPayload.__name__])
+    @api.response(201, "Owner email added", api.models[CodeExecutionControlAddResponse.__name__])
     def post(self):
         """添加授权邮箱；邮箱格式非法或重复返回 400"""
         data = request.get_json(silent=True)
         if not data or "email" not in data:
             abort(400, "email is required.")
+        payload = validate_payload(CodeExecutionControlPayload, data)
         try:
             record, cache_synced = CodeExecutionControlService.add_email(
-                email=data["email"],
+                email=payload.email,
                 created_by=current_user.id,
             )
         except ValueError as e:
             abort(400, str(e))
-        return {
-            "result": "success",
-            "item": _serialize_code_execution_control(record),
-            "cache_synced": cache_synced,
-        }, 201
+        return dump_response(
+            CodeExecutionControlAddResponse,
+            {
+                "result": "success",
+                "item": _serialize_code_execution_control(record),
+                "cache_synced": cache_synced,
+            },
+        ), 201
 
 
 class CodeExecutionControlDetailExtend(Resource):
@@ -527,13 +583,16 @@ class CodeExecutionControlDetailExtend(Resource):
     @login_required
     @account_initialization_required
     @system_admin_required_extend
+    @api.response(200, "Owner email removed", api.models[CodeExecutionControlRemoveResponse.__name__])
     def delete(self, record_id: str):
         """删除授权记录；记录不存在返回 404"""
         try:
             cache_synced = CodeExecutionControlService.remove_email(record_id=record_id)
         except ValueError as e:
             abort(404, str(e))
-        return {"result": "success", "cache_synced": cache_synced}, 200
+        return dump_response(
+            CodeExecutionControlRemoveResponse, {"result": "success", "cache_synced": cache_synced}
+        ), 200
 
 
 api.add_resource(CodeExecutionControlListExtend, "/system-manage-extend/code-execution-control")

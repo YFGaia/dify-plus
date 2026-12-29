@@ -23,11 +23,11 @@ from pydantic import ValidationError
 from repositories.casdoor_avatar_repository_extend import CasdoorAvatarRepository
 from services.casdoor_avatar_dispatch_service_extend import CasdoorAvatarDispatchService
 from sqlalchemy.orm import Session
-from test_casdoor_avatar_consumer_extend import row
-from test_casdoor_avatar_intent_extend import URL
-from test_casdoor_avatar_intent_extend import avatar as original_avatar
-from test_casdoor_profile_repository_extend import storage as original_storage
-from tests.unit_tests.config_override import apply_config_overrides
+from tests.unit_tests.services.test_casdoor_avatar_consumer_extend import row
+from tests.unit_tests.repositories.test_casdoor_avatar_intent_extend import URL
+from tests.unit_tests.repositories.test_casdoor_avatar_intent_extend import avatar as original_avatar
+from tests.unit_tests.repositories.test_casdoor_profile_repository_extend import storage as original_storage
+from tests.helpers.unit.config_override import apply_config_overrides
 from tests.unit_tests.extensions.test_casdoor_avatar_task_composition_extend import (
     composed as original_composed,
 )

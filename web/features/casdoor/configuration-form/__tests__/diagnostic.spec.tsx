@@ -13,7 +13,7 @@ vi.mock('@/config', () => ({
 }))
 vi.mock('react-i18next', async () => {
   const { createReactI18nextMock } = await import('@/test/i18n-mock')
-  const { default: translations } = await import('@/i18n/en-US/extend.json')
+  const { default: translations } = await import('@/i18n/locales/en-US/extend.json')
   return createReactI18nextMock(translations)
 })
 const revisionId = '22222222-2222-4222-8222-222222222222'

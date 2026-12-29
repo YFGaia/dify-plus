@@ -9,7 +9,7 @@ import { CrawlStep } from '@/models/datasets'
 import { TestRunStep } from '../types'
 
 export const useTestRunSteps = () => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['datasetPipeline'])
   const [currentStep, setCurrentStep] = useState(1)
 
   const handleNextStep = useCallback(() => {
@@ -63,14 +63,8 @@ export const useOnlineDocument = () => {
   const dataSourceStore = useDataSourceStore()
 
   const clearOnlineDocumentData = useCallback(() => {
-    const {
-      setDocumentsData,
-      setSearchValue,
-      setSelectedPagesId,
-      setOnlineDocuments,
-      setCurrentDocument,
-    } = dataSourceStore.getState()
-    setDocumentsData([])
+    const { setSearchValue, setSelectedPagesId, setOnlineDocuments, setCurrentDocument } =
+      dataSourceStore.getState()
     setSearchValue('')
     setSelectedPagesId(new Set())
     setOnlineDocuments([])

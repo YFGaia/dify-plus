@@ -4,15 +4,15 @@ from unittest.mock import Mock
 
 import pytest
 from repositories.casdoor_avatar_repository_extend import CasdoorAvatarRepository
-from test_casdoor_avatar_dispatch_extend import (
+from tests.unit_tests.extensions.test_casdoor_avatar_dispatch_extend import (
     avatar_fixture as original_avatar_fixture,
 )
-from test_casdoor_avatar_dispatch_extend import composed as original_composed
-from test_casdoor_avatar_dispatch_extend import consumer as original_consumer
-from test_casdoor_avatar_dispatch_extend import dispatch as original_dispatch
-from test_casdoor_avatar_dispatch_extend import registered as original_registered
-from test_casdoor_avatar_dispatch_extend import row as original_row
-from test_casdoor_avatar_dispatch_extend import (
+from tests.unit_tests.extensions.test_casdoor_avatar_dispatch_extend import composed as original_composed
+from tests.unit_tests.extensions.test_casdoor_avatar_dispatch_extend import consumer as original_consumer
+from tests.unit_tests.extensions.test_casdoor_avatar_dispatch_extend import dispatch as original_dispatch
+from tests.unit_tests.extensions.test_casdoor_avatar_dispatch_extend import registered as original_registered
+from tests.unit_tests.extensions.test_casdoor_avatar_dispatch_extend import row as original_row
+from tests.unit_tests.extensions.test_casdoor_avatar_dispatch_extend import (
     storage_fixture as original_storage_fixture,
 )
 

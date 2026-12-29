@@ -4,24 +4,38 @@
 # Run initialization and both migration chains first as described in the deployment guide.
 services:
   init_secret_key:
+    pull_policy: never
     image: dify-plus-api:local
   migration:
+    pull_policy: never
     image: dify-plus-api:local
   api:
+    pull_policy: never
     image: dify-plus-api:local
   api_websocket:
+    pull_policy: never
     image: dify-plus-api:local
   worker:
+    pull_policy: never
     image: dify-plus-api:local
   worker-gaia:
+    pull_policy: never
     image: dify-plus-api:local
   worker-dataset:
+    pull_policy: never
+    image: dify-plus-api:local
+  worker_external_agents:
+    pull_policy: never
     image: dify-plus-api:local
   worker_beat:
+    pull_policy: never
     image: dify-plus-api:local
   web:
+    pull_policy: never
     image: dify-plus-web:local
   agent_backend:
+    pull_policy: never
     image: dify-plus-agent-backend:local
   local_sandbox:
+    pull_policy: never
     image: dify-plus-agent-local-sandbox:local

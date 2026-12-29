@@ -3,6 +3,68 @@
 import * as z from 'zod'
 
 /**
+ * ErrorResponse
+ *
+ * Documented non-2xx body emitted by ``register_external_error_handlers``.
+ *
+ * ``params`` and ``details`` appear only on the errors that set them. The schema
+ * stays open because ``HTTPException.data`` may carry extra keys.
+ */
+export const zErrorResponse = z.object({
+  code: z.string(),
+  details: z.record(z.string(), z.unknown()).optional(),
+  message: z.string(),
+  params: z.string().optional(),
+  status: z.int(),
+})
+
+/**
+ * CodeExecutionControlPayload
+ */
+export const zCodeExecutionControlPayload = z.object({
+  email: z.string(),
+})
+
+/**
+ * CodeExecutionControlRemoveResponse
+ */
+export const zCodeExecutionControlRemoveResponse = z.object({
+  cache_synced: z.boolean(),
+  result: z.string(),
+})
+
+/**
+ * ForwardTokenPayload
+ */
+export const zForwardTokenPayload = z.object({
+  name: z.string(),
+})
+
+/**
+ * ForwardTokenResponse
+ */
+export const zForwardTokenResponse = z.object({
+  created_at: z.string(),
+  name: z.string(),
+  seq: z.int(),
+  token: z.string(),
+})
+
+/**
+ * ForwardTokenListResponse
+ */
+export const zForwardTokenListResponse = z.object({
+  tokens: z.array(zForwardTokenResponse),
+})
+
+/**
+ * SimpleResultResponse
+ */
+export const zSimpleResultResponse = z.object({
+  result: z.string(),
+})
+
+/**
  * CasdoorManagementErrorResponse
  */
 export const zCasdoorManagementErrorResponse = z.object({
@@ -282,6 +344,40 @@ export const zSystemManagementPermissionsResponse = z.object({
 })
 
 /**
+ * AccountQuotaPayload
+ */
+export const zAccountQuotaPayload = z.object({
+  account_id: z.string(),
+  quota: z.number(),
+})
+
+/**
+ * CodeExecutionControlItem
+ */
+export const zCodeExecutionControlItem = z.object({
+  created_at: z.string().nullable(),
+  created_by: z.string().nullable(),
+  email: z.string(),
+  id: z.string(),
+})
+
+/**
+ * CodeExecutionControlListResponse
+ */
+export const zCodeExecutionControlListResponse = z.object({
+  items: z.array(zCodeExecutionControlItem),
+})
+
+/**
+ * CodeExecutionControlAddResponse
+ */
+export const zCodeExecutionControlAddResponse = z.object({
+  cache_synced: z.boolean(),
+  item: zCodeExecutionControlItem,
+  result: z.string(),
+})
+
+/**
  * CasdoorLocalMembershipCandidateResponse
  */
 export const zCasdoorLocalMembershipCandidateResponse = z.object({
@@ -369,6 +465,70 @@ export const zCasdoorWorkspacesResponse = z.object({
   page: z.int().gte(1),
   total: z.int().gte(0),
   workspaces: z.array(zCasdoorWorkspaceSelectionResponse),
+})
+
+/**
+ * OAuth2IntegrationSettings
+ */
+export const zOAuth2IntegrationSettings = z.object({
+  authorize_url: z.string().optional().default(''),
+  button_text: z.string().optional().default(''),
+  logout_url: z.string().optional().default(''),
+  redirect_uri: z.string().optional().default(''),
+  scope: z.string().optional().default(''),
+  server_url: z.string().optional().default(''),
+  token_url: z.string().optional().default(''),
+  userinfo_url: z.string().optional().default(''),
+})
+
+/**
+ * OAuth2IntegrationResponse
+ */
+export const zOAuth2IntegrationResponse = z.object({
+  agent_id: z.string(),
+  app_id: z.string(),
+  app_key: z.string(),
+  app_secret: z.string(),
+  config: zOAuth2IntegrationSettings,
+  corp_id: z.string(),
+  status: z.boolean(),
+})
+
+/**
+ * OAuth2IntegrationPayload
+ */
+export const zOAuth2IntegrationPayload = z.object({
+  agent_id: z.string().optional().default(''),
+  app_id: z.string().optional().default(''),
+  app_key: z.string().optional().default(''),
+  app_secret: z.string().optional().default(''),
+  config: zOAuth2IntegrationSettings.optional(),
+  corp_id: z.string().optional().default(''),
+  status: z.boolean().optional().default(false),
+})
+
+/**
+ * AccountQuotaResponse
+ */
+export const zAccountQuotaResponse = z.object({
+  account_id: z.string(),
+  avatar: z.string().nullable(),
+  balance: z.number(),
+  email: z.string(),
+  name: z.string(),
+  ranking: z.int(),
+  total_quota: z.number(),
+  used_quota: z.number(),
+})
+
+/**
+ * AccountQuotaListResponse
+ */
+export const zAccountQuotaListResponse = z.object({
+  list: z.array(zAccountQuotaResponse),
+  page: z.int(),
+  page_size: z.int(),
+  total: z.int(),
 })
 
 /**
@@ -582,23 +742,47 @@ export const zCasdoorSaveConfigurationPayloadWritable = z.object({
 })
 
 /**
- * Success
+ * Authorized owner emails
  */
-export const zGetSystemManageExtendForwardTokensResponse = z.record(z.string(), z.unknown())
+export const zGetSystemManageExtendCodeExecutionControlResponse = zCodeExecutionControlListResponse
+
+export const zPostSystemManageExtendCodeExecutionControlBody = zCodeExecutionControlPayload
 
 /**
- * Success
+ * Owner email added
  */
-export const zPostSystemManageExtendForwardTokensResponse = z.record(z.string(), z.unknown())
+export const zPostSystemManageExtendCodeExecutionControlResponse = zCodeExecutionControlAddResponse
+
+export const zDeleteSystemManageExtendCodeExecutionControlByRecordIdPath = z.object({
+  record_id: z.string(),
+})
+
+/**
+ * Owner email removed
+ */
+export const zDeleteSystemManageExtendCodeExecutionControlByRecordIdResponse =
+  zCodeExecutionControlRemoveResponse
+
+/**
+ * Forward tokens
+ */
+export const zGetSystemManageExtendForwardTokensResponse = zForwardTokenListResponse
+
+export const zPostSystemManageExtendForwardTokensBody = zForwardTokenPayload
+
+/**
+ * Forward token created
+ */
+export const zPostSystemManageExtendForwardTokensResponse = zForwardTokenResponse
 
 export const zDeleteSystemManageExtendForwardTokensBySeqPath = z.object({
   seq: z.int(),
 })
 
 /**
- * Success
+ * Forward token deleted
  */
-export const zDeleteSystemManageExtendForwardTokensBySeqResponse = z.record(z.string(), z.unknown())
+export const zDeleteSystemManageExtendForwardTokensBySeqResponse = zSimpleResultResponse
 
 /**
  * Configuration
@@ -857,34 +1041,43 @@ export const zPostSystemManageExtendIntegrationEmailApiTestBody = zEmailLookupTe
 export const zPostSystemManageExtendIntegrationEmailApiTestResponse = zIntegrationTestResponse
 
 /**
- * Success
+ * OAuth2 configuration
  */
-export const zGetSystemManageExtendIntegrationOauth2Response = z.record(z.string(), z.unknown())
+export const zGetSystemManageExtendIntegrationOauth2Response = zOAuth2IntegrationResponse
+
+export const zPostSystemManageExtendIntegrationOauth2Body = zOAuth2IntegrationPayload
 
 /**
- * Success
+ * OAuth2 configuration saved
  */
-export const zPostSystemManageExtendIntegrationOauth2Response = z.record(z.string(), z.unknown())
+export const zPostSystemManageExtendIntegrationOauth2Response = zSimpleResultResponse
+
+export const zPostSystemManageExtendIntegrationOauth2TestBody = zOAuth2IntegrationPayload
 
 /**
- * Success
+ * OAuth2 connection tested
  */
-export const zPostSystemManageExtendIntegrationOauth2TestResponse = z.record(
-  z.string(),
-  z.unknown(),
-)
+export const zPostSystemManageExtendIntegrationOauth2TestResponse = zIntegrationTestResponse
 
 /**
  * Current global management permission
  */
 export const zGetSystemManageExtendPermissionsResponse = zSystemManagementPermissionsResponse
 
-/**
- * Success
- */
-export const zGetSystemManageExtendQuotaManagementResponse = z.record(z.string(), z.unknown())
+export const zGetSystemManageExtendQuotaManagementQuery = z.object({
+  keyword: z.string().optional().default(''),
+  page: z.int().optional().default(1),
+  page_size: z.int().optional().default(10),
+})
 
 /**
- * Success
+ * Account quotas in USD
  */
-export const zPostSystemManageExtendQuotaManagementSetResponse = z.record(z.string(), z.unknown())
+export const zGetSystemManageExtendQuotaManagementResponse = zAccountQuotaListResponse
+
+export const zPostSystemManageExtendQuotaManagementSetBody = zAccountQuotaPayload
+
+/**
+ * Account quota updated
+ */
+export const zPostSystemManageExtendQuotaManagementSetResponse = zSimpleResultResponse

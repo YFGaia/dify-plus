@@ -26,7 +26,7 @@ from repositories.casdoor_invitation_operation_repository_extend import (
     _require,
     _strict_json,
 )
-from services.account_adapters import RedisInvitationTokenStore
+from services.account.adapters import RedisInvitationTokenStore
 from services.entities.account_activation_entities import (
     InvitationConsumptionRecovery,
     InvitationRecoveryBinding,
@@ -165,17 +165,21 @@ class CasdoorInvitationFinalizationService:
                 facts, deadline, **({"_guard": _guard} if _guard is not None else {})
             )
             if readback.status == "not_confirmed":
-                ttl = self._remaining(
-                    facts,
-                    deadline,
-                    **({"_guard": _guard} if _guard is not None else {}),
-                )
-                _require(ttl >= 1)
-                consumed = self._store.consume_versioned_invitation(
-                    observation,
-                    operation_id=operation_id,
-                    receipt_ttl_seconds=ttl,
-                )
+                # Serialize with native activation, message delivery, resend and removal.
+                # Keep SQL closed and preserve read-only recovery after a lost response.
+                with self._store.acquire_workspace_admission(observation.payload.workspace_id):
+                    _require(self._store.can_consume_versioned_invitation(token))
+                    ttl = self._remaining(
+                        facts,
+                        deadline,
+                        **({"_guard": _guard} if _guard is not None else {}),
+                    )
+                    _require(ttl >= 1)
+                    consumed = self._store.consume_versioned_invitation(
+                        observation,
+                        operation_id=operation_id,
+                        receipt_ttl_seconds=ttl,
+                    )
                 self._remaining(
                     facts,
                     deadline,

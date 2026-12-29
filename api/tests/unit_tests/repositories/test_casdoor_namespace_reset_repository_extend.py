@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 
 import pytest
 import sqlalchemy as sa
-from test_casdoor_namespace_reset_flow_extend import RESET, reset_review, rows, send
+from tests.unit_tests.services.test_casdoor_namespace_reset_flow_extend import RESET, reset_review, rows, send
 
 from core.casdoor.leases import CasdoorLeases, CasdoorLeaseScope, WorkspaceMemberScope
 from models.account import Account, AccountStatus
@@ -40,7 +40,7 @@ from models.casdoor_extend import (
 )
 from repositories.casdoor_configuration_repository_extend import CasdoorConfigurationRepository
 
-pytest_plugins = ("test_casdoor_namespace_reset_flow_extend",)
+pytest_plugins = ("tests.unit_tests.services.test_casdoor_namespace_reset_flow_extend",)
 
 
 def insert_intent(session, d, *, kind=CasdoorIntentKind.INVITATION_FINALIZE, state=CasdoorOperationState.APPLIED):

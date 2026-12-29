@@ -7,10 +7,10 @@ from core.casdoor import auth_transactions as auth
 from core.casdoor.errors import CasdoorErrorCode
 from core.helper import ssrf_proxy
 from services.casdoor_local_http_service_extend import _CompleteResult
-from test_casdoor_local_http_service_extend import begin, complete, counts
-from test_gateway import response
+from tests.unit_tests.services.test_casdoor_local_http_service_extend import begin, complete, counts
+from tests.unit_tests.core.casdoor.test_gateway import response
 
-pytest_plugins = ("test_casdoor_local_http_service_extend",)
+pytest_plugins = ("tests.unit_tests.services.test_casdoor_local_http_service_extend",)
 
 
 def test_second_actual_get_user_disabled_does_not_create_restricted_result(http_flow, monkeypatch, caplog):

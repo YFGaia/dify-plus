@@ -20,15 +20,15 @@ from models.invitation_authority_extend import (
     InvitationAuthorityIssuanceExtend,
     InvitationAuthorityLifecycleExtend,
 )
-from services import account_adapters as adapters
+from services.account import adapters
 from services.casdoor_local_login_finalization_service_extend import CasdoorLocalLoginFinalizationService
 from sqlalchemy.orm import Session, SessionTransaction
-from test_casdoor_invited_local_http_extend import invited_mounted as original_invited_mounted
-from test_casdoor_invited_local_http_extend import mounted as mounted
-from test_casdoor_local_http_extend import PREFIX, cookie, send
-from test_invitation_token_consumption_extend import TOKEN
+from tests.unit_tests.controllers.console.auth.test_casdoor_invited_local_http_extend import invited_mounted as original_invited_mounted
+from tests.unit_tests.controllers.console.auth.test_casdoor_invited_local_http_extend import mounted as mounted
+from tests.unit_tests.controllers.console.auth.test_casdoor_local_http_extend import PREFIX, cookie, send
+from tests.unit_tests.services.test_invitation_token_consumption_extend import TOKEN
 
-pytest_plugins = ("test_casdoor_local_http_service_extend",)
+pytest_plugins = ("tests.unit_tests.services.test_casdoor_local_http_service_extend",)
 
 
 def new_attempt(case, *, token=TOKEN, bootstrap=True):
@@ -272,7 +272,7 @@ def test_actual_recovery_denies_drift_without_second_pair(invited_mounted, monke
             BEGIN UPDATE accounts SET interface_language='unexpected'; END""")
     else:
         from core.helper import ssrf_proxy
-        from test_gateway import response as provider_response
+        from tests.unit_tests.core.casdoor.test_gateway import response as provider_response
 
         original = ssrf_proxy.make_request_with_deadline
 
@@ -404,7 +404,7 @@ def test_missing_quota_trigger_other_lineage_delta_rolls_back(invited_mounted, c
 @pytest.mark.parametrize("local_edit", [False, True])
 def test_fresh_recovery_profile_uses_original_owner_and_preserves_local_email(invited_mounted, monkeypatch, local_edit):
     from core.helper import ssrf_proxy
-    from test_gateway import response as provider_response
+    from tests.unit_tests.core.casdoor.test_gateway import response as provider_response
 
     case, f = invited_mounted, invited_mounted.m.f
     from pydantic import SecretStr

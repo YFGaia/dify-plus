@@ -421,7 +421,7 @@ def test_sql_change_between_observation_and_root_cannot_create(operation_case, m
 
 
 def test_current_store_mismatch_cannot_replace_same_attempt_owner(operation_case, monkeypatch):
-    from services.account_adapters import RedisInvitationTokenStore
+    from services.account.adapters import RedisInvitationTokenStore
 
     case = operation_case
     prepared = prepare(case)

@@ -1,67 +1,82 @@
+"""Apply Plus message charges to the admitted payer independently of conversation ownership."""
+
+from decimal import Decimal
+
+from sqlalchemy import insert
+from sqlalchemy.orm import Session, object_session, scoped_session
+
 from configs import dify_config
+from core.app.entities.app_invoke_entities import AgentAppGenerateEntity, InvokeFrom
 from events.message_event import message_was_created
 from extensions.ext_database import db
-from models.account import Account
 from models.account_money_extend import AccountMoneyExtend
 from models.api_token_money_extend import ApiTokenMessageJoinsExtend, ApiTokenMoneyExtend
-from models.model_extend import EndUserAccountJoinsExtend
+from models.model import Message
+from repositories.billing_receipt_repository_extend import claim_charge
 
 
-@message_was_created.connect
-def handle(sender, **kwargs):
-    message = sender
-    if message.from_account_id is None and message.from_end_user_id is None:
+def charge_message(session: Session | scoped_session, *, message: Message, payer_account_id: str) -> None:
+    """Stage an admitted positive message cost and linked key usage once. The caller owns commit and rollback."""
+    price = message.total_price
+    if not price or price <= 0:
+        return
+    if message.currency != "USD":
+        price /= Decimal(str(dify_config.RMB_TO_USD_RATE))
+    if not claim_charge(
+        session, charge_key=f"message:{message.id}", payer_account_id=payer_account_id, price_usd=price
+    ):
         return
 
-    payerId = message.from_end_user_id  # 付钱的ID
-    if message.from_account_id is not None:
-        payerId = message.from_account_id
-    else:
-        # web应用的请求，from_end_user_id记录的是登录账号的ID，可以拿这个ID来扣钱
-        # API调用，from_end_user_id记录的是节点登录账号ID，
-        # 真正需要扣钱的在关联表EndUserAccountJoinsExtend，需要多做一层查询
-        account = db.session.query(Account).filter(Account.id == message.from_end_user_id).first()
-        if not account:
-            end_user_account_joins = (
-                db.session.query(EndUserAccountJoinsExtend)
-                .filter(EndUserAccountJoinsExtend.end_user_id == message.from_end_user_id)
-                .order_by(EndUserAccountJoinsExtend.created_at.desc())
-                .first()
-            )
-            if end_user_account_joins:
-                payerId = end_user_account_joins.account_id
-
-    account_money = db.session.query(AccountMoneyExtend).filter(AccountMoneyExtend.account_id == payerId).first()
-    if message.currency == "USD":
-        price = float(message.total_price)
-    else:
-        price = float(message.total_price) / float(dify_config.RMB_TO_USD_RATE)
-    if account_money:
-        db.session.query(AccountMoneyExtend).filter(AccountMoneyExtend.account_id == payerId).update(
-            {"used_quota": float(account_money.used_quota) + price}
-        )
-    else:
-        account_money_add = AccountMoneyExtend(
-            account_id=payerId,
-            used_quota=price,
-            total_quota=dify_config.ACCOUNT_TOTAL_QUOTA,
-        )
-        db.session.add(account_money_add)
-
-    # 扣掉密钥的钱
-    api_token_message = (
-        db.session.query(ApiTokenMessageJoinsExtend).filter(ApiTokenMessageJoinsExtend.record_id == message.id).first()
+    updated = (
+        session.query(AccountMoneyExtend)
+        .filter(AccountMoneyExtend.account_id == payer_account_id)
+        .update({"used_quota": AccountMoneyExtend.used_quota + price}, synchronize_session=False)
     )
+    if not updated:
+        session.execute(
+            insert(AccountMoneyExtend).values(
+                account_id=payer_account_id,
+                used_quota=price,
+                total_quota=dify_config.ACCOUNT_TOTAL_QUOTA,
+            )
+        )
 
-    if api_token_message:
-        db.session.query(ApiTokenMoneyExtend).filter(
-            ApiTokenMoneyExtend.app_token_id == api_token_message.app_token_id
-        ).update(
+    key = session.query(ApiTokenMessageJoinsExtend).filter(ApiTokenMessageJoinsExtend.record_id == message.id).first()
+    if key and key.app_token_id:
+        session.query(ApiTokenMoneyExtend).filter(ApiTokenMoneyExtend.app_token_id == key.app_token_id).update(
             {
                 "accumulated_quota": ApiTokenMoneyExtend.accumulated_quota + price,
                 "day_used_quota": ApiTokenMoneyExtend.day_used_quota + price,
                 "month_used_quota": ApiTokenMoneyExtend.month_used_quota + price,
             },
+            synchronize_session=False,
         )
 
-    db.session.commit()
+
+@message_was_created.connect
+def handle(sender: Message, **kwargs) -> None:
+    """Bill the Console actor or admitted EndUser once. Guests never pay. Propagate failures after local rollback."""
+    entity = kwargs.get("application_generate_entity")
+    if isinstance(entity, AgentAppGenerateEntity):
+        # The Agent worker owns terminal usage, including after the consumer has stopped.
+        return
+    if sender.from_end_user_id:
+        payer = entity.extras.get("payer_account_id") if entity is not None else None
+    elif entity is None or entity.invoke_from in {InvokeFrom.DEBUGGER, InvokeFrom.EXPLORE}:
+        payer = sender.from_account_id
+    else:
+        return
+    if not payer or not sender.total_price:
+        return
+
+    # Ordinary sends happen in the message transaction. Fenced WebApp sends occur after its commit.
+    session = object_session(sender) if isinstance(sender, Message) else None
+    if session is not None:
+        charge_message(session, message=sender, payer_account_id=payer)
+    else:
+        try:
+            charge_message(db.session, message=sender, payer_account_id=payer)
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            raise

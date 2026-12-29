@@ -2,7 +2,7 @@
 
 import pytest
 import sqlalchemy as sa
-from test_casdoor_local_login_avatar_extend import (
+from tests.unit_tests.services.test_casdoor_local_login_avatar_extend import (
     all_business,
     args,
     execute,
@@ -15,7 +15,7 @@ from models.casdoor_extend import CasdoorIdentityExtend as Identity
 from models.casdoor_extend import CasdoorSyncIntentExtend as Intent
 from repositories.casdoor_login_scope_repository_extend import CasdoorLoginScopeConflict
 
-pytest_plugins = ("test_casdoor_local_login_avatar_extend",)
+pytest_plugins = ("tests.unit_tests.services.test_casdoor_local_login_avatar_extend",)
 
 
 def test_avatar_audit_trigger_corrupting_profile_watermark_fails_final_reread_and_rolls_back(profiled):

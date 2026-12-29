@@ -3,9 +3,9 @@
 import pytest
 from core.casdoor import auth_transactions as auth
 from core.casdoor.auth_transactions import AuthTransactionError
-from test_casdoor_local_http_service_extend import begin, complete
+from tests.unit_tests.services.test_casdoor_local_http_service_extend import begin, complete
 
-pytest_plugins = ("test_casdoor_restricted_result_service_extend",)
+pytest_plugins = ("tests.unit_tests.services.test_casdoor_restricted_result_service_extend",)
 
 PRIVATE = "independent-private-result-baseexception-marker"
 

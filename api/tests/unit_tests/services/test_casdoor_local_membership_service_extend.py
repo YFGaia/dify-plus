@@ -21,17 +21,17 @@ from models.casdoor_extend import CasdoorSyncIntentExtend as Intent
 from repositories.casdoor_generation_repository_extend import CasdoorGenerationConflict
 from repositories.casdoor_local_role_repository_extend import CasdoorLocalRoleConflict, CasdoorLocalRoleRepository
 from repositories.casdoor_membership_repository_extend import CasdoorMembershipConflict, CasdoorMembershipRepository
-from services.account_service import TenantService
+from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.casdoor_local_membership_service_extend import (
     CasdoorLocalMembershipConflict,
     CasdoorLocalMembershipService,
     RequiredIntentBarrier,
 )
 from sqlalchemy.exc import IntegrityError
-from test_casdoor_local_role_repository_extend import storage as local_storage_fixture
-from test_casdoor_login_account_service_extend import counts, persist, prepare
-from test_casdoor_login_account_service_extend import env as login_env_fixture
-from test_casdoor_required_intent_repository_extend import intent, namespace
+from tests.unit_tests.repositories.test_casdoor_local_role_repository_extend import storage as local_storage_fixture
+from tests.unit_tests.services.test_casdoor_login_account_service_extend import counts, persist, prepare
+from tests.unit_tests.services.test_casdoor_login_account_service_extend import env as login_env_fixture
+from tests.unit_tests.repositories.test_casdoor_required_intent_repository_extend import intent, namespace
 
 login_env = login_env_fixture
 local_storage = local_storage_fixture
@@ -150,7 +150,7 @@ def test_second_space_failure_rolls_back_earlier_b2a_and_first_space(joined_env,
                 )
             )
     else:
-        original = TenantService.persist_tenant_member
+        original = WorkspaceRepository.persist_tenant_member
 
         def race(tenant, account, owned_session, role):
             if tenant.id == spaces[1].id:
@@ -160,7 +160,7 @@ def test_second_space_failure_rolls_back_earlier_b2a_and_first_space(joined_env,
                 owned_session.flush()
             return original(tenant, account, owned_session, role)
 
-        monkeypatch.setattr(TenantService, "persist_tenant_member", race)
+        monkeypatch.setattr(WorkspaceRepository, "persist_tenant_member", race)
     expected = IntegrityError if failure == "trigger" else CasdoorMembershipConflict
     with pytest.raises(expected), session.begin():
         prelock(env, spaces, prepared)
@@ -214,7 +214,7 @@ def test_preservation_and_pending_history_never_enter_local_mutators(ready, monk
                 s.session.execute(sa.update(History).values(namespace_id=old))
             if kind in ("two_old", "ambiguous"):
                 s.session.execute(sa.insert(History).values(**dict(base, id=str(uuid4()), namespace_id=namespace(s))))
-    monkeypatch.setattr(TenantService, "persist_tenant_member", fail_mutator)
+    monkeypatch.setattr(WorkspaceRepository, "persist_tenant_member", fail_mutator)
     monkeypatch.setattr(CasdoorLocalRoleRepository, "prepare", fail_mutator)
     with s.session.begin():
         result = local_run(s).workspaces[0]
@@ -253,7 +253,7 @@ def test_all_history_intents_barrier_retains_observation(ready, monkeypatch, ass
             values["kind"] = CasdoorIntentKind.PROFILE_AVATAR
         intent(s, **values)
     if association != "avatar":
-        monkeypatch.setattr(TenantService, "persist_tenant_member", fail_mutator)
+        monkeypatch.setattr(WorkspaceRepository, "persist_tenant_member", fail_mutator)
         monkeypatch.setattr(CasdoorLocalRoleRepository, "prepare", fail_mutator)
     with s.session.begin():
         result = local_run(s).workspaces[0]
@@ -406,7 +406,7 @@ def test_parent_default_guard_covers_every_branch_and_rolls_back_generation(read
                 ),
             ),
         )
-    monkeypatch.setattr(TenantService, "persist_tenant_member", fail_mutator)
+    monkeypatch.setattr(WorkspaceRepository, "persist_tenant_member", fail_mutator)
     monkeypatch.setattr(CasdoorMembershipRepository, "inspect", fail_mutator)
     monkeypatch.setattr(CasdoorLocalRoleRepository, "prepare", fail_mutator)
     with pytest.raises(CasdoorLocalRoleConflict), s.session.begin():
@@ -422,7 +422,7 @@ def test_actual_false_receipt_role_update_restores_committed_admin_on_caller_rol
         s.join.role = TenantAccountRole.ADMIN
         original_join = dict(s.session.execute(sa.select(*TenantAccountJoin.__table__.columns)).one()._mapping)
         original_join["role"] = TenantAccountRole.ADMIN
-    helper = TenantService.persist_tenant_member
+    helper = WorkspaceRepository.persist_tenant_member
     seen = []
 
     def race(tenant, account, session, role):
@@ -432,7 +432,7 @@ def test_actual_false_receipt_role_update_restores_committed_admin_on_caller_rol
         seen.append((receipt.membership_created, receipt.join.role))
         return receipt
 
-    monkeypatch.setattr(TenantService, "persist_tenant_member", race)
+    monkeypatch.setattr(WorkspaceRepository, "persist_tenant_member", race)
     with pytest.raises(CasdoorMembershipConflict), s.session.begin():
         # Make absence observable inside this root, without mocking owner reads.
         s.session.execute(sa.delete(TenantAccountJoin))

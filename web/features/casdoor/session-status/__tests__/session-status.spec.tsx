@@ -1,7 +1,7 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, useMutation } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { useLogout } from '@/service/use-common'
+import { logoutMutationOptions } from '@/service/common-queries'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import { casdoorSessionQueryOptions } from '../client'
 import { CasdoorSessionNotice } from '../index'
@@ -9,13 +9,13 @@ import { CasdoorSessionNotice } from '../index'
 const { transport, logoutPost } = vi.hoisted(() => ({ transport: vi.fn(), logoutPost: vi.fn() }))
 vi.mock('@/service/base', () => ({ request: transport, post: logoutPost }))
 vi.mock('@/utils/client', () => ({ isClient: true, isServer: false }))
-vi.mock('@/config', () => ({ API_PREFIX: 'https://console.example.test/console/api' }))
-vi.mock('@/env', () => ({
-  env: { NEXT_PUBLIC_API_PREFIX: 'https://console.example.test/console/api' },
+vi.mock('@/config', async (original) => ({
+  ...(await original<typeof import('@/config')>()),
+  API_PREFIX: 'https://console.example.test/console/api',
 }))
 vi.mock('react-i18next', async () => {
   const { createReactI18nextMock } = await import('@/test/i18n-mock')
-  const { default: translations } = await import('@/i18n/en-US/extend.json')
+  const { default: translations } = await import('@/i18n/locales/en-US/extend.json')
   return createReactI18nextMock(translations)
 })
 const account = '11111111-1111-4111-8111-111111111111'
@@ -45,20 +45,16 @@ beforeEach(() => {
     rp_logout_available: false,
     expires_at: new Date(Date.now() + 60_000).toISOString(),
   }
-  transport.mockImplementation(async (_url, init, options) => {
+  transport.mockImplementation(async (_url, _init, options) => {
     if (new URL(options.request.url).pathname === '/console/api/logout') {
-      expect(options.request.method).toBe('POST')
       return response({ result: 'success' })
     }
-    expect(new URL(options.request.url).pathname).toBe('/console/api/auth/casdoor/session')
-    expect(options.request.method).toBe('GET')
-    expect(init.cache).toBe('no-store')
-    expect(options.silent).toBe(true)
     return response(data)
   })
   logoutPost.mockResolvedValue({ result: 'success' })
 })
 afterEach(() => {
+  vi.restoreAllMocks()
   vi.useRealTimers()
 })
 
@@ -66,6 +62,11 @@ describe('Casdoor session notice through native Console transport', () => {
   it('shows the verified current source and explains that enterprise logout remains unavailable', async () => {
     mount()
     await screen.findByText(sourceLabel)
+    const [, init, options] = transport.mock.calls[0]!
+    expect(new URL(options.request.url).pathname).toBe('/console/api/auth/casdoor/session')
+    expect(options.request.method).toBe('GET')
+    expect(init.cache).toBe('no-store')
+    expect(options.silent).toBe(true)
     expect(screen.getByText(localLabel)).toBeInTheDocument()
     expect(screen.queryByRole('link')).not.toBeInTheDocument()
   })
@@ -98,13 +99,14 @@ describe('Casdoor session notice through native Console transport', () => {
       const { client } = mount()
       await waitFor(() => expect(client.isFetching()).toBe(0))
       expect(screen.queryByText(sourceLabel)).not.toBeInTheDocument()
-      if (
+      const malformed =
         value.source !== 'local_only' ||
         value.verified ||
         value.expires_at !== null ||
         value.rp_logout_available
+      expect(client.getQueryData(casdoorSessionQueryOptions(client).queryKey)).toEqual(
+        malformed ? undefined : value,
       )
-        expect(client.getQueryData(casdoorSessionQueryOptions(client).queryKey)).toBeUndefined()
     },
   )
   it('explains the accepted optional enterprise attempt only on a fresh verified source', async () => {
@@ -169,7 +171,7 @@ describe('Casdoor session notice through native Console transport', () => {
     }
     const { client } = mount()
     await act(async () => {
-      await client.fetchQuery(casdoorSessionQueryOptions(client))
+      await client.query(casdoorSessionQueryOptions(client))
     })
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0)
@@ -190,9 +192,14 @@ describe('Casdoor session notice through native Console transport', () => {
     const client = new QueryClient()
     seedAccountProfileQuery(client, { id: account })
     client.setQueryData(casdoorSessionQueryOptions(client).queryKey, data)
+    vi.spyOn(window.location, 'replace').mockImplementation(() => {})
     function LocalLogout() {
-      const logout = useLogout()
-      return <button onClick={() => logout.mutate({})}>Sign out</button>
+      const logout = useMutation(logoutMutationOptions())
+      return (
+        <button type="button" onClick={() => logout.mutate()}>
+          Sign out
+        </button>
+      )
     }
     render(
       <QueryClientProvider client={client}>
@@ -201,6 +208,7 @@ describe('Casdoor session notice through native Console transport', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
     await waitFor(() => expect(transport).toHaveBeenCalledOnce())
+    expect(transport.mock.calls[0]![2].request.method).toBe('POST')
     expect(logoutPost).not.toHaveBeenCalled()
     await waitFor(() => expect(client.getQueryCache().getAll()).toHaveLength(0))
   })

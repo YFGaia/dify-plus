@@ -33,5 +33,6 @@ export const casdoorDisplayQueryOptions = (enabled: boolean) =>
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     throwOnError: false,
+    meta: { errorToast: false },
     context: { silent: true },
   })

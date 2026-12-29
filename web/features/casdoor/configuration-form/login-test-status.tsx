@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from '#i18n'
 
 function LoginTestOutcome({ summary }: { summary: CasdoorValidationSummaryResponse }) {
-  const { t } = useTranslation('extend')
+  const { t } = useTranslation(['extend'])
   const [now, setNow] = useState(Date.now)
   const deadline = summary.expires_at ? Date.parse(summary.expires_at) : Number.NaN
   const checked = summary.checked_at ? Date.parse(summary.checked_at) : Number.NaN

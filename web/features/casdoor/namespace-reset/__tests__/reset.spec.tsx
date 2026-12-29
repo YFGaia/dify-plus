@@ -11,13 +11,13 @@ import { NamespaceReset } from '..'
 const { transport } = vi.hoisted(() => ({ transport: vi.fn() }))
 vi.mock('@/service/base', () => ({ request: transport }))
 vi.mock('@/utils/client', () => ({ isClient: true, isServer: false }))
-vi.mock('@/config', () => ({ API_PREFIX: 'https://console.example.test/console/api' }))
-vi.mock('@/env', () => ({
-  env: { NEXT_PUBLIC_API_PREFIX: 'https://console.example.test/console/api' },
+vi.mock('@/config', async (original) => ({
+  ...(await original<typeof import('@/config')>()),
+  API_PREFIX: 'https://console.example.test/console/api',
 }))
 vi.mock('react-i18next', async () => {
   const { createReactI18nextMock } = await import('@/test/i18n-mock')
-  return createReactI18nextMock((await import('@/i18n/en-US/extend.json')).default)
+  return createReactI18nextMock((await import('@/i18n/locales/en-US/extend.json')).default)
 })
 const account = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const namespace = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
@@ -153,7 +153,7 @@ describe('namespace reset through the official generated manager API', () => {
     await screen.findByText(
       'Reset submission is unconfirmed. Refresh current configuration; do not resubmit this review.',
     )
-    await user.click(screen.getByRole('button', { name: 'Refresh server state' }))
+    await user.click(screen.getByRole('button', { name: 'Reload configuration' }))
     expect(refresh).toHaveBeenCalledOnce()
     expect(transport).toHaveBeenCalledTimes(2)
     expect(screen.queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument()
@@ -219,7 +219,7 @@ describe('namespace reset through the official generated manager API', () => {
     const user = userEvent.setup()
     await prepare(user)
     await user.click(screen.getByRole('checkbox', { name: 'I confirm this reviewed change.' }))
-    act(() =>
+    await act(() =>
       client.setQueryData(
         consoleQuery.systemManageExtend.integration.casdoor.get.queryKey(),
         zCasdoorConfigurationResponse.parse(next),

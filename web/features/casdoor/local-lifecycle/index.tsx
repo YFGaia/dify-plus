@@ -27,7 +27,7 @@ function MembershipReview({
   identityId: string
   workspaceId: string
 }) {
-  const { t } = useTranslation('extend')
+  const { t } = useTranslation(['extend'])
   const client = useQueryClient()
   const id = useId()
   const inspection = useQuery(localInspectionOptions(client, identityId, workspaceId))
@@ -160,7 +160,7 @@ function MembershipReview({
 }
 
 export function LocalLifecycle() {
-  const { t } = useTranslation('extend')
+  const { t } = useTranslation(['extend'])
   const client = useQueryClient()
   const [anchor] = useState(() => identitySourceGuard(client).anchor)
   const profileHash = hashKey(userProfileQueryOptions().queryKey)

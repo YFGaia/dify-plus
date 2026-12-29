@@ -1,6 +1,6 @@
-import type { CasdoorConfiguration } from './generated/api/console/system-manage-extend/types.gen'
+import type { CasdoorConfiguration } from './generated/api/console/system-manage-extend/types.gen.ts'
 import { describe, expect, it } from 'vite-plus/test'
-import { contractLoaders } from './generated/api/console/orpc.gen'
+import { contractLoaders } from './generated/api/console/orpc.gen.ts'
 import {
   zCasdoorConfigurationResponse,
   zCasdoorDraftDiagnosticPreviewResponse,
@@ -11,7 +11,7 @@ import {
   zPostSystemManageExtendIntegrationCasdoorClearSecretBody,
   zPostSystemManageExtendIntegrationCasdoorValidateResponse,
   zPutSystemManageExtendIntegrationCasdoorBody,
-} from './generated/api/console/system-manage-extend/zod.gen'
+} from './generated/api/console/system-manage-extend/zod.gen.ts'
 
 const revisionId = '11111111-1111-4111-8111-111111111111'
 const configuration: CasdoorConfiguration = {

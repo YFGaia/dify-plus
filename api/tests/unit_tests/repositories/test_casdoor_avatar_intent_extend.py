@@ -41,12 +41,12 @@ from repositories.casdoor_avatar_repository_extend import (
 )
 from repositories.casdoor_profile_repository_extend import _dump
 from sqlalchemy.orm import Session
-from test_casdoor_profile_repository_extend import NOW, persist, profile
-from test_casdoor_profile_repository_extend import storage as original_storage
-from test_claims import NONCE, START, SUB, id_claims, sign
-from test_claims import NOW as CLAIM_NOW
-from test_claims import key as original_key
-from test_claims import validator as original_validator
+from tests.unit_tests.repositories.test_casdoor_profile_repository_extend import NOW, persist, profile
+from tests.unit_tests.repositories.test_casdoor_profile_repository_extend import storage as original_storage
+from tests.unit_tests.core.casdoor.test_claims import NONCE, START, SUB, id_claims, sign
+from tests.unit_tests.core.casdoor.test_claims import NOW as CLAIM_NOW
+from tests.unit_tests.core.casdoor.test_claims import key as original_key
+from tests.unit_tests.core.casdoor.test_claims import validator as original_validator
 
 storage_fixture = original_storage
 key = original_key

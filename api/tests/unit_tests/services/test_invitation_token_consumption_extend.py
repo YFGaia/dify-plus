@@ -10,9 +10,9 @@ import pytest
 from redis.crc import key_slot
 
 from extensions.redis_names import serialize_redis_name
-from services import account_adapters as adapters
+from services.account import adapters
+from services.account.adapters import RedisInvitationTokenStore
 from services.account_activation_service import AccountActivationService, InvitationTokenStore
-from services.account_adapters import RedisInvitationTokenStore
 from services.entities.account_activation_entities import InvitationLookup
 
 TOKEN = "11111111-1111-4111-8111-111111111111"
@@ -52,6 +52,7 @@ class FakeRedis:
     def __init__(self, prefix=""):
         self.prefix = prefix
         self.entries = {}
+        self.locks = set()
         self.calls = []
         self.fail_after = False
         self.prefix_reads = 0
@@ -62,8 +63,21 @@ class FakeRedis:
         self.prefix_reads += 1
         return self.prefix
 
+    @contextmanager
+    def lock(self, name, *, timeout):
+        """Reject overlapping admission for the same workspace and release even on failure."""
+        assert name.startswith("workspace_member_invite:") and timeout > 0
+        assert name not in self.locks
+        self.locks.add(name)
+        try:
+            yield
+        finally:
+            self.locks.remove(name)
+
     def get(self, key):
-        return self.entries[serialize_redis_name(key, self.prefix).encode()][1]
+        """Return the stored bytes or None for a missing Redis key."""
+        entry = self.entries.get(serialize_redis_name(key, self.prefix).encode())
+        return entry[1] if entry else None
 
     def eval(self, script, numkeys, *args):
         self.calls.append((script, numkeys, args))
@@ -138,8 +152,8 @@ def read(store, observation, operation_id=OPERATION):
     return store.read_invitation_consumption(observation, operation_id=operation_id)
 
 
-def test_versioned_payload_legacy_find_and_both_adapters_ignore_extra():
-    from services.account_service import _invitation_adapter
+def test_versioned_payload_legacy_find_and_adapter_ignore_extra():
+    from dataclasses import asdict
 
     redis, store, observation = observed()
     old = store.find(InvitationLookup(None, None, TOKEN))
@@ -148,9 +162,7 @@ def test_versioned_payload_legacy_find_and_both_adapters_ignore_extra():
     data["future_unknown"] = {"anything": True}
     raw = json.dumps(data).encode()
     assert adapters._invitation_token_adapter.validate_json(raw) == old
-    assert _invitation_adapter.validate_json(raw) == {
-        k: v for k, v in data.items() if k not in {"invitation_authority", "future_unknown"}
-    }
+    assert asdict(old) == {k: v for k, v in data.items() if k not in {"invitation_authority", "future_unknown"}}
     assert observation.payload.invitation_authority.join_id_at_issue is None
     assert observation._raw == raw_payload() and observation.ttl_ms == 60000
     assert TOKEN not in repr(observation) and "invitee" not in repr(observation)
@@ -400,6 +412,23 @@ def test_malformed_wire_responses(response, status):
     redis.eval.assert_called_once()
 
 
+@pytest.mark.parametrize("blocker", ["revoked", "claimed", "accepted"])
+def test_workspace_admission_rechecks_native_invitation_state(blocker):
+    """A previously observed token must lose admission when the native invitation state changes."""
+    redis, store, observation = observed()
+    with store.acquire_workspace_admission(WORKSPACE):
+        assert store.can_consume_versioned_invitation(TOKEN)
+        key, value = {
+            "revoked": (store._subject_state_key(WORKSPACE, ACCOUNT), b"revoked"),
+            "claimed": (store._acceptance_claim_key(TOKEN), b"claim:other"),
+            "accepted": (store._membership_used_key(TOKEN), b"1"),
+        }[blocker]
+        redis.entries[serialize_redis_name(key, redis.prefix).encode()] = ("string", value, 60000)
+        assert not store.can_consume_versioned_invitation(TOKEN)
+    assert redis.entries[redis.token_key][1] == observation._raw
+    assert not redis.locks
+
+
 def test_consume_replay_retention_and_different_operation_unknown():
     redis, store, observation = observed()
     assert read(store, observation).status == "not_confirmed"
@@ -537,7 +566,15 @@ def test_legacy_store_service_zero_business_calls():
     legacy = Mock(spec=InvitationTokenStore)
     owners = {
         name: Mock()
-        for name in ("accounts", "workspace_policy", "eligibility", "membership_cache", "member_access_sync")
+        for name in (
+            "accounts",
+            "workspace_policy",
+            "eligibility",
+            "membership_cache",
+            "member_access_sync",
+            "invitation_admission",
+            "capacity",
+        )
     }
     service = AccountActivationService(tokens=legacy, **owners)
     assert service.observe_versioned_invitation(TOKEN).status == "unavailable"
@@ -554,7 +591,15 @@ def test_service_strong_delegation_only():
     redis, store, observation = observed()
     owners = {
         name: Mock()
-        for name in ("accounts", "workspace_policy", "eligibility", "membership_cache", "member_access_sync")
+        for name in (
+            "accounts",
+            "workspace_policy",
+            "eligibility",
+            "membership_cache",
+            "member_access_sync",
+            "invitation_admission",
+            "capacity",
+        )
     }
     service = AccountActivationService(tokens=store, **owners)
     assert service.observe_versioned_invitation(TOKEN).status == "observed"

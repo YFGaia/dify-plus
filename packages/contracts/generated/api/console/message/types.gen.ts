@@ -6,6 +6,16 @@ export type ClientOptions = {
 
 export type DeleteMessageContextResponse = string
 
+export type ErrorResponse = {
+  code: string
+  details?: {
+    [key: string]: unknown
+  }
+  message: string
+  params?: string
+  status: number
+}
+
 export type MessageContextResponse = Array<string>
 
 export type DeleteMessageContextData = {
@@ -17,6 +27,12 @@ export type DeleteMessageContextData = {
   }
   url: '/message/context'
 }
+
+export type DeleteMessageContextErrors = {
+  default: ErrorResponse
+}
+
+export type DeleteMessageContextError = DeleteMessageContextErrors[keyof DeleteMessageContextErrors]
 
 export type DeleteMessageContextResponses = {
   200: DeleteMessageContextResponse
@@ -33,6 +49,12 @@ export type GetMessageContextData = {
   }
   url: '/message/context'
 }
+
+export type GetMessageContextErrors = {
+  default: ErrorResponse
+}
+
+export type GetMessageContextError = GetMessageContextErrors[keyof GetMessageContextErrors]
 
 export type GetMessageContextResponses = {
   200: MessageContextResponse

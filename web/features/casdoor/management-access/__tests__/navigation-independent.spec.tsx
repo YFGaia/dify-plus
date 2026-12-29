@@ -1,24 +1,21 @@
 import { QueryClient } from '@tanstack/react-query'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, render as renderWithoutRouter, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import SystemManageLayout from '@/app/(commonLayout)/system-manage-extend/layout'
+import SystemManageLayout from '@/app/(console)/system-manage-extend/layout'
 import SystemManageNavExtend from '@/app/components/main-nav/components/system-manage-nav-extend'
 import { consoleQuery } from '@/service/console'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import { seedCurrentWorkspaceQuery } from '@/test/console/current-workspace'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 
 const { transport } = vi.hoisted(() => ({ transport: vi.fn() }))
 vi.mock('@/service/base', () => ({ request: transport }))
 vi.mock('@/utils/client', () => ({ isClient: true, isServer: false }))
-vi.mock('@/config', () => ({ API_PREFIX: 'https://console.example.test/console/api' }))
-vi.mock('@/env', () => ({
-  env: { NEXT_PUBLIC_API_PREFIX: 'https://console.example.test/console/api' },
-}))
-vi.mock('@/next/navigation', async (original) => ({
-  ...(await original<typeof import('@/next/navigation')>()),
-  useSelectedLayoutSegment: () => 'system-integration',
+vi.mock('@/config', async (original) => ({
+  ...(await original<typeof import('@/config')>()),
+  API_PREFIX: 'https://console.example.test/console/api',
 }))
 const initialWorkspace = '11111111-1111-4111-8111-111111111111'
 const otherWorkspace = '33333333-3333-4333-8333-333333333333'
@@ -54,6 +51,10 @@ function mount(
 ) {
   seedCurrentWorkspaceQuery(client, { id: initialWorkspace, role: 'owner' })
   seedAccountProfileQuery(client, { id: accountId })
+  const render = createRouterTestRenderer(
+    renderWithoutRouter,
+    createTestNavigation({ url: '/system-manage-extend/system-integration' }),
+  )
   const view = render(
     <QueryClientTestProvider queryClient={client}>
       <nav aria-label="Primary">

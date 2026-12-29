@@ -25,7 +25,8 @@ const client = createORPCClient<ContractRouterClient<typeof contract, ContextReq
     fetch: (request, init, options) => {
       const headers = new Headers(request.headers)
       headers.set(CSRF_HEADER_NAME, options.context.csrfToken)
-      return fetch(new Request(request, { headers }), {
+      // oxlint-disable-next-line no-restricted-properties -- A missing Console session in a WebApp must not trigger sign-in recovery.
+      return globalThis.fetch(new Request(request, { headers }), {
         ...init,
         credentials: 'include',
         cache: 'no-store',

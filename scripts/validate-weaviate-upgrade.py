@@ -160,6 +160,9 @@ class Validation:
             "AUTHORIZATION_ADMINLIST_ENABLED": "true",
             "AUTHORIZATION_ADMINLIST_USERS": API_USER,
         }
+        if image == TARGET_IMAGE:
+            arguments.extend(["--workdir", "/go/pkg/mod"])
+            environment["ENABLE_TOKENIZER_GSE_CH"] = "true"
         for key, value in environment.items():
             arguments.extend(["--env", f"{key}={value}"])
         self.created = True  # Even a failed docker run can leave its named container.
@@ -341,6 +344,29 @@ class Validation:
         )
         self.save()
 
+    def verify_chinese_tokenizer(self) -> None:
+        self.stage = "target-chinese-tokenizer"
+        self.request("POST", "/v1/schema", {
+            "class": "ChineseProbe",
+            "vectorizer": "none",
+            "properties": [{"name": "body", "dataType": ["text"], "tokenization": "gse_ch"}],
+        })
+        self.request("POST", "/v1/objects", {
+            "class": "ChineseProbe",
+            "properties": {"body": "中文分词验证"},
+            "vector": [1.0, 0.0, 0.0],
+        })
+
+        def verify_search() -> None:
+            query = '{ Get { ChineseProbe(bm25: {query: "中文", properties: ["body"]}) { body } } }'
+            result = self.request("POST", "/v1/graphql", {"query": query})
+            assert "errors" not in result, result
+            assert result["data"]["Get"]["ChineseProbe"] == [{"body": "中文分词验证"}], result
+
+        self.eventually(verify_search)
+        self.report["stages"].append({"stage": self.stage, "status": "passed"})
+        self.save()
+
     def run(self) -> None:
         for image in (OLD_IMAGE, TARGET_IMAGE):
             self.command(
@@ -392,7 +418,14 @@ class Validation:
         final = self.restore(upgraded, "target-final")
         self.start(TARGET_IMAGE, final, "target-final-restore")
         self.verify(3)
+        self.verify_chinese_tokenizer()
         self.stage = "existing-sdk-integration"
+        tests = Path("api/providers/vdb/vdb-weaviate/tests")
+        sdk_test = tests / "e2e_tests/test_weaviate.py"
+        if not (self.source / sdk_test).is_file():
+            sdk_test = tests / "integration_tests/test_weaviate.py"
+        if not (self.source / sdk_test).is_file():
+            raise FileNotFoundError("Weaviate SDK integration test not found in candidate")
         command = [
             "uv",
             "run",
@@ -407,7 +440,7 @@ class Validation:
             "--timeout",
             "180",
             f"--junitxml={self.evidence / 'sdk-integration.xml'}",
-            "api/providers/vdb/vdb-weaviate/tests/integration_tests/test_weaviate.py",
+            str(sdk_test),
         ]
         with (self.evidence / "sdk-integration.log").open("w") as log:
             result = subprocess.run(

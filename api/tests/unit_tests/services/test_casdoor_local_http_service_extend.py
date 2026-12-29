@@ -16,6 +16,9 @@ from uuid import UUID
 import jwt
 import pytest
 import sqlalchemy as sa
+from pydantic import SecretStr
+from sqlalchemy.orm import Session
+
 from configs import dify_config
 from core.casdoor import auth_transactions as auth
 from core.casdoor.claims import NativeTokenContract, NativeTokenSchema
@@ -36,23 +39,23 @@ from models.casdoor_extend import (
     CasdoorNamespaceExtend,
     CasdoorValidationExtend,
 )
-from pydantic import SecretStr
-from services.account_login_adapters import RedisAccountSessionGateway
+from services.account.login_adapters import RedisAccountSessionGateway
 from services.casdoor_configuration_service_extend import CasdoorConfigurationService
 from services.casdoor_local_http_service_extend import CasdoorLocalHttpService, _RestrictedNavigation
 from services.casdoor_local_login_coordinator_service_extend import CasdoorLocalLoginCoordinatorService
 from services.casdoor_local_login_finalization_service_extend import CasdoorLocalLoginFinalizationService
-from services.entities.account_login_entities import AuthTokenPair
-from sqlalchemy.orm import Session
-from test_auth_initialization import UNSET
-from test_auth_initialization import InitializationRedis as OriginalInitializationRedis
-from test_casdoor_local_login_coordinator_service_extend import signing as original_signing
-from test_casdoor_local_login_service_extend import local as original_local
-from test_casdoor_local_login_service_extend import login_env as login_env
-from test_casdoor_login_account_service_extend import seed
-from test_claims import sign
-from test_gateway import SyntheticStrategy, response
-from test_leases import FakeRedisLua
+from services.entities.account_entities import AccountSessionTokens
+from tests.unit_tests.core.casdoor.test_auth_initialization import UNSET
+from tests.unit_tests.core.casdoor.test_auth_initialization import InitializationRedis as OriginalInitializationRedis
+from tests.unit_tests.core.casdoor.test_claims import sign
+from tests.unit_tests.core.casdoor.test_gateway import SyntheticStrategy, response
+from tests.unit_tests.core.casdoor.test_leases import FakeRedisLua
+from tests.unit_tests.services.test_casdoor_local_login_coordinator_service_extend import signing as original_signing
+from tests.unit_tests.services.test_casdoor_local_login_service_extend import local as original_local
+from tests.unit_tests.services.test_casdoor_local_login_service_extend import login_env as login_env
+from tests.unit_tests.services.test_casdoor_login_account_service_extend import seed
+from tests.unit_tests.services.test_casdoor_signing_keys_extend import Redis as SigningRedis, jwk
+from tests.unit_tests.services.test_invitation_token_consumption_extend import FakeRedis
 
 local_fixture = original_local
 signing = original_signing
@@ -214,11 +217,21 @@ def http_flow(local_fixture, signing, monkeypatch):
     )
     init_wire = InitializationRedis()
     lease_wire = FakeRedisLua(monotonic)
+    invitation_locks = FakeRedis()
 
     def external():
         assert not opened and not local.session.in_transaction()
 
     class RedisWire:
+        def lock(self, name, **kwargs):
+            """Use the same invitation lock for workspace writes and request-scoped admission."""
+            return invitation_locks.lock(name, **kwargs)
+
+        def register_script(self, script):
+            """Permit lazy composition while rejecting unrelated Redis execution."""
+            assert script
+            return lambda **kwargs: pytest.fail("unexpected Redis script execution")
+
         def _get_prefix(self):
             return "offline-http"
 
@@ -255,6 +268,7 @@ def http_flow(local_fixture, signing, monkeypatch):
             pytest.fail("HTTP service cannot revoke account-wide sessions")
 
     redis = RedisWire()
+    signing_cache = SigningRedis(monotonic)
 
     class RequestRedisFacade:
         """Explicit composite synthetic wire; production never uses this seam."""
@@ -262,7 +276,31 @@ def http_flow(local_fixture, signing, monkeypatch):
         def __getattr__(self, name):
             return getattr(redis, name)
 
+        def get(self, name):
+            """Read signing keys from the same cache as activation and delegate session checks."""
+            if name.startswith("casdoor:signing-keys:"):
+                external()
+                return signing_cache.get(name)
+            return redis.get(name)
+
+        def set(self, name, value, **kwargs):
+            """Honor signing lock and cache expiry while retaining review-token semantics."""
+            if name.startswith("casdoor:signing-keys:"):
+                external()
+                return signing_cache.set(name, value, **kwargs)
+            return redis.set(name, value, **kwargs)
+
+        def eval(self, script, numkeys, *args):
+            """Release signing locks only for their holder and delegate other scripts."""
+            if numkeys == 1 and args[0].startswith("casdoor:signing-keys:"):
+                external()
+                return signing_cache.eval(script, numkeys, *args)
+            return redis.eval(script, numkeys, *args)
+
         def lock(self, name, **kwargs):
+            """Route workspace admission and Casdoor leases through their separate lock contracts."""
+            if name.startswith("workspace_member_invite:"):
+                return redis.lock(name, **kwargs)
             return lease_wire.lock(name, **kwargs)
 
         def _casdoor_cleanup_scope(self):
@@ -341,6 +379,7 @@ def http_flow(local_fixture, signing, monkeypatch):
         session_factory=TrackedSession,
         configuration_service=configuration,
         account_activation=local.env[3]._activation,
+        account_lifecycle=local.env[3]._lifecycle,
         redis_client=redis,
         settings=settings,
         redis_runtime_factory=SyntheticRuntime(),
@@ -380,10 +419,13 @@ def http_flow(local_fixture, signing, monkeypatch):
         path = urlsplit(url).path
         control.requests.append((path, operation.deadline))
         control.hook(path)
+        if path.endswith("/jwks"):
+            return response({"keys": [jwk(key, pin.kid)]})
         if path.endswith("openid-configuration"):
             return response(
                 {
                     "issuer": config.expected_issuer,
+                    "jwks_uri": config.backend_api_url + path.removesuffix("openid-configuration") + "jwks",
                     "authorization_endpoint": (
                         "http://localhost" if control.bad_discovery else config.browser_frontend_url
                     )
@@ -465,6 +507,7 @@ def http_flow(local_fixture, signing, monkeypatch):
         control=control,
         init=init_wire,
         lease=lease_wire,
+        signing_cache=signing_cache,
         redis=redis,
         coordinator=coordinator,
         opened=opened,
@@ -528,7 +571,7 @@ def test_actual_scope_roundtrip_signed_login_finalizes_and_issues(http_flow, dev
     assert authorization["nonce"] == [f.control.created[0].nonce]
     assert authorization["code_challenge_method"] == ["S256"]
     result = complete(f, scope)
-    assert result.status == 302 and result.error is None and type(result.tokens) is AuthTokenPair
+    assert result.status == 302 and result.error is None and type(result.tokens) is AccountSessionTokens
     assert result.redirect == f.settings.CONSOLE_WEB_URL + "/apps/example"
     assert (
         result.phases.local_outcome,
@@ -682,6 +725,7 @@ def test_production_factory_and_empty_key_are_lazy_zero_io(http_flow, monkeypatc
         session_factory=configuration._session_factory,
         configuration_service=configuration,
         account_activation=f.service._account_activation,
+        account_lifecycle=f.service._account_lifecycle,
         redis_client=f.redis,
         settings=f.settings,
     )
@@ -937,10 +981,11 @@ def test_original_lease_failure_retains_pending_public_code(http_flow):
 def test_application_services_shares_exact_original_owners_and_stays_lazy(monkeypatch):
     from unittest.mock import MagicMock
 
+    from sqlalchemy.orm import sessionmaker
+
     from enums import DeploymentEdition
     from extensions.ext_application_services import build_application_services
     from extensions.ext_redis import RedisClientWrapper
-    from sqlalchemy.orm import sessionmaker
 
     class NoSQL(sessionmaker):
         def __call__(self, **kwargs):
@@ -954,7 +999,10 @@ def test_application_services_shares_exact_original_owners_and_stays_lazy(monkey
     )
     assert type(services.casdoor_local_http) is CasdoorLocalHttpService
     assert services.casdoor_local_http._configuration_service is services.casdoor_configuration
-    assert services.casdoor_local_http._account_activation is services.account_activation
+    assert services.casdoor_local_http._account_activation is services.accounts.activation
+    assert services.casdoor_local_http._account_lifecycle is services.accounts.lifecycle
     assert services.casdoor_local_http._redis_client is redis
     assert services.casdoor_local_http._settings is dify_config
-    assert not redis.mock_calls
+    # The indexing lock registers scripts locally during composition. No script may run.
+    assert all(call[0] == "register_script" for call in redis.mock_calls)
+    redis.register_script.return_value.assert_not_called()

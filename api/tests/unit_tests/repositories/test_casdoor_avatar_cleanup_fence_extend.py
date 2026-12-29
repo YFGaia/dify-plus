@@ -14,7 +14,7 @@ from models.human_input import HumanInputFormUploadFile
 from models.model import MessageFile, UploadFile
 from models.tools import ToolFile
 from models.workflow import WorkflowDraftVariableFile, WorkflowNodeExecutionOffload
-from test_casdoor_avatar_cleanup_flow_extend import (
+from tests.unit_tests.services.test_casdoor_avatar_cleanup_flow_extend import (
     after_store,
     assert_retained,
     attachment_fault,
@@ -161,7 +161,7 @@ def test_tool_uuid_alone_does_not_own_the_reserved_physical_key(native):
     ],
 )
 def test_real_original_lineage_damage_refuses_cleanup_without_repair(native, count, damage):
-    from test_casdoor_avatar_retry_lineage_extend import prepare, produce
+    from tests.unit_tests.repositories.test_casdoor_avatar_retry_lineage_extend import prepare, produce
 
     s = native
     if count == 2:

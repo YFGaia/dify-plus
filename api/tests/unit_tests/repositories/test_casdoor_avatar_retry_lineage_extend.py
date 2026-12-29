@@ -14,15 +14,15 @@ from repositories.casdoor_avatar_repository_extend import (
     CasdoorAvatarRepository,
 )
 from sqlalchemy.orm import Session
-from test_casdoor_avatar_consumer_extend import (
+from tests.unit_tests.services.test_casdoor_avatar_consumer_extend import (
     avatar_fixture as original_avatar_fixture,
 )
-from test_casdoor_avatar_consumer_extend import consumer as original_consumer
-from test_casdoor_avatar_consumer_extend import row
-from test_casdoor_avatar_consumer_extend import (
+from tests.unit_tests.services.test_casdoor_avatar_consumer_extend import consumer as original_consumer
+from tests.unit_tests.services.test_casdoor_avatar_consumer_extend import row
+from tests.unit_tests.services.test_casdoor_avatar_consumer_extend import (
     storage_fixture as original_storage_fixture,
 )
-from test_casdoor_avatar_pre_storage_recovery_extend import produce
+from tests.unit_tests.repositories.test_casdoor_avatar_pre_storage_recovery_extend import produce
 
 consumer = original_consumer
 avatar_fixture = original_avatar_fixture

@@ -13,15 +13,15 @@ from models.casdoor_extend import CasdoorIdentityExtend as Identity
 from models.casdoor_extend import CasdoorIntegrationExtend as Integration
 from models.casdoor_extend import CasdoorSyncIntentExtend as Intent
 from repositories.casdoor_self_identity_repository_extend import CasdoorSelfIdentityRepository, CasdoorSelfReadConflict
-from test_casdoor_avatar_cleanup_flow_extend import attachment_fault, reservation
-from test_casdoor_avatar_cleanup_flow_extend import avatar_fixture as avatar_fixture
-from test_casdoor_avatar_cleanup_flow_extend import consumer as consumer
-from test_casdoor_avatar_cleanup_flow_extend import native as original_native
-from test_casdoor_avatar_cleanup_flow_extend import storage_fixture as storage_fixture
-from test_casdoor_avatar_cleanup_flow_extend import telemetry as telemetry
-from test_casdoor_avatar_consumer_extend import row, run
-from test_casdoor_avatar_retry_lineage_extend import prepare, produce
-from test_casdoor_self_avatar_http_extend import mounted, response
+from tests.unit_tests.services.test_casdoor_avatar_cleanup_flow_extend import attachment_fault, reservation
+from tests.unit_tests.services.test_casdoor_avatar_cleanup_flow_extend import avatar_fixture as avatar_fixture
+from tests.unit_tests.services.test_casdoor_avatar_cleanup_flow_extend import consumer as consumer
+from tests.unit_tests.services.test_casdoor_avatar_cleanup_flow_extend import native as original_native
+from tests.unit_tests.services.test_casdoor_avatar_cleanup_flow_extend import storage_fixture as storage_fixture
+from tests.unit_tests.services.test_casdoor_avatar_cleanup_flow_extend import telemetry as telemetry
+from tests.unit_tests.services.test_casdoor_avatar_consumer_extend import row, run
+from tests.unit_tests.repositories.test_casdoor_avatar_retry_lineage_extend import prepare, produce
+from tests.unit_tests.controllers.console.test_casdoor_self_avatar_http_extend import mounted, response
 
 native = original_native
 

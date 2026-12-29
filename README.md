@@ -4,7 +4,7 @@ Dify-Plus 是基于 Dify 的企业 AI 应用平台，提供可视化工作流、
 
 本仓库保留 Dify 的应用开发能力，去除了 gin-vue-admin（GVA）独立后台，使用 Dify 原生前端、后端和权限体系承载系统管理，无需另行部署管理后台。
 
-[源码发布 1.17.1-plus.1](https://github.com/YFGaia/dify-plus/releases/tag/1.17.1-plus.1) · [功能与配置文档](docs/dify-plus/README.md) · [部署与运维](docs/dify-plus/二开部署配置与运维说明.md) · [架构](docs/dify-plus/整体架构图.md) · [开发指引](AGENTS.md) · [上游 Dify 文档](https://docs.dify.ai)
+[源码发布 1.17.1-plus.1](https://github.com/YFGaia/dify-plus/releases/tag/1.17.1-plus.1) · [功能与配置文档](docs/dify-plus/README.md) · [部署与运维](docs/dify-plus/二开部署配置与运维说明.md) · [架构](docs/dify-plus/整体架构图.md) · [开发指引](AGENTS.md) · [上游 Dify 文档](https://docs.dify.ai/zh/home)
 
 ## 核心二开功能
 
@@ -56,7 +56,7 @@ Dify-Plus 为每个账号维护独立的总额度、已用额度和余额，与�
 
 ### 应用 API 密钥日/月限额
 
-应用 API 密钥可分别设置每日、每月消费上限，查看对应周期已用额度与累计消费。服务 API 在调用前校验密钥额度，调用费用写入相应统计，周期任务重置日/月使用量。
+应用 API 密钥可分别设置每日、每月消费上限，查看对应周期已用额度与累计消费。Service API 生成请求的付款人是应用所在空间的有效 owner，调用者保留自己的身份。使用传统应用密钥时还校验该 Key 的日/月限额并记录用量。已授权的资源令牌同样检查 owner 余额。周期任务重置 Key 的日/月使用量。
 
 `accumulated_quota` 表示累计已用金额，**不是密钥的生命周期总上限**。密钥限额与个人账号余额是两套约束；不要将应用密钥额度理解为所有知识库密钥的通用额度。
 
@@ -105,20 +105,15 @@ WebApp 登录控制独立于服务 API 密钥鉴权。已安装工作流应用�
 | 应用发布 | 发布 WebApp、嵌入网页、提供服务 API 与适用的 MCP 入口 |
 | 运行观测 | 查看日志、工作流执行、标注和监测数据 |
 
-具体原生能力与使用方法见[上游文档](https://docs.dify.ai)。Dify Cloud 和上游商业版的服务、定价与授权不构成本 fork 的服务承诺。
+具体原生能力与使用方法见[上游文档](https://docs.dify.ai/zh/home)。Dify Cloud 和上游商业版的服务、定价与授权不构成本 fork 的服务承诺。
 
 ## 部署
 
-使用本仓库维护的 [`docker/docker-compose.dify-plus.yaml`](docker/docker-compose.dify-plus.yaml)。部署前准备 Docker Compose v2、数据库与持久存储。当前容器版本为 `1.17.1-plus.3`，API、Web、Agent 后端及 Agent 本地沙箱使用 `ghcr.io/yfgaia/dify-plus-*` 镜像，已通过 `linux/amd64` 和 `linux/arm64` 原生构建、冒烟和 manifest 核验。GHCR 拉取仍需有读取权限的账号登录；镜像清单与部署要求见[容器镜像发布与多架构部署](docs/dify-plus/容器镜像发布与多架构部署.md)。所有 API 消费者使用同一发布镜像，直接使用上游镜像不能获得本页二开能力。
+本分支是基于 Dify **1.21.1** 的本地集成候选，尚未发布容器镜像。已发布的四组件版本为 [1.17.1-plus.3](docs/dify-plus/releases/1.17.1-plus.3.md)。部署候选使用本分支的 [fork Compose](docker/docker-compose.dify-plus.yaml) 和同一份源码构建的四个 `:local` 镜像。
 
-```bash
-cd docker
-cp .env.example .env
-```
-
-在 `.env` 中设置 `DIFY_AGENT_SERVER_SECRET_KEY`，按环境配置数据库、域名、存储和服务密钥，并按[部署说明](docs/dify-plus/二开部署配置与运维说明.md)选择已验证镜像，可通过 `DIFY_PLUS_API_IMAGE`、`DIFY_PLUS_WEB_IMAGE`、`DIFY_PLUS_AGENT_IMAGE`、`DIFY_PLUS_LOCAL_SANDBOX_IMAGE` 固定版本或 digest。可选参数参考 `docker/envs/*.env.example`；fork Compose 中实际生效的参数须写入 `.env` 或显式覆盖文件，不能假定所有示例文件会自动加载。
-
-部署使用单一迁移执行者，依次执行 `flask db upgrade` 和 `flask extend_db upgrade`。应用服务自动迁移关闭；数据库双链升级成功后再启动业务服务。完整代码沙箱需单独启用 `full-sandbox` profile，并核验供应镜像的目标架构。旧 Weaviate 数据必须先演练逐 minor 升级，不能直接用新默认镜像启动旧卷。完整的新装、升级、备份与恢复步骤见[部署与运维](docs/dify-plus/二开部署配置与运维说明.md)。
+1. 新环境将 `docker/.env.example` 复制为 `docker/.env`，分别配置 `DIFY_AGENT_SERVER_SECRET_KEY`、`DIFY_AGENT_API_TOKEN` 和 `DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN`，再配置地址、存储和服务凭据。
+2. 从 `docker/` 执行 `docker compose -f docker-compose.dify-plus.yaml -f docker-compose.local-build.yaml build api web agent_backend local_sandbox`。API、WebSocket、各 worker、密钥初始化和迁移共用同一个 API 镜像。
+3. 已有环境先排空旧工作流与扣费任务，保留一致恢复点。由一个迁移服务依次执行 `flask db upgrade` 和 `flask extend_db upgrade`。核对双链后先启动恢复消费者，再开放触发与调度。详细配置和回退条件见[部署与运维](docs/dify-plus/二开部署配置与运维说明.md#已有环境升级与恢复)。
 
 初次安装访问部署域名的 `/install` 创建管理员和初始化空间。首次管理员应保留可用的本地登录方式，随后在初始化空间配置系统集成。
 

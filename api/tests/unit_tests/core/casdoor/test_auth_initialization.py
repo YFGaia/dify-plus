@@ -16,7 +16,7 @@ from core.casdoor import auth_transactions as auth
 from core.casdoor.crypto import CasdoorCrypto
 from extensions.ext_redis import RedisClientWrapper
 from extensions.redis_names import serialize_redis_name
-from test_auth_transactions import CALLBACK, NAMESPACE, NOW, POLICY, REVISION, FakeRedis
+from tests.unit_tests.core.casdoor.test_auth_transactions import CALLBACK, NAMESPACE, NOW, POLICY, REVISION, FakeRedis
 
 
 def canonical(value):

@@ -2,7 +2,7 @@ import { useTranslation } from '#i18n'
 import { safeManagementError } from './management-error-details'
 
 export function ManagementError({ error }: { error: unknown }) {
-  const { t } = useTranslation('extend')
+  const { t } = useTranslation(['extend'])
   const safe = safeManagementError(error)
   return (
     <div role="alert" className="space-y-1 text-text-destructive">

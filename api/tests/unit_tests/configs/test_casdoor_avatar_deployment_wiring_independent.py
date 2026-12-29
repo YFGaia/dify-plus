@@ -23,11 +23,11 @@ def test_avatar_recovery_defaults_reach_api_beat_and_extend_worker_examples():
             assert environment[name] == expression
             assert environment["MODE"] == mode
 
-    gaia_queues = services["worker-gaia"]["environment"]["CELERY_QUEUES"]
-    assert gaia_queues == "${CELERY_QUEUES:-extend_high,extend_low}"
-    assert "extend_low" in gaia_queues.removeprefix("${CELERY_QUEUES:-").removesuffix("}").split(",")
+    gaia_queues = services["worker-gaia"]["environment"]["CELERY_WORKER_QUEUES"]
+    assert gaia_queues == "${DIFY_PLUS_EXTEND_CELERY_QUEUES:-extend_high,extend_low}"
+    assert "extend_low" in gaia_queues.removeprefix("${DIFY_PLUS_EXTEND_CELERY_QUEUES:-").removesuffix("}").split(",")
 
-    api_example = (root / "docker/envs/core-services/api.env.example").read_text().splitlines()
+    api_example = (root / "docker/envs/dify-plus-images.env.example").read_text().splitlines()
     root_example = (root / "docker/.env.example").read_text().splitlines()
     for name, default in variables.items():
         assert [line for line in api_example if line == f"{name}={default}"] == [f"{name}={default}"]

@@ -5,7 +5,7 @@ import sys
 
 import opendal
 
-from test_casdoor_avatar_cleanup_flow_extend import (
+from tests.unit_tests.services.test_casdoor_avatar_cleanup_flow_extend import (
     avatar_fixture,
     attachment_fault,
     consumer,

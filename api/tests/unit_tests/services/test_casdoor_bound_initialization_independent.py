@@ -21,6 +21,8 @@ def _service(factory):
     tokens, policy, eligibility, cache, sync = effects
     eligibility.get_freeze_type.return_value = None
     service = AccountActivationService(
+        invitation_admission=Mock(),
+        capacity=Mock(),
         tokens=tokens,
         accounts=SQLAlchemyAccountActivationRepository(factory),
         workspace_policy=policy,

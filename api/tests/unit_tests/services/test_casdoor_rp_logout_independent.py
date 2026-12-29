@@ -1,8 +1,8 @@
 """Independent RP logout regressions; synthetic offline wires only."""
 
-from test_casdoor_rp_logout_service_extend import source_owner
+from tests.unit_tests.services.test_casdoor_rp_logout_service_extend import source_owner
 
-pytest_plugins = ("test_casdoor_rp_logout_service_extend",)
+pytest_plugins = ("tests.unit_tests.services.test_casdoor_rp_logout_service_extend",)
 
 
 def test_each_retry_keeps_the_original_expiry_and_invalidates_the_previous_handoff(rp):

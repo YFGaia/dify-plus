@@ -2,13 +2,20 @@
 
 from typing import override
 
-from sqlalchemy import select, update
+from sqlalchemy import inspect, select, update
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
 from libs.datetime_utils import naive_utc_now
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
 from repositories.invitation_authority_repository_extend import InvitationAuthorityRepository
-from services.account_activation_service import AccountActivationRepository
+from services.account_activation_service import (
+    AccountActivationRepository,
+    ActivationCommitOutcomeUnknownError,
+    InvalidAccountInitializationError,
+    _PreparedBoundInitialization,
+    _PreparedInvitedInitialization,
+)
 from services.entities.account_activation_entities import (
     AccountInvitation,
     AccountSetup,
@@ -18,9 +25,60 @@ from services.entities.account_activation_entities import (
 )
 
 
-class SQLAlchemyAccountActivationRepository(AccountActivationRepository):
+class SQLAlchemyAccountActivationRepository(AccountActivationRepository[Account, Session]):
     def __init__(self, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
+
+    @override
+    def persist_initialization(
+        self,
+        prepared: _PreparedBoundInitialization | _PreparedInvitedInitialization,
+        *,
+        account: Account,
+        session: Session,
+    ) -> None:
+        """Apply an exact, one-use account preparation to a clean locked root without flushing or committing."""
+        if (
+            not isinstance(session, Session)
+            or not session.is_active
+            or (transaction := session.get_transaction()) is None
+            or not transaction.is_active
+            or session.in_nested_transaction()
+            or session.new
+            or session.dirty
+            or session.deleted
+            or type(account) is not Account
+        ):
+            raise InvalidAccountInitializationError
+        state = inspect(account)
+        observed = {"id", "email", "status", "initialized_at"}
+        setup_fields = {"name", "interface_language", "timezone", "interface_theme"}
+        if (
+            not state.persistent
+            or state.session is not session
+            or (observed | setup_fields) & (state.unloaded | state.expired_attributes)
+            or account.id != prepared.account_id
+            or account.email != prepared.account_email
+            or account.status != prepared.account_status
+            or account.initialized_at != prepared.initialized_at
+            or account.status not in {"pending", "uninitialized", "active"}
+        ):
+            raise InvalidAccountInitializationError
+        if type(prepared) is _PreparedInvitedInitialization and any(
+            getattr(account, name) != getattr(prepared.observation, name) for name in setup_fields
+        ):
+            raise InvalidAccountInitializationError
+        if prepared.setup is None:
+            if account.initialized_at is None or (
+                account.status == "active" and type(prepared) is not _PreparedInvitedInitialization
+            ):
+                raise InvalidAccountInitializationError
+            if account.status != "active":
+                self.persist_account_active_status(account)
+        else:
+            if account.initialized_at is not None:
+                raise InvalidAccountInitializationError
+            self.persist_account_setup(account, prepared.setup)
 
     @override
     def observe_invited_account(self, invitation: AccountInvitation) -> InvitedAccountObservation | None:
@@ -70,6 +128,16 @@ class SQLAlchemyAccountActivationRepository(AccountActivationRepository):
             if account is None:
                 return None
 
+            membership_exists = (
+                session.scalar(
+                    select(TenantAccountJoin.id).where(
+                        TenantAccountJoin.tenant_id == tenant.id,
+                        TenantAccountJoin.account_id == account.id,
+                    )
+                )
+                is not None
+            )
+
             return AccountInvitation(
                 account_id=account.id,
                 account_email=account.email,
@@ -78,6 +146,7 @@ class SQLAlchemyAccountActivationRepository(AccountActivationRepository):
                 workspace_name=tenant.name,
                 role=invitation.role,
                 requires_setup=invitation.requires_setup,
+                membership_exists=membership_exists,
             )
 
     @override
@@ -87,9 +156,36 @@ class SQLAlchemyAccountActivationRepository(AccountActivationRepository):
         *,
         role: str,
         setup: AccountSetup | None,
+        create_membership: bool = True,
     ) -> ActivationPersistenceResult | None:
-        with self._session_factory.begin() as session:
-            return self.persist_activation(invitation, role=role, setup=setup, session=session)
+        """Accept a validated invitation and initialize the account in one transaction.
+
+        Completing membership does not create a workspace or change Builder history.
+        Without setup, preserve the profile and advance only an uninitialized account.
+        Missing accounts, workspaces, or required existing membership leave state unchanged.
+        """
+        with self._session_factory() as session:
+            result = self.persist_activation(
+                invitation, role=role, setup=setup, session=session, create_membership=create_membership
+            )
+            if result is None:
+                return None
+            # Flush failures happen before COMMIT and therefore have a known
+            # rollback outcome. Only a connection loss while COMMIT is in
+            # flight is ambiguous to the caller.
+            session.flush()
+            try:
+                session.commit()
+            except DBAPIError as error:
+                if not error.connection_invalidated:
+                    session.rollback()
+                    raise
+                raise ActivationCommitOutcomeUnknownError from error
+            except Exception:
+                session.rollback()
+                raise
+
+            return result
 
     @override
     def persist_activation(
@@ -99,6 +195,7 @@ class SQLAlchemyAccountActivationRepository(AccountActivationRepository):
         role: str,
         setup: AccountSetup | None,
         session: Session,
+        create_membership: bool = True,
     ) -> ActivationPersistenceResult | None:
         """Recheck and persist an invitation in the caller-owned Session.
 
@@ -131,6 +228,8 @@ class SQLAlchemyAccountActivationRepository(AccountActivationRepository):
                 TenantAccountJoin.account_id == account.id,
             )
         )
+        if membership is None and not create_membership:
+            return None
         membership_created = membership is None
         if membership is None:
             membership = TenantAccountJoin(
@@ -142,6 +241,9 @@ class SQLAlchemyAccountActivationRepository(AccountActivationRepository):
 
         if setup is not None:
             self.persist_account_setup(account, setup)
+        elif account.status == AccountStatus.UNINITIALIZED:
+            self.persist_account_active_status(account)
+            account.initialized_at = naive_utc_now()
 
         session.execute(
             update(TenantAccountJoin)

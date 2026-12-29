@@ -76,6 +76,7 @@ class ForkOAuthProviderGateway:
                 timezone=request.timezone,
                 language=request.language,
                 redirect_url=request.redirect_url,
+                state=request.state,
             )
         except ValueError as exc:
             raise OAuthProviderAuthorizationError("Invalid OAuth2 configuration") from exc

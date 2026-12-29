@@ -4,6 +4,44 @@ export type ClientOptions = {
   baseUrl: `${string}://${string}/console/api` | (string & {})
 }
 
+export type InstalledSyncAppListResponse = {
+  categories: Array<string>
+  recommended_apps: Array<InstalledSyncAppItem>
+}
+
+export type ErrorResponse = {
+  code: string
+  details?: {
+    [key: string]: unknown
+  }
+  message: string
+  params?: string
+  status: number
+}
+
+export type InstalledSyncAppItem = {
+  app: InstalledSyncAppCard
+  app_id: string
+  category: string
+  copyright: string
+  custom_disclaimer: string
+  description: string | null
+  installed_id: string
+  is_listed: boolean
+  position: number
+  privacy_policy: string
+}
+
+export type InstalledSyncAppCard = {
+  icon: string | null
+  icon_background: string | null
+  icon_type: string | null
+  icon_url?: string | null
+  id: string
+  mode: string
+  name: string
+}
+
 export type GetInstalledAppsData = {
   body?: never
   path?: never
@@ -11,10 +49,14 @@ export type GetInstalledAppsData = {
   url: '/installed/apps'
 }
 
+export type GetInstalledAppsErrors = {
+  default: ErrorResponse
+}
+
+export type GetInstalledAppsError = GetInstalledAppsErrors[keyof GetInstalledAppsErrors]
+
 export type GetInstalledAppsResponses = {
-  200: {
-    [key: string]: unknown
-  }
+  200: InstalledSyncAppListResponse
 }
 
 export type GetInstalledAppsResponse = GetInstalledAppsResponses[keyof GetInstalledAppsResponses]

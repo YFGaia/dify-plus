@@ -1,40 +1,52 @@
 # Local build verification for the current checkout.
 # From docker/: docker compose -f docker-compose.dify-plus.yaml -f docker-compose.local-build.yaml build
-# API, Web and Agent backend use the repository root; local sandbox uses
-# dify-agent-runtime because its Dockerfile copies go.mod from that directory.
-# All eight API consumers share the locally built image, including initialization.
+# All four builds use the repository root. Every API consumer uses one local image.
 services:
   init_secret_key:
+    pull_policy: never
     image: dify-plus-api:local
   migration:
+    pull_policy: never
     image: dify-plus-api:local
   api:
+    pull_policy: never
     image: dify-plus-api:local
     build:
       context: ..
       dockerfile: api/Dockerfile
   api_websocket:
+    pull_policy: never
     image: dify-plus-api:local
   worker:
+    pull_policy: never
     image: dify-plus-api:local
   worker-gaia:
+    pull_policy: never
     image: dify-plus-api:local
   worker-dataset:
+    pull_policy: never
+    image: dify-plus-api:local
+  worker_external_agents:
+    pull_policy: never
     image: dify-plus-api:local
   worker_beat:
+    pull_policy: never
     image: dify-plus-api:local
   web:
+    pull_policy: never
     image: dify-plus-web:local
     build:
       context: ..
       dockerfile: web/Dockerfile
   agent_backend:
+    pull_policy: never
     image: dify-plus-agent-backend:local
     build:
       context: ..
       dockerfile: dify-agent/Dockerfile
   local_sandbox:
+    pull_policy: never
     image: dify-plus-agent-local-sandbox:local
     build:
-      context: ../dify-agent-runtime
-      dockerfile: docker/Dockerfile
+      context: ..
+      dockerfile: dify-agent-runtime/docker/Dockerfile

@@ -4,11 +4,11 @@ from dataclasses import replace
 
 import pytest
 from core.casdoor.errors import CasdoorErrorCode
-from test_restricted_results import auth
-from test_restricted_results import consume as consume_result
-from test_restricted_results import create as create_result
+from tests.unit_tests.core.casdoor.test_restricted_results import auth
+from tests.unit_tests.core.casdoor.test_restricted_results import consume as consume_result
+from tests.unit_tests.core.casdoor.test_restricted_results import create as create_result
 
-pytest_plugins = ("test_restricted_results",)
+pytest_plugins = ("tests.unit_tests.core.casdoor.test_restricted_results",)
 
 
 def test_valid_nonce_from_another_result_cannot_consume_either_record(env):

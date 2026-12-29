@@ -1,7 +1,7 @@
 **/node_modules
 **/.pnpm-store
 **/dist
-**/.next
+**/.cloudflare
 **/.turbo
 **/.cache
 **/__pycache__
@@ -14,5 +14,6 @@
 *.md
 !web/README.md
 !api/README.md
+!api/services/workflow_generation/guides/*.md
 **/.venv
 docker/.env*

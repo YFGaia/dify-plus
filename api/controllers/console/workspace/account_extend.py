@@ -3,7 +3,7 @@ from flask_restx import Resource, marshal_with
 
 from configs import dify_config
 from controllers.console import api
-from controllers.console.workspace.workspace import account_initialization_required, setup_required
+from controllers.console.wraps import account_initialization_required, setup_required
 from extensions.ext_database import db
 from fields.member_fields_extend import account_money_fields
 from libs.login import login_required

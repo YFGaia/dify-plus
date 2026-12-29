@@ -1,6 +1,6 @@
 from flask import request
 from flask_login import current_user
-from flask_restx import Resource, marshal_with
+from flask_restx import Resource
 from pydantic import BaseModel, Field, RootModel
 from werkzeug.exceptions import BadRequest, Forbidden
 
@@ -13,12 +13,14 @@ from controllers.console.wraps import (
     account_initialization_required,
     setup_required,
 )
-from fields.app_fields_extend import (
-    recommended_app_list_fields,
-)
+from extensions.ext_application_services import application_services
+from fields.app_fields_extend import InstalledSyncAppListResponse, SyncAppResponse
+from libs.helper import dump_response
 from libs.login import current_account_with_tenant, login_required
 from services.account_service_extend import TenantExtendService
 from services.recommended_app_service_extend import RecommendedAppService
+
+register_response_schema_models(api, InstalledSyncAppListResponse, SyncAppResponse)
 
 
 # ---------------- start sync app to
@@ -26,13 +28,15 @@ class InstalledSyncAppApi(Resource):
     @setup_required
     @login_required
     @account_initialization_required
-    @marshal_with(recommended_app_list_fields)
+    @api.response(200, "Installed app cards", api.models[InstalledSyncAppListResponse.__name__])
     def get(self):
-        """Installed app"""
-
-        app_service = RecommendedAppService()
-
-        return app_service.installed_app_list(current_user.current_tenant_id)
+        """Return only published installations visible to the authenticated workspace member."""
+        account, tenant_id = current_account_with_tenant()
+        management = application_services().installed_apps.management
+        result = RecommendedAppService.installed_app_list(
+            tenant_id, visible_app_ids=lambda ids: management.visible_app_ids(user_id=account.id, app_ids=ids)
+        )
+        return dump_response(InstalledSyncAppListResponse, result)
 
 
 class AppSyncApi(Resource):
@@ -40,6 +44,7 @@ class AppSyncApi(Resource):
     @login_required
     @account_initialization_required
     @get_app_model
+    @api.response(200, "Recommendation ID or empty string", api.models[SyncAppResponse.__name__])
     def put(self, app_model):
         """Sync app"""
 
@@ -49,16 +54,13 @@ class AppSyncApi(Resource):
         if super_admin_id != current_user.id:
             raise Forbidden()
 
-        app_service = RecommendedAppService()
-
-        appId = app_service.sync_recommended_app(app_model.id)
-
-        return appId, 200
+        return RecommendedAppService.sync_recommended_app(app_model.id), 200
 
     @setup_required
     @login_required
     @account_initialization_required
     @get_app_model
+    @api.response(200, "Empty string after removal", api.models[SyncAppResponse.__name__])
     def delete(self, app_model):
         """Delete sync app"""
         # The role of the current user in the ta table must be admin or owner

@@ -7,18 +7,19 @@ from unittest.mock import Mock
 import jwt
 import pytest
 import sqlalchemy as sa
+from sqlalchemy.orm import Session
+
 from configs import dify_config
 from enums import DeploymentEdition
-from models.account import Account, AccountStatus, TenantAccountJoin
+from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole
 from models.casdoor_extend import CasdoorFinalizationState as Finalization
 from models.casdoor_extend import CasdoorManagedMembershipExtend as History
-from services.account_login_adapters import RedisAccountSessionGateway
-from services.account_service import AccountService
+from services.account.login_adapters import RedisAccountSessionGateway
 from services.casdoor_local_login_finalization_service_extend import CasdoorLocalLoginFinalizationService
-from sqlalchemy.orm import Session
-from test_casdoor_login_account_service_extend import seed
+from services.entities.account_login_entities import AccountSessionPreparation
+from tests.unit_tests.services.test_casdoor_login_account_service_extend import seed
 
-pytest_plugins = ["test_casdoor_local_login_coordinator_service_extend"]
+pytest_plugins = ["tests.unit_tests.services.test_casdoor_local_login_coordinator_service_extend"]
 
 
 def attach_finalizer(chain, monkeypatch):
@@ -147,23 +148,33 @@ def test_second_workspace_trigger_rolls_back_whole_i19_only(finalized_chain):
         assert s.scalar(sa.select(sa.func.count()).select_from(Account)) == 1
 
 
-def test_legacy_login_info_helper_keeps_original_commit_behavior(monkeypatch):
+def test_login_metadata_stays_in_caller_transaction_until_session_preparation(monkeypatch, account_domain, sqlite_session_factory):
     fixed = datetime(2025, 1, 2)
-    monkeypatch.setattr("services.account_service.naive_utc_now", lambda: fixed)
-    account = Account(name="Offline", email="offline@example.test")
-    session = Mock()
-    AccountService.persist_login_info(account, ip_address="192.0.2.8")
-    assert account.last_login_at == fixed and account.last_login_ip == "192.0.2.8"
-    session.commit.assert_not_called()
-    AccountService.update_login_info(account, session, ip_address="192.0.2.9")
-    session.add.assert_called_once_with(account)
-    session.commit.assert_called_once_with()
-    assert account.last_login_at == fixed and account.last_login_ip == "192.0.2.9"
+    monkeypatch.setattr("services.casdoor_local_login_finalization_service_extend.naive_utc_now", lambda: fixed)
+    with sqlite_session_factory.begin() as session:
+        account = Account(name="Offline", email="offline@example.test")
+        tenant = Tenant(name="Current")
+        session.add_all([account,tenant])
+        session.flush()
+        account_id = account.id
+        session.add(TenantAccountJoin(account_id=account_id,tenant_id=tenant.id,role=TenantAccountRole.NORMAL,current=True))
+    with sqlite_session_factory() as session:
+        CasdoorLocalLoginFinalizationService._login_metadata(session, account_id, "192.0.2.8")
+        session.flush()
+        account = session.get(Account, account_id)
+        assert account.last_login_at == fixed and account.last_login_ip == "192.0.2.8"
+        session.rollback()
+    with sqlite_session_factory() as reader:
+        assert reader.get(Account, account_id).last_login_at is None
+    assert account_domain.repository.prepare_session(account_id, AccountSessionPreparation(fixed, "192.0.2.9", False))
+    with sqlite_session_factory() as reader:
+        account = reader.get(Account, account_id)
+        assert account.last_login_at == fixed and account.last_login_ip == "192.0.2.9"
 
 
 def new_authorization(chain):
     from core.casdoor.gateway import CasdoorTokenGateway, GatewayOperation
-    from test_gateway import SyntheticStrategy
+    from tests.unit_tests.core.casdoor.test_gateway import SyntheticStrategy
 
     context = chain.consumed.context
     kwargs = chain.consume_args
@@ -576,7 +587,7 @@ def test_real_lease_loss_never_delivers_tokens(finalized_chain, stage):
 
 def test_nocloud_fallback_has_no_cache_resource_or_tenant_dispatch(finalized_chain, monkeypatch):
     from events.tenant_event import tenant_was_created, tenant_was_updated
-    from services.account_adapters import RBACWorkspaceMemberAccessSync
+    from services.account.adapters import RBACWorkspaceMemberAccessSync
     from tasks.initialize_created_app_rbac_access_task import sync_joined_workspace_member_rbac_access_task
 
     f = finalized_chain

@@ -6,9 +6,9 @@ from uuid import UUID
 import sqlalchemy as sa
 from models.account import Tenant
 from models.casdoor_extend import CasdoorConfigRevisionExtend, CasdoorIntegrationExtend
-from test_casdoor_configuration_service_extend import actor as actor
-from test_casdoor_configuration_service_extend import database as database
-from test_casdoor_configuration_service_extend import save, service
+from tests.unit_tests.services.test_casdoor_configuration_service_extend import actor as actor
+from tests.unit_tests.services.test_casdoor_configuration_service_extend import database as database
+from tests.unit_tests.services.test_casdoor_configuration_service_extend import save, service
 
 
 def test_disabled_display_ignores_stale_draft_and_does_not_resolve_policy(database, actor, monkeypatch):

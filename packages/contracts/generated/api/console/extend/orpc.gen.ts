@@ -13,7 +13,7 @@ import {
   zPostExtendByPathResponse,
   zPutExtendByPathPath,
   zPutExtendByPathResponse,
-} from './zod.gen'
+} from './zod.gen.ts'
 
 export const delete_ = oc
   .route({

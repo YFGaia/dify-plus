@@ -26,8 +26,8 @@ def sensitive_redis_call() -> Iterator[None]:
     try:
         if (
             version("sentry-sdk") != "2.57.0"
-            or version("opentelemetry-instrumentation") != "0.65b0"
-            or version("opentelemetry-instrumentation-redis") != "0.65b0"
+            or version("opentelemetry-instrumentation") != "0.66b2"
+            or version("opentelemetry-instrumentation-redis") != "0.66b2"
         ):
             raise SensitiveRedisError("sensitive_redis_uncertain")
         import sentry_sdk

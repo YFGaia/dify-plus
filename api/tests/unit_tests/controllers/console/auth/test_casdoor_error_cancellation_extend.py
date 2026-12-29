@@ -11,7 +11,7 @@ from core.casdoor import auth_transactions as auth
 from core.casdoor.request_safety import RequestAction, SafetyEvent, SafetyResultCode
 from libs.token import _real_cookie_name
 from services import casdoor_local_http_service_extend as service_module
-from test_casdoor_local_http_extend import (
+from tests.unit_tests.controllers.console.auth.test_casdoor_local_http_extend import (
     PREFIX,
     assert_fixed,
     begin,
@@ -20,11 +20,11 @@ from test_casdoor_local_http_extend import (
     old_cookies,
     send,
 )
-from test_casdoor_local_http_service_extend import counts, mutate_active
-from test_casdoor_restricted_result_extend import issue, redeem
-from test_casdoor_restricted_result_service_extend import result_calls
+from tests.unit_tests.services.test_casdoor_local_http_service_extend import counts, mutate_active
+from tests.unit_tests.controllers.console.auth.test_casdoor_restricted_result_extend import issue, redeem
+from tests.unit_tests.services.test_casdoor_restricted_result_service_extend import result_calls
 
-pytest_plugins = ("test_casdoor_local_http_extend",)
+pytest_plugins = ("tests.unit_tests.controllers.console.auth.test_casdoor_local_http_extend",)
 LOCAL = UUID(int=900)
 BRANCHES = ("start", "normal", "domain", "create", "read", "cancel")
 

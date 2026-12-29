@@ -11,9 +11,9 @@ from repositories.account_activation_repository import SQLAlchemyAccountActivati
 from repositories.casdoor_account_preflight_repository_extend import AccountPreflightConflict
 from services.casdoor_login_account_service_extend import _PreparedLoginAccount
 from sqlalchemy.orm import Session
-from test_casdoor_login_account_service_extend import counts, persist, prepare
+from tests.unit_tests.services.test_casdoor_login_account_service_extend import counts, persist, prepare
 
-pytest_plugins = ("test_casdoor_login_account_service_extend",)
+pytest_plugins = ("tests.unit_tests.services.test_casdoor_login_account_service_extend",)
 
 
 def test_forged_same_field_preparation_rejected_without_consuming_authentic(env):

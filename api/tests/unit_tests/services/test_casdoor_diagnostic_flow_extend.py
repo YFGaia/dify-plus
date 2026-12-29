@@ -16,7 +16,7 @@ from core.casdoor import auth_transactions as auth
 from core.casdoor.permissions import CasdoorManagementPolicy
 from enums import DeploymentEdition
 from extensions.ext_application_services import build_application_services
-from extensions.ext_login import DifyLoginManager, _load_user_from_request
+from extensions.ext_login import DifyLoginManager, _load_user_from_request, bind_account_loader, bind_account_only_loader
 from flask import Flask
 from libs.passport import PassportService
 from libs.token import _real_cookie_name, generate_csrf_token
@@ -25,9 +25,9 @@ from models.casdoor_extend import CasdoorValidationExtend, CasdoorValidationKind
 from repositories.casdoor_configuration_repository_extend import CasdoorConfigurationRepository
 from repositories.casdoor_validation_repository_extend import CasdoorValidationRepository
 from sqlalchemy.orm import sessionmaker
-from test_casdoor_local_http_service_extend import counts
+from tests.unit_tests.services.test_casdoor_local_http_service_extend import counts
 
-pytest_plugins = ("test_casdoor_production_login_policy_extend",)
+pytest_plugins = ("tests.unit_tests.services.test_casdoor_production_login_policy_extend",)
 MANAGEMENT = "/console/api/system-manage-extend/integration/casdoor"
 
 
@@ -115,6 +115,8 @@ def diagnostic(production, monkeypatch):
             return _load_user_from_request(req, session)
 
     app.extensions["application_services"] = services
+    bind_account_loader(app, services.accounts.identity.load_user)
+    bind_account_only_loader(app, services.accounts.identity.load_account)
     app.register_blueprint(bp)
     client = app.test_client()
     access = PassportService().issue(

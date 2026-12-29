@@ -10,12 +10,12 @@ from core.casdoor.auth_transactions import AuthTransactionError
 from models.casdoor_extend import CasdoorAuditExtend as Audit
 from models.casdoor_extend import CasdoorIntentKind, CasdoorOperationState
 from repositories.casdoor_local_lifecycle_repository_extend import CasdoorLocalLifecycleRepository, canonical
-from test_casdoor_cross_namespace_adoption_flow_extend import create_adoption, native_source, ordinary
-from test_casdoor_namespace_reset_flow_extend import rows
-from test_casdoor_namespace_reset_repository_extend import insert_intent
-from test_casdoor_repeated_namespace_recovery_flow_extend import current_target, reconnect_adopt, repeat_reset
+from tests.unit_tests.services.test_casdoor_cross_namespace_adoption_flow_extend import create_adoption, native_source, ordinary
+from tests.unit_tests.services.test_casdoor_namespace_reset_flow_extend import rows
+from tests.unit_tests.repositories.test_casdoor_namespace_reset_repository_extend import insert_intent
+from tests.unit_tests.services.test_casdoor_repeated_namespace_recovery_flow_extend import current_target, reconnect_adopt, repeat_reset
 
-pytest_plugins = ("test_casdoor_local_lifecycle_flow_extend",)
+pytest_plugins = ("tests.unit_tests.services.test_casdoor_local_lifecycle_flow_extend",)
 
 
 @pytest.fixture
@@ -102,9 +102,9 @@ def test_repeated_graph_all_associated_intents_remain_barriers(repeated, kind, s
 
 @pytest.fixture
 def repeated_resettable(lifecycle, monkeypatch):
-    from test_casdoor_local_lifecycle_flow_extend import send
-    from test_casdoor_namespace_reset_flow_extend import ROOT
-    from test_casdoor_repeated_namespace_recovery_flow_extend import release_current
+    from tests.unit_tests.services.test_casdoor_local_lifecycle_flow_extend import send
+    from tests.unit_tests.services.test_casdoor_namespace_reset_flow_extend import ROOT
+    from tests.unit_tests.services.test_casdoor_repeated_namespace_recovery_flow_extend import release_current
 
     d = lifecycle
     create_adoption(d, monkeypatch)
@@ -125,14 +125,14 @@ def repeated_resettable(lifecycle, monkeypatch):
 
 @pytest.mark.parametrize("failure", ["source_after_write", "lease_lost", "late_join", "late_intent"])
 def test_second_reset_original_whole_root_guards(repeated_resettable, monkeypatch, failure):
-    from test_casdoor_namespace_reset_flow_extend import test_whole_root_rollback_after_archive_and_draft
+    from tests.unit_tests.services.test_casdoor_namespace_reset_flow_extend import test_whole_root_rollback_after_archive_and_draft
 
     test_whole_root_rollback_after_archive_and_draft(repeated_resettable, monkeypatch, failure)
 
 
 @pytest.mark.parametrize("failure", ["commit_ack_unknown", "cleanup_unknown"])
 def test_second_reset_original_unknown_ack_receipt(repeated_resettable, monkeypatch, failure):
-    from test_casdoor_namespace_reset_repository_extend import (
+    from tests.unit_tests.repositories.test_casdoor_namespace_reset_repository_extend import (
         test_committed_unknown_has_real_get_receipt_and_no_blind_retry,
     )
 
@@ -143,7 +143,7 @@ def test_second_reset_original_unknown_ack_receipt(repeated_resettable, monkeypa
 def test_second_reset_final_readback_rejects_new_ancestor_changes(repeated_resettable, monkeypatch, failure):
     from repositories.casdoor_configuration_repository_extend import CasdoorConfigurationRepository
     from models.casdoor_extend import CasdoorManagedMembershipExtend as History
-    from test_casdoor_namespace_reset_flow_extend import RESET, reset_review, send
+    from tests.unit_tests.services.test_casdoor_namespace_reset_flow_extend import RESET, reset_review, send
 
     d = repeated_resettable
     proof, before = reset_review(d), rows(d)
@@ -179,7 +179,7 @@ def test_second_reset_final_readback_rejects_new_ancestor_changes(repeated_reset
 def test_second_reset_acquires_exact_all_namespace_subject_member_union(repeated_resettable, monkeypatch):
     from core.casdoor.leases import CasdoorLeases
     from models.casdoor_extend import CasdoorIdentityExtend as Identity, CasdoorManagedMembershipExtend as History
-    from test_casdoor_namespace_reset_flow_extend import RESET, reset_review, send
+    from tests.unit_tests.services.test_casdoor_namespace_reset_flow_extend import RESET, reset_review, send
 
     d = repeated_resettable
     with d.f.service._session_factory() as session:
@@ -215,7 +215,7 @@ def test_second_reset_acquires_exact_all_namespace_subject_member_union(repeated
 
 def test_current_unlink_uses_original_union_for_callback_and_delete(lifecycle, monkeypatch):
     from core.casdoor.leases import CasdoorLeases
-    from test_casdoor_repeated_namespace_recovery_flow_extend import (
+    from tests.unit_tests.services.test_casdoor_repeated_namespace_recovery_flow_extend import (
         test_current_recent_auth_unlink_after_actual_archive_release,
     )
     import traceback

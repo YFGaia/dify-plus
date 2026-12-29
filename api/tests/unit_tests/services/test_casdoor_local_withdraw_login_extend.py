@@ -32,9 +32,9 @@ from models.model import App
 from repositories.casdoor_audit_repository_extend import CasdoorAuditRepository
 from services.casdoor_login_account_service_extend import CasdoorLoginAccountService
 from sqlalchemy.orm import Session
-from test_casdoor_local_login_finalization_service_extend import attach_finalizer, new_authorization
+from tests.unit_tests.services.test_casdoor_local_login_finalization_service_extend import attach_finalizer, new_authorization
 
-pytest_plugins = ["test_casdoor_local_login_coordinator_service_extend"]
+pytest_plugins = ["tests.unit_tests.services.test_casdoor_local_login_coordinator_service_extend"]
 SPACE = str(UUID(int=200))
 
 

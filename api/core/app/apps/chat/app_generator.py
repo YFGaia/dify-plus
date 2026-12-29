@@ -3,7 +3,7 @@ import logging
 import threading
 import uuid
 from collections.abc import Generator, Mapping
-from typing import Any, Literal, overload
+from typing import TYPE_CHECKING, Any, Literal, overload
 
 from flask import Flask, copy_current_request_context, current_app
 from pydantic import ValidationError
@@ -20,22 +20,27 @@ from core.app.apps.chat.generate_response_converter import ChatAppGenerateRespon
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
-from core.app.entities.app_invoke_entities import ChatAppGenerateEntity, InvokeFrom
+from core.app.entities.app_invoke_entities import AppBillingIdentity, ChatAppGenerateEntity, InvokeFrom
 from core.db.session_factory import session_factory
 from core.helper.trace_id_helper import extract_trace_session_id_from_args
-from core.ops.ops_trace_manager import TraceQueueManager
 from extensions.ext_database import db
+from extensions.tracing import create_trace_scope
 from factories import file_factory
 from graphon.model_runtime.errors.invoke import InvokeAuthorizationError
 from models import Account
-from models.api_token_money_extend import ApiTokenMessageJoinsExtend  # 二开部分 - 密钥额度限制
 from models.model import App, EndUser, load_annotation_reply_config
 from services.conversation_service import ConversationService
+
+if TYPE_CHECKING:
+    from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 logger = logging.getLogger(__name__)
 
 
 class ChatAppGenerator(MessageBasedAppGenerator):
+    def __init__(self, *, knowledge_retrieval: "KnowledgeRetriever") -> None:
+        self._knowledge_retrieval = knowledge_retrieval
+
     @overload
     def generate(
         self,
@@ -46,7 +51,8 @@ class ChatAppGenerator(MessageBasedAppGenerator):
         streaming: Literal[True],
         *,
         session: Session,
-    ) -> Generator[Mapping | str, None, None]: ...
+        billing: AppBillingIdentity | None = None,
+    ) -> Generator[Mapping | str]: ...
 
     @overload
     def generate(
@@ -58,6 +64,7 @@ class ChatAppGenerator(MessageBasedAppGenerator):
         streaming: Literal[False],
         *,
         session: Session,
+        billing: AppBillingIdentity | None = None,
     ) -> Mapping[str, Any]: ...
 
     @overload
@@ -70,7 +77,8 @@ class ChatAppGenerator(MessageBasedAppGenerator):
         streaming: bool,
         *,
         session: Session,
-    ) -> Mapping[str, Any] | Generator[Mapping[str, Any] | str, None, None]: ...
+        billing: AppBillingIdentity | None = None,
+    ) -> Mapping[str, Any] | Generator[Mapping[str, Any] | str]: ...
 
     def generate(
         self,
@@ -81,7 +89,8 @@ class ChatAppGenerator(MessageBasedAppGenerator):
         streaming: bool = True,
         *,
         session: Session,
-    ) -> Mapping[str, Any] | Generator[Mapping[str, Any] | str, None, None]:
+        billing: AppBillingIdentity | None = None,
+    ) -> Mapping[str, Any] | Generator[Mapping[str, Any] | str]:
         """
         Generate App response.
 
@@ -105,9 +114,6 @@ class ChatAppGenerator(MessageBasedAppGenerator):
             "auto_generate_conversation_name": args.get("auto_generate_name", True),
             **extract_trace_session_id_from_args(args),
         }
-        # extend: 如果 args 中有 account_id（Web App 登录用户），将其放入 extras
-        if args.get("account_id"):
-            extras["account_id"] = args.get("account_id")
 
         # get conversation
         conversation = None
@@ -137,9 +143,12 @@ class ChatAppGenerator(MessageBasedAppGenerator):
             # always enable retriever resource in debugger mode
             override_model_config_dict["retriever_resource"] = {"enabled": True}
 
-        annotation_reply = (
-            None if override_model_config_dict else load_annotation_reply_config(session, app_model_config.app_id)
-        )
+        if override_model_config_dict:
+            annotation_reply = None
+            effective_model_config_dict = override_model_config_dict
+        else:
+            annotation_reply = load_annotation_reply_config(session, app_model_config.app_id)
+            effective_model_config_dict = app_model_config.to_dict(annotation_reply=annotation_reply)
 
         # parse files
         # TODO(QuantumGhost): Move file parsing logic to the API controller layer
@@ -149,9 +158,7 @@ class ChatAppGenerator(MessageBasedAppGenerator):
         # `DraftWorkflowNodeRunApi` class which handle this properly.
         with self._bind_file_access_scope(tenant_id=app_model.tenant_id, user=user, invoke_from=invoke_from):
             files = args["files"] if args.get("files") else []
-            file_extra_config = FileUploadConfigManager.convert(
-                override_model_config_dict or app_model_config.to_dict(annotation_reply=annotation_reply)
-            )
+            file_extra_config = FileUploadConfigManager.convert(effective_model_config_dict)
             if file_extra_config:
                 file_objs = file_factory.build_from_mappings(
                     mappings=files,
@@ -171,9 +178,12 @@ class ChatAppGenerator(MessageBasedAppGenerator):
                 annotation_reply=annotation_reply,
             )
 
-            # get tracing instance
-            trace_manager = TraceQueueManager(
-                app_id=app_model.id, user_id=user.id if isinstance(user, Account) else user.session_id
+            trace_scope = create_trace_scope(
+                tenant_id=app_model.tenant_id,
+                app_id=app_model.id,
+                app_tracing=app_model.tracing,
+                user_id=user.id if isinstance(user, Account) else user.session_id,
+                extras=extras,
             )
 
             # init application generate entity
@@ -195,8 +205,8 @@ class ChatAppGenerator(MessageBasedAppGenerator):
                 ),
                 user_id=user.id,
                 invoke_from=invoke_from,
-                extras=extras,
-                trace_manager=trace_manager,
+                extras={**extras, **billing.model_dump(exclude_none=True)} if billing else extras,
+                trace_scope=trace_scope,
                 stream=streaming,
             )
 
@@ -206,19 +216,6 @@ class ChatAppGenerator(MessageBasedAppGenerator):
                 conversation,
                 session=session,
             )
-
-            # 二开部分Begin - 密钥额度限制：密钥-消息归因联表写入。
-            # 1.16.0 起 generate() 由调用方传入 session（_init_generate_records 也在该 session 上
-            # flush+commit），联表写入复用同一 session，禁止再走 db.session 全局会话。
-            app_token_info = args.get("api_token")
-            if app_token_info:
-                session.add(
-                    ApiTokenMessageJoinsExtend(
-                        app_token_id=app_token_info.id, record_id=message.id, app_mode=app_model.mode
-                    )
-                )
-                session.commit()
-            # 二开部分End - 密钥额度限制
 
             # init queue manager
             queue_manager = MessageBasedAppQueueManager(
@@ -254,7 +251,6 @@ class ChatAppGenerator(MessageBasedAppGenerator):
                 queue_manager=queue_manager,
                 conversation=conversation,
                 message=message,
-                user=user,
                 stream=streaming,
             )
 
@@ -284,7 +280,7 @@ class ChatAppGenerator(MessageBasedAppGenerator):
                 message = self._get_message(message_id)
 
                 # chatbot app
-                runner = ChatAppRunner()
+                runner = ChatAppRunner(knowledge_retrieval=self._knowledge_retrieval)
                 with session_factory.create_session() as session:
                     runner.run(
                         application_generate_entity=application_generate_entity,

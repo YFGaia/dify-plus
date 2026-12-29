@@ -127,6 +127,7 @@ def _publisher(monkeypatch, peer, *, retry_trap=True):
     pool = ConnectionPool(
         connection_class=Connection,
         parser_class=_RESP2Parser,
+        protocol=2,
         retry=Retry(NoBackoff(), 2, supported_errors=(RedisTimeoutError,)),
         socket_timeout=1,
     )
@@ -145,7 +146,9 @@ def _publisher(monkeypatch, peer, *, retry_trap=True):
 
 
 @pytest.mark.parametrize("malformed_eval", [False, True])
-def test_actual_redis_74_transport_sends_one_eval_without_command_retry(monkeypatch, config_overrides, malformed_eval):
+def test_actual_redis_resp2_transport_sends_one_eval_without_command_retry(
+    monkeypatch, config_overrides, malformed_eval
+):
     config_overrides(REDIS_KEY_PREFIX=" independent ")
     peer = _OfflineRedis(malformed_eval=malformed_eval)
     wrapper = _publisher(monkeypatch, peer)

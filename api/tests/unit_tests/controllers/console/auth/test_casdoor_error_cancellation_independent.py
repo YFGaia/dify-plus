@@ -8,9 +8,9 @@ from core.casdoor import auth_transactions as auth
 from core.casdoor.errors import CasdoorErrorCode
 from core.casdoor.request_safety import RequestAction, SafetyEvent
 from services import casdoor_local_http_service_extend as service_module
-from test_casdoor_local_http_extend import begin, send
+from tests.unit_tests.controllers.console.auth.test_casdoor_local_http_extend import begin, send
 
-pytest_plugins = ("test_casdoor_local_http_extend",)
+pytest_plugins = ("tests.unit_tests.controllers.console.auth.test_casdoor_local_http_extend",)
 
 
 class PrivateSetterFault(Exception):

@@ -1,15 +1,21 @@
 import type { GetAccountCasdoorIdentityResponse } from '@dify/contracts/api/console/account/types.gen'
-import { toast } from '@langgenius/dify-ui/toast'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, render, screen, within } from '@testing-library/react'
-import { Request as NativeRequest } from 'next/dist/compiled/@edge-runtime/primitives/fetch'
+import { act, cleanup, render as renderWithoutRouter, screen, within } from '@testing-library/react'
+import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import AccountPage from '@/app/account/(commonLayout)/account-page'
+import AccountPage from '@/app/account/account-page'
+import { toast } from '@/app/notifications'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
+import { TestRequest } from '@/test/request'
 import EnterpriseIdentityPanel from '..'
+const render = createRouterTestRenderer(
+  renderWithoutRouter,
+  createTestNavigation({ url: '/account' }),
+)
 
 vi.mock('@/config', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/config')>()),
@@ -17,31 +23,10 @@ vi.mock('@/config', async (importOriginal) => ({
 }))
 vi.mock('react-i18next', async () => {
   const { createReactI18nextMock } = await import('@/test/i18n-mock')
-  const { default: extend } = await import('@/i18n/en-US/extend.json')
-  const { default: common } = await import('@/i18n/en-US/common.json')
+  const { default: extend } = await import('@/i18n/locales/en-US/extend.json')
+  const { default: common } = await import('@/i18n/locales/en-US/common.json')
   return createReactI18nextMock({ ...common, ...extend })
 })
-const avatar = vi.hoisted(() => ({ onSave: undefined as (() => unknown) | undefined }))
-vi.mock('@/app/account/(commonLayout)/account-page/AvatarWithEdit', () => ({
-  default: ({ onSave }: { onSave?: () => unknown }) => {
-    avatar.onSave = onSave
-    return (
-      <button
-        type="button"
-        onClick={() => {
-          onSave?.()
-        }}
-      >
-        Save avatar
-      </button>
-    )
-  },
-}))
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
-  usePathname: () => '/account',
-  useSearchParams: () => new URLSearchParams(),
-}))
 
 const accountA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const workspace = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
@@ -132,8 +117,7 @@ let profileId: string
 let log: ReturnType<typeof vi.spyOn>
 beforeEach(() => {
   vi.clearAllMocks()
-  vi.stubGlobal('Request', NativeRequest)
-  avatar.onSave = undefined
+  vi.stubGlobal('Request', TestRequest)
   requests = []
   profileName = 'Original name'
   profileId = accountA
@@ -151,6 +135,13 @@ beforeEach(() => {
       requests.push(request)
       const path = new URL(request.url).pathname
       if (path.endsWith('/account/casdoor-identity')) return selfResponse(request)
+      if (path.endsWith('/account/personal-access-tokens'))
+        return json({ data: [], page: 1, limit: 20, total: 0, has_more: false })
+      if (path.endsWith('/account/mcp-server/connections')) return json({ data: [], limit: 20 })
+      if (path.endsWith('/workspaces')) return json({ workspaces: [] })
+      if (path.endsWith('/account/mcp-server')) return json({ mcp_enabled: false, mcp_url: '' })
+      if (path.endsWith('/account/casdoor-identity/actions'))
+        return json({ link: false, reauthenticate: false, unlink: false, reason: null })
       if (path.endsWith('/account/profile'))
         return json({
           id: profileId,
@@ -161,10 +152,6 @@ beforeEach(() => {
           is_password_set: false,
           timezone: 'UTC',
         })
-      if (path.endsWith('/account/name')) {
-        profileName = (await request.json()).name
-        return json({ result: 'success' })
-      }
       if (path.endsWith('/apps'))
         return json({ data: [], page: 1, limit: 100, total: 0, has_more: false })
       if (path.endsWith('/features')) return json({ education: { enabled: false } })
@@ -180,9 +167,11 @@ afterEach(() => {
 })
 const mount = (account = false) =>
   render(
-    <QueryClientProvider client={client}>
-      {account ? <AccountPage /> : <EnterpriseIdentityPanel />}
-    </QueryClientProvider>,
+    <NuqsTestingAdapter>
+      <QueryClientProvider client={client}>
+        {account ? <AccountPage /> : <EnterpriseIdentityPanel />}
+      </QueryClientProvider>
+    </NuqsTestingAdapter>,
   )
 const panel = () => screen.getByRole('region', { name: 'Enterprise identity' })
 async function loaded() {
@@ -236,7 +225,7 @@ describe('completed cleanup on the actual AccountPage', () => {
     await act(async () => {
       await client.invalidateQueries({ queryKey: consoleQuery.account.casdoorIdentity.get.key() })
     })
-    expect(await screen.findByRole('alert')).toBeVisible()
+    expect(await within(panel()).findByRole('alert')).toBeVisible()
     expect(within(panel()).queryByText('Example organization')).not.toBeInTheDocument()
     expect(requests.every((request) => request.method === 'GET')).toBe(true)
     expect(log).not.toHaveBeenCalled()

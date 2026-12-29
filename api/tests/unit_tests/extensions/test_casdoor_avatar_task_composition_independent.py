@@ -3,7 +3,7 @@
 import pytest
 from flask import Flask, current_app, has_app_context
 from sqlalchemy.orm import Session
-from test_casdoor_avatar_task_composition_extend import (
+from tests.unit_tests.extensions.test_casdoor_avatar_task_composition_extend import (
     INTENT,
     URL,
     avatar_fixture,

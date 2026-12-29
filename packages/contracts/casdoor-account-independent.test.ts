@@ -1,7 +1,7 @@
 import type {
   CasdoorSelfIdentityStatusResponse,
   GetAccountCasdoorIdentityData,
-} from './generated/api/console/account/types.gen'
+} from './generated/api/console/account/types.gen.ts'
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vite-plus/test'
 import {
@@ -14,8 +14,8 @@ import {
   zCasdoorSelfMembershipResponse,
   zCasdoorSelfNameResponse,
   zGetAccountCasdoorIdentityQuery,
-} from './generated/api/console/account/zod.gen'
-import { contractLoaders } from './generated/api/console/orpc.gen'
+} from './generated/api/console/account/zod.gen.ts'
+import { contractLoaders } from './generated/api/console/orpc.gen.ts'
 
 const uuid = '11111111-1111-4111-8111-111111111111'
 
@@ -226,6 +226,18 @@ describe('independent native generated Casdoor account contract', () => {
         schema: { format: 'uuid', type: 'string' },
       },
     ])
+    const selfError = {
+      content: {
+        'application/json': {
+          schema: {
+            anyOf: [
+              { $ref: '#/components/schemas/CasdoorSelfErrorResponse' },
+              { $ref: '#/components/schemas/ErrorResponse' },
+            ],
+          },
+        },
+      },
+    }
     expect(rawGet?.responses).toMatchObject({
       '200': {
         content: {
@@ -234,27 +246,9 @@ describe('independent native generated Casdoor account contract', () => {
           },
         },
       },
-      '400': {
-        content: {
-          'application/json': {
-            schema: { $ref: '#/components/schemas/CasdoorSelfErrorResponse' },
-          },
-        },
-      },
-      '409': {
-        content: {
-          'application/json': {
-            schema: { $ref: '#/components/schemas/CasdoorSelfErrorResponse' },
-          },
-        },
-      },
-      '503': {
-        content: {
-          'application/json': {
-            schema: { $ref: '#/components/schemas/CasdoorSelfErrorResponse' },
-          },
-        },
-      },
+      '400': selfError,
+      '409': selfError,
+      '503': selfError,
     })
 
     expect(zGetAccountCasdoorIdentityQuery.parse({})).toEqual({ limit: 20 })

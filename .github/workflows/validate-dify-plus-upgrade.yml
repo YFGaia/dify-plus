@@ -79,10 +79,10 @@ jobs:
           persist-credentials: false
 
       - name: Setup isolated UV and Python
-        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: false
-          python-version: '3.12'
+          python-version: '3.13'
 
       - name: Reserve space for clean backend dependencies
         run: |
@@ -94,8 +94,9 @@ jobs:
           mkdir -p "$EVIDENCE_DIR"
           git -C source rev-parse HEAD > "$EVIDENCE_DIR/source-revision.txt"
           git -C validation rev-parse HEAD > "$EVIDENCE_DIR/harness-revision.txt"
+          test "$(cat "$EVIDENCE_DIR/source-revision.txt")" = '${{ steps.source.outputs.revision }}'
           uv lock --project source/api --check
-          uv sync --project source/api --dev --frozen
+          uv sync --project source/api --dev --group evaluation --frozen
           uv run --project source/api --frozen --no-sync python -c \
             'from importlib.metadata import version; print("weaviate-client=" + version("weaviate-client"))' \
             | tee "$EVIDENCE_DIR/sdk-version.txt"

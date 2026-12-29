@@ -4,33 +4,26 @@ These tests exercise committed database state through separate sessions so the
 caller-owned transaction boundary is observable without mocking its implementation.
 """
 
-from unittest.mock import MagicMock
 
 import pytest
 from sqlalchemy import func, select
 
-from enums import DeploymentEdition
 from models.account import Account, AccountStatus
 from models.account_money_extend import AccountMoneyExtend
 from models.casdoor_extend import CasdoorIdentityExtend, CasdoorIntegrationExtend, CasdoorNamespaceExtend
-from services import account_service
-from services.account_service import AccountService
-
-
-def _prepare(email: str):
-    return AccountService.prepare_account_creation(email, "Casdoor User", "en-US")
+from repositories.account.repository import SQLAlchemyAccountRepository
 
 
 def _count(session, model):
     return session.scalar(select(func.count()).select_from(model))
 
 
-def test_prepared_account_and_quota_are_invisible_until_caller_commits(sqlite_session_factory):
-    prepared = _prepare("deferred@example.test")
-    account_id = prepared.account.id
+def test_prepared_account_and_quota_are_invisible_until_caller_commits(sqlite_session_factory, account_domain):
+    prepared = account_domain.accounts.prepare_account_creation("deferred@example.test", "Casdoor User", "en-US")
+    account_id = prepared.id
 
     with sqlite_session_factory() as writer:
-        account = AccountService.persist_account_creation(prepared, session=writer)
+        account = SQLAlchemyAccountRepository.add(prepared, session=writer)
         assert account.id == account_id
         assert _count(writer, Account) == 1
         assert _count(writer, AccountMoneyExtend) == 1
@@ -51,9 +44,9 @@ def test_prepared_account_and_quota_are_invisible_until_caller_commits(sqlite_se
         assert _count(observer, AccountMoneyExtend) == 1
 
 
-def test_later_identity_failure_rolls_back_account_quota_and_identity(sqlite_session_factory):
-    prepared = _prepare("rollback@example.test")
-    account_id = prepared.account.id
+def test_later_identity_failure_rolls_back_account_quota_and_identity(sqlite_session_factory, account_domain):
+    prepared = account_domain.accounts.prepare_account_creation("rollback@example.test", "Casdoor User", "en-US")
+    account_id = prepared.id
 
     def provision_then_fail():
         with sqlite_session_factory.begin() as session:
@@ -71,7 +64,7 @@ def test_later_identity_failure_rolls_back_account_quota_and_identity(sqlite_ses
             session.add(namespace)
             session.flush()
 
-            account = AccountService.persist_account_creation(prepared, session=session)
+            account = SQLAlchemyAccountRepository.add(prepared, session=session)
             identity = CasdoorIdentityExtend(
                 namespace_id=namespace.id,
                 account_id=account.id,
@@ -99,18 +92,9 @@ def test_later_identity_failure_rolls_back_account_quota_and_identity(sqlite_ses
         assert _count(observer, CasdoorNamespaceExtend) == 0
 
 
-def test_legacy_public_creation_still_commits_account_and_quota(sqlite_session_factory, monkeypatch, config_overrides):
-    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
-    features = MagicMock()
-    features.is_registration_allowed.return_value = True
-    features.get_license.return_value.seats.is_available.return_value = True
-    billing = MagicMock()
-    billing.is_email_in_freeze.return_value = False
-    monkeypatch.setattr(account_service, "SystemFeatureService", features)
-    monkeypatch.setattr(account_service, "BillingService", billing)
-    with sqlite_session_factory() as writer:
-        account = AccountService.create_account("legacy@example.test", "Legacy User", "en-US", session=writer)
-        account_id = account.id
+def test_legacy_public_creation_still_commits_account_and_quota(sqlite_session_factory, account_domain):
+    account = account_domain.accounts.create_account("legacy@example.test", "Legacy User", "en-US")
+    account_id = account.id
 
     with sqlite_session_factory() as observer:
         assert observer.get(Account, account_id) is not None

@@ -2,9 +2,10 @@
 
 import pytest
 import sqlalchemy as sa
-import test_casdoor_local_withdraw_regrant_extend as author
+
+import tests.unit_tests.services.test_casdoor_local_withdraw_regrant_extend as author
 from models.account import TenantAccountJoin, TenantAccountRole
-from services.account_service import TenantService
+from repositories.workspace.workspace_repository import WorkspaceRepository
 
 
 @pytest.fixture
@@ -20,11 +21,11 @@ def test_regrant_rejects_retained_join_id_resurrected_in_another_workspace(
         author.withdrawal(s)
         retained_join_id = author.history(s).join_id
     before = author.snapshot(s)
-    original = TenantService.persist_tenant_member
+    original = WorkspaceRepository.persist_tenant_member
 
-    def regrant_then_resurrect(tenant, account, session, role):
-        receipt = original(tenant, account, session, role)
-        if tenant.id == s.spaces[1].id:
+    def regrant_then_resurrect(workspace_id, account_id, session, role):
+        receipt = original(workspace_id, account_id, session, role)
+        if workspace_id == s.spaces[1].id:
             assert receipt.membership_created is True
             # Simulate a concurrent stale mapping inserted after preparation and
             # after the real helper, in another namespace/scope.
@@ -38,7 +39,7 @@ def test_regrant_rejects_retained_join_id_resurrected_in_another_workspace(
             session.flush()
         return receipt
 
-    monkeypatch.setattr(TenantService, "persist_tenant_member", regrant_then_resurrect)
+    monkeypatch.setattr(WorkspaceRepository, "persist_tenant_member", regrant_then_resurrect)
     with pytest.raises(ValueError), author.caller(s):
         author.invoke(s, generation=2)
 

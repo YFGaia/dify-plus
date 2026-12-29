@@ -7,10 +7,10 @@ from models.model import UploadFile
 from repositories.casdoor_self_identity_repository_extend import CasdoorSelfReadConflict
 from services.casdoor_self_identity_service_extend import CasdoorSelfIdentityService
 from sqlalchemy.orm import sessionmaker
-from test_casdoor_avatar_attachment_extend import attach
-from test_casdoor_profile_repository_extend import NOW
+from tests.unit_tests.repositories.test_casdoor_avatar_attachment_extend import attach
+from tests.unit_tests.repositories.test_casdoor_profile_repository_extend import NOW
 
-pytest_plugins = ("test_casdoor_avatar_attachment_extend",)
+pytest_plugins = ("tests.unit_tests.repositories.test_casdoor_avatar_attachment_extend",)
 
 
 def project(s):

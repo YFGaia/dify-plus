@@ -8,7 +8,7 @@ from models.casdoor_extend import CasdoorManagedMembershipExtend as History
 from models.casdoor_extend import CasdoorNamespaceExtend as Namespace
 from models.casdoor_extend import CasdoorSyncIntentExtend as Intent
 from repositories.casdoor_required_intent_repository_extend import CasdoorRequiredIntentRepository
-from test_casdoor_local_role_repository_extend import storage as storage_fixture
+from tests.unit_tests.repositories.test_casdoor_local_role_repository_extend import storage as storage_fixture
 
 storage = storage_fixture
 

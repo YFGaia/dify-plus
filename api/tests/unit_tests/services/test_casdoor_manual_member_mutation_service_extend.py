@@ -1,16 +1,16 @@
 """D24-A1 actual shared LOCAL writers; SQLite is not cross-engine lock proof."""
 
 import socket
+from contextlib import nullcontext
 from datetime import datetime
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
 import sqlalchemy as sa
-from sqlalchemy.orm import Session
 
-from enums import DeploymentEdition
 from core.casdoor.manual_ownership import ManualMemberScope, ManualMutationKind
+from enums import DeploymentEdition
 from models.account import (
     Account,
     AccountIntegrate,
@@ -33,19 +33,17 @@ from models.casdoor_extend import (
 from models.casdoor_extend import CasdoorManagedMembershipExtend as History
 from models.casdoor_extend import CasdoorNamespaceExtend as Namespace
 from models.casdoor_extend import CasdoorSyncIntentExtend as Intent
+from models.dataset import Dataset
 from models.invitation_authority_extend import (
     InvitationAuthorityLifecycleExtend as Lifecycle,
 )
-from models.invitation_authority_extend import (
-    InvitationAuthorityIssuanceExtend as Issuance,
-)
 from models.model import App
-from models.dataset import Dataset
 from repositories.casdoor_manual_ownership_repository_extend import (
     CasdoorManualOwnershipRepository,
 )
-from services.account_service import TenantService
-from services.errors.account import NoPermissionError, RoleAlreadyAssignedError
+from repositories.workspace.workspace_repository import WorkspaceMemberRemovalRepository, WorkspaceRepository
+from services.errors.base import NoPermissionError
+from services.errors.workspace import RoleAlreadyAssignedError
 
 
 @pytest.fixture(autouse=True)
@@ -66,40 +64,9 @@ def local_mode(config_overrides, monkeypatch):
 
 
 @pytest.fixture
-def storage():
-    engine = sa.create_engine("sqlite://")
-
-    @sa.event.listens_for(engine, "connect")
-    def connect(connection, _record):
-        connection.isolation_level = None
-        connection.execute("PRAGMA foreign_keys=ON")
-
-    @sa.event.listens_for(engine, "begin")
-    def begin(connection):
-        connection.exec_driver_sql("BEGIN")
-
-    for model in (
-        Account,
-        AccountIntegrate,
-        Tenant,
-        TenantAccountJoin,
-        Integration,
-        Namespace,
-        Revision,
-        Identity,
-        History,
-        Intent,
-        Lifecycle,
-        Issuance,
-        App,
-        Dataset,
-    ):
-        model.__table__.create(engine)
-    quota_table = AccountMoneyExtend.__table__.to_metadata(sa.MetaData())
-    for column in quota_table.columns:
-        column.server_default = None
-    quota_table.create(engine)
-    with Session(engine, expire_on_commit=False) as session:
+def storage(sqlite_engine, sqlite_session_factory, account_domain):
+    """Seed committed local roles and history shared by independent service transactions."""
+    with sqlite_session_factory() as session:
         integration = Integration(enabled=False)
         account = Account(
             name="Synthetic", email="manual@example.test", status=AccountStatus.ACTIVE
@@ -176,7 +143,9 @@ def storage():
         session.add(owner_join)
         session.commit()
         yield SimpleNamespace(
-            engine=engine,
+            engine=sqlite_engine,
+            factory=sqlite_session_factory,
+            domain=account_domain,
             operator=operator,
             owner_join=owner_join,
             session=session,
@@ -191,23 +160,25 @@ def storage():
             scope=ManualMemberScope(UUID(account.id), UUID(workspace.id)),
             repo=CasdoorManualOwnershipRepository(session),
         )
-    engine.dispose()
 
 
 def rows(s, model):
-    return tuple(s.session.execute(sa.select(*model.__table__.columns)).all())
+    """Read durable state without opening a transaction in the fixture session."""
+    with s.factory() as reader:
+        return tuple(reader.execute(sa.select(*model.__table__.columns)).all())
 
 
 def change_role(s, role):
-    return TenantService.update_member_role(
-        s.workspace, s.account, role, s.operator, session=s.session
-    )
+    """Use persisted roles for authorization and refresh the observed joins on success."""
+    s.domain.members.update_role(s.workspace.id, s.account.id, role, s.operator.id)
+    s.session.refresh(s.join)
+    s.session.refresh(s.owner_join)
 
 
 def remove(s):
-    return TenantService.remove_member_from_tenant(
-        s.workspace, s.account, s.operator, session=s.session
-    )
+    """Remove through the public transaction and evict the fixture's stale join."""
+    s.domain.members.remove(s.workspace.id, s.account.id, s.operator.id)
+    s.session.expunge(s.join)
 
 
 @pytest.mark.parametrize(
@@ -314,7 +285,7 @@ def test_every_retained_required_intent_state_denies_before_business_write(
 @pytest.mark.parametrize("action", ["role", "remove"])
 @pytest.mark.parametrize("dirty", ["dirty", "new", "deleted", "nested"])
 def test_dirty_entry_rejects_before_old_authorization_queries_autoflush(
-    storage, action, dirty
+    storage, action, dirty, monkeypatch
 ):
     s = storage
     if dirty == "dirty":
@@ -334,8 +305,18 @@ def test_dirty_entry_rejects_before_old_authorization_queries_autoflush(
 
     sa.event.listen(s.engine, "before_cursor_execute", observe)
     try:
+        monkeypatch.setattr(s.factory, "begin", lambda: nullcontext(s.session))
         with pytest.raises(NoPermissionError):
-            change_role(s, "admin") if action == "role" else remove(s)
+            if action == "role":
+                WorkspaceRepository(s.factory).update_member_role(
+                    workspace_id=s.workspace.id, actor_account_id=s.operator.id, account_id=s.account.id,
+                    role=TenantAccountRole.ADMIN, require_privileged_operator=True,
+                )
+            else:
+                WorkspaceMemberRemovalRepository(s.session).remove_member(
+                    workspace_id=s.workspace.id, actor_account_id=s.operator.id, account_id=s.account.id,
+                    require_privileged_operator=True,
+                )
         assert statements == []
     finally:
         sa.event.remove(s.engine, "before_cursor_execute", observe)
@@ -452,31 +433,27 @@ def test_real_authority_failure_is_rolled_back_by_caller_root(storage, action):
 
 @pytest.mark.parametrize("action", ["role", "remove"])
 def test_real_committed_then_unknown_ack_is_not_claimed_rolled_back(
-    storage, monkeypatch, action
+    storage, action
 ):
     s = storage
-    commit = s.session.commit
 
-    def unknown():
-        commit()
+    def unknown(_session):
         raise RuntimeError("commit acknowledgement unknown")
 
-    monkeypatch.setattr(s.session, "commit", unknown)
+    sa.event.listen(s.factory, "after_commit", unknown, once=True)
     with pytest.raises(RuntimeError, match="acknowledgement unknown"):
         change_role(s, "admin") if action == "role" else remove(s)
-    s.session.rollback()
     assert rows(s, History)[0].ownership == CasdoorMembershipOwnership.LOCAL_OVERRIDE
-    if action == "remove":
-        assert (
-            rows(s, History)[0].tombstone
-            and s.session.get(TenantAccountJoin, s.join.id) is None
-        )
-    else:
-        assert s.session.get(TenantAccountJoin, s.join.id).role == "admin"
+    with s.factory() as reader:
+        join = reader.get(TenantAccountJoin, s.join.id)
+        if action == "remove":
+            assert rows(s, History)[0].tombstone and join is None
+        else:
+            assert join.role == "admin"
 
 
 @pytest.mark.parametrize("other_workspace", [False, True])
-def test_actual_pending_removal_keeps_original_orphan_policy(storage, other_workspace):
+def test_actual_pending_removal_keeps_account_and_other_workspaces(storage, other_workspace):
     s = storage
     s.account.status = AccountStatus.PENDING
     if other_workspace:
@@ -491,7 +468,12 @@ def test_actual_pending_removal_keeps_original_orphan_policy(storage, other_work
     s.session.commit()
     account_id = s.account.id
     remove(s)
-    assert (s.session.get(Account, account_id) is not None) == other_workspace
+    with s.factory() as reader:
+        assert reader.get(Account, account_id).status == AccountStatus.PENDING
+        remaining = reader.scalars(
+            sa.select(TenantAccountJoin.tenant_id).where(TenantAccountJoin.account_id == account_id)
+        )
+        assert tuple(remaining) == ((second.id,) if other_workspace else ())
     assert rows(s, History)[0].tombstone
 
 

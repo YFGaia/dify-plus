@@ -14,6 +14,8 @@ from enum import StrEnum
 from uuid import UUID
 
 import sqlalchemy as sa
+from sqlalchemy.orm import Session, SessionTransaction
+
 from configs import dify_config
 from core.casdoor.local_roles import LocalRoleOutcome, resolve_local_target
 from core.casdoor.mapping import DesiredWorkspacePlan
@@ -42,9 +44,7 @@ from repositories.casdoor_membership_repository_extend import (
 from repositories.casdoor_required_intent_repository_extend import (
     CasdoorRequiredIntentRepository,
 )
-from sqlalchemy.orm import Session, SessionTransaction
-
-from services.account_service import TenantService
+from repositories.workspace.workspace_repository import WorkspaceMemberRemovalRepository, WorkspaceRepository
 
 
 class CasdoorLocalMembershipConflict(ValueError):
@@ -320,7 +320,7 @@ class CasdoorLocalMembershipService:
                     ):
                         raise CasdoorLocalMembershipConflict()
                     self._root(root)
-                    original_receipt = TenantService.persist_tenant_member(tenant, account, self._session, role.value)
+                    original_receipt = WorkspaceRepository.persist_tenant_member(tenant.id, account.id, self._session, role.value)
                     self._root(root)
                     if regranted:
                         effect = members.register_local_regrant(token, original_receipt)
@@ -481,8 +481,8 @@ class CasdoorLocalMembershipService:
             if str(UUID(value)) != value:
                 raise CasdoorLocalMembershipConflict()
         self._root(root)
-        TenantService._persist_member_removal_effect(
-            tenant, str(account_id), join, owners[0].account_id, session=self._session
+        WorkspaceMemberRemovalRepository.persist_member_removal_effect(
+            tenant.id, str(account_id), join, owners[0].account_id, session=self._session, actor_account_id=str(account_id)
         )
         self._session.flush()
         self._root(root)

@@ -7,14 +7,18 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import event, select
 from sqlalchemy.orm import sessionmaker
-from test_casdoor_avatar_file_extend import MemoryStorage, normalized, reservation
+from tests.unit_tests.services.test_casdoor_avatar_file_extend import MemoryStorage, normalized, reservation
 
 from extensions.ext_storage import storage
 from extensions.storage.storage_type import StorageType
 from models.enums import CreatorUserRole
 from models.model import UploadFile
-from services.account_avatar_file_gateway import SQLAlchemyAccountAvatarFileGateway
-from services.file_service import FileService
+from services.account_avatar_service import AccountAvatarService
+from services.account_errors import AvatarFileNotFoundError
+from graphon.file import helpers as file_helpers
+from machinery.context import RequestContext
+from repositories.account.repository import SQLAlchemyAccountRepository
+from services.casdoor_avatar_file_service_extend import FileService
 
 
 @pytest.fixture
@@ -99,13 +103,14 @@ def test_foreign_file_uuid_collision_rolls_back_without_changing_owner(db_fixtur
             "",
         )
 
-    gateway = SQLAlchemyAccountAvatarFileGateway(session_factory=factory)
+    gateway = AccountAvatarService(avatars=SQLAlchemyAccountRepository(factory),sign_file_url=lambda file_id: file_helpers.get_signed_file_url(upload_file_id=file_id),console_api_url="")
     with patch(
-        "services.account_avatar_file_gateway.file_helpers.get_signed_file_url", return_value="signed-local"
+        "graphon.file.helpers.get_signed_file_url", return_value="signed-local"
     ) as signer:
-        assert gateway.get_owned_signed_url(account_id=reserved.account_id, upload_file_id=reserved.file_id) is None
+        with pytest.raises(AvatarFileNotFoundError):
+            gateway.resolve(RequestContext("avatar",None,reserved.account_id,""), reserved.file_id)
         assert (
-            gateway.get_owned_signed_url(account_id=foreign_account_id, upload_file_id=reserved.file_id)
+            gateway.resolve(RequestContext("avatar",None,foreign_account_id,""), reserved.file_id)
             == "signed-local"
         )
     signer.assert_called_once_with(upload_file_id=reserved.file_id)

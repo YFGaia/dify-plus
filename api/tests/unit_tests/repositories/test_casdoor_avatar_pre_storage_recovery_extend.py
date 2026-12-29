@@ -24,18 +24,18 @@ from repositories.casdoor_avatar_repository_extend import (
     CasdoorAvatarRepository,
     _pre_storage_intent_digest,
 )
-from services.file_service import FileService
+from services.casdoor_avatar_file_service_extend import FileService
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
-from test_casdoor_avatar_attempt_extend import snapshot
-from test_casdoor_avatar_consumer_extend import (
+from tests.unit_tests.repositories.test_casdoor_avatar_attempt_extend import snapshot
+from tests.unit_tests.services.test_casdoor_avatar_consumer_extend import (
     avatar_fixture,
     row,
     run,
     storage_fixture,
 )
-from test_casdoor_avatar_consumer_extend import consumer as original_consumer
-from test_casdoor_avatar_pre_storage_termination_extend import (
+from tests.unit_tests.services.test_casdoor_avatar_consumer_extend import consumer as original_consumer
+from tests.unit_tests.services.test_casdoor_avatar_pre_storage_termination_extend import (
     actual_receipt,
     failure_source,
     terminal_root,

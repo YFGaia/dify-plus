@@ -12,6 +12,7 @@ import {
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from '#i18n'
+import { useSystemManagementAccess } from '@/features/system-management/access'
 import { consoleQuery } from '@/service/console'
 import { ManagementError } from './management-error'
 
@@ -30,11 +31,17 @@ export function WorkspaceSelector({
   invalid?: boolean
   showHistory?: boolean
 }) {
-  const { t } = useTranslation('extend')
+  const { t } = useTranslation(['extend'])
   const [page, setPage] = useState(1)
+  const { accountId, workspaceId } = useSystemManagementAccess()
+  const operation = consoleQuery.systemManageExtend.integration.casdoor.workspaces.get
+  const input = { query: { page, limit: 100 } }
   const workspaces = useQuery(
-    consoleQuery.systemManageExtend.integration.casdoor.workspaces.get.queryOptions({
-      input: { query: { page, limit: 100 } },
+    operation.queryOptions({
+      input,
+      queryKey: [...operation.queryKey({ input }), { accountId, workspaceId }],
+      gcTime: 0,
+      meta: { errorToast: false },
       context: { silent: true },
       retry: false,
       select: (data) => {

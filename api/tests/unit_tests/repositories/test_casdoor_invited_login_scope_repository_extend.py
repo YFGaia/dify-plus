@@ -57,8 +57,8 @@ from repositories.invitation_authority_repository_extend import (
     InvitationAuthorityRepository,
 )
 from services.account_activation_service import AccountActivationService
-from services.account_adapters import RedisInvitationTokenStore
-from services.account_service import TenantService
+from services.account.adapters import RedisInvitationTokenStore
+from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.casdoor_invitation_finalization_service_extend import (
     CasdoorInvitationFinalizationService,
 )
@@ -206,6 +206,8 @@ def invited_scope_case(sqlite_session_factory, config_overrides):
         effects = [Mock() for _ in range(4)]
         effects[1].get_freeze_type.return_value = None
         activation = AccountActivationService(
+            invitation_admission=Mock(),
+            capacity=Mock(),
             tokens=store,
             accounts=SQLAlchemyAccountActivationRepository(factory),
             workspace_policy=effects[0],
@@ -523,7 +525,7 @@ def test_same_session_completed_reader_then_projection_has_no_dml_or_extra_locks
     for owner, name in [
         (case.store, "observe_versioned_invitation"),
         (case.store, "consume_versioned_invitation"),
-        (TenantService, "persist_tenant_member"),
+        (WorkspaceRepository, "persist_tenant_member"),
         (CasdoorCrypto, "decrypt"),
     ]:
         monkeypatch.setattr(owner, name, Mock(side_effect=AssertionError("scope is SQL read only")))

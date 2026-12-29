@@ -13,7 +13,7 @@ from repositories.invitation_authority_repository_extend import (
     InvitationAuthorityConflict,
     InvitationAuthorityRepository,
 )
-from services.account_service import TenantService
+from repositories.workspace.workspace_repository import WorkspaceRepository
 
 
 @pytest.fixture(autouse=True)
@@ -72,7 +72,7 @@ def test_epoch_exhaustion_rolls_back_role_and_unrelated_caller_write(sqlite_sess
 
         monkeypatch.setattr(InvitationAuthorityRepository, "record_membership_role_change", observe_then_delegate)
         with pytest.raises(InvitationAuthorityConflict, match="^invitation_lifecycle_epoch_exhausted$"):
-            TenantService.persist_tenant_member(state.workspace, state.account, session, role="editor")
+            WorkspaceRepository.persist_tenant_member(state.workspace.id, state.account.id, session, role="editor")
 
         assert len(observations) == 1
         assert session.get_transaction() is caller_root

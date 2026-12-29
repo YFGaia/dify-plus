@@ -18,8 +18,8 @@ from repositories.invitation_authority_repository_extend import (
     InvitationAuthorityConflict,
     InvitationAuthorityRepository,
 )
-from services.account_service import AccountService, RBACService, TenantService
-from services.errors.account import RoleAlreadyAssignedError
+from services.errors.workspace import RoleAlreadyAssignedError
+from services.workspace.gateways import DeploymentWorkspaceMemberAccessGateway, RBACService
 
 
 @pytest.fixture(autouse=True)
@@ -95,35 +95,32 @@ def assert_advance(before, after, prior):
 
 
 @pytest.mark.parametrize("prior", [None, "active", "withdrawn"])
-def test_non_owner_role_change_flushes_only_target_then_commits_lifecycle(sqlite_session_factory, monkeypatch, prior):
+def test_non_owner_role_change_flushes_only_target_then_commits_lifecycle(
+    application_service_graph, sqlite_session_factory, monkeypatch, prior
+):
     with sqlite_session_factory() as session:
         s = seed(session, target_prior=prior)
         before = snapshot(session, s)
-        root = session.get_transaction()
-        order, explicit_flushes = [], []
+        order = []
         original = InvitationAuthorityRepository.record_membership_role_change
-        real_flush = session.flush
-
-        def flush(objects=None):
-            if objects is not None:
-                explicit_flushes.append(list(objects))
-            return real_flush(objects)
+        transactions = set()
 
         def event(repo, supplied, **kwargs):
-            assert supplied is session and supplied.get_transaction() is root
+            transactions.add(supplied.get_transaction())
+            assert supplied.in_transaction() and len(transactions) == 1
+            assert not supplied.new and not supplied.dirty
             assert kwargs == dict(account_id=s.target_id, workspace_id=s.workspace_id)
-            assert [row.account_id for row in explicit_flushes[0]] == [s.target_id]
-            assert roles(session, s)[s.target_id] is TenantAccountRole.ADMIN
-            assert not session.dirty and not session.new
+            assert roles(supplied, s)[s.target_id] is TenantAccountRole.ADMIN
             with sqlite_session_factory() as observer:
                 assert snapshot(observer, s) == before
             order.append(s.target_id)
             return original(repo, supplied, **kwargs)
 
-        monkeypatch.setattr(session, "flush", flush)
         monkeypatch.setattr(InvitationAuthorityRepository, "record_membership_role_change", event)
-        sa.event.listen(session, "after_commit", lambda _: order.append("commit"))
-        result = TenantService.update_member_role(s.tenant, s.member, "admin", s.operator, session=session)
+        sa.event.listen(sqlite_session_factory, "after_commit", lambda _: order.append("commit"))
+        result = application_service_graph.workspaces.members.update_role(
+            s.workspace_id, s.target_id, "admin", s.old_id
+        )
         assert result is None and order == [s.target_id, "commit"]
         with sqlite_session_factory() as observer:
             assert roles(observer, s) == {
@@ -139,38 +136,34 @@ def test_non_owner_role_change_flushes_only_target_then_commits_lifecycle(sqlite
 @pytest.mark.parametrize("old_prior", [None, "active", "withdrawn"])
 @pytest.mark.parametrize("target_prior", [None, "active", "withdrawn"])
 def test_owner_transfer_flushes_both_joins_then_advances_old_owner_and_target_once(
-    sqlite_session_factory, monkeypatch, old_prior, target_prior
+    application_service_graph, sqlite_session_factory, monkeypatch, old_prior, target_prior
 ):
     with sqlite_session_factory() as session:
         s = seed(session, old_prior=old_prior, target_prior=target_prior)
         before = snapshot(session, s)
-        root = session.get_transaction()
-        order, explicit_flushes = [], []
+        order = []
         original = InvitationAuthorityRepository.record_membership_role_change
-        real_flush = session.flush
-
-        def flush(objects=None):
-            if objects is not None:
-                explicit_flushes.append(list(objects))
-            return real_flush(objects)
+        transactions = set()
 
         def event(repo, supplied, **kwargs):
-            assert supplied is session and supplied.get_transaction() is root
+            transactions.add(supplied.get_transaction())
+            assert supplied.in_transaction() and len(transactions) == 1
+            assert not supplied.new and not supplied.dirty
             assert kwargs["workspace_id"] == s.workspace_id
-            assert [row.account_id for row in explicit_flushes[0]] == [s.old_id, s.target_id]
-            current = roles(session, s)
+            current = roles(supplied, s)
             assert current[s.old_id] is TenantAccountRole.NORMAL and current[s.target_id] is TenantAccountRole.OWNER
-            assert not session.dirty and not session.new
             with sqlite_session_factory() as observer:
                 assert snapshot(observer, s) == before
             order.append(kwargs["account_id"])
             return original(repo, supplied, **kwargs)
 
-        monkeypatch.setattr(session, "flush", flush)
         monkeypatch.setattr(InvitationAuthorityRepository, "record_membership_role_change", event)
-        sa.event.listen(session, "after_commit", lambda _: order.append("commit"))
-        assert TenantService.update_member_role(s.tenant, s.member, "owner", s.operator, session=session) is None
-        assert order == [s.old_id, s.target_id, "commit"]
+        sa.event.listen(sqlite_session_factory, "after_commit", lambda _: order.append("commit"))
+        assert (
+            application_service_graph.workspaces.members.update_role(s.workspace_id, s.target_id, "owner", s.old_id)
+            is None
+        )
+        assert order == [s.target_id, s.old_id, "commit"]
         with sqlite_session_factory() as observer:
             assert_advance(before[1][0], lifecycle(observer, s, s.old_id), old_prior)
             assert_advance(before[1][1], lifecycle(observer, s, s.target_id), target_prior)
@@ -180,16 +173,18 @@ def test_owner_transfer_flushes_both_joins_then_advances_old_owner_and_target_on
 
 
 @pytest.mark.parametrize("prior", [None, "active", "withdrawn"])
-def test_same_role_error_precedes_event_and_commit(sqlite_session_factory, monkeypatch, prior):
+def test_same_role_error_precedes_event_and_commit(
+    application_service_graph, sqlite_session_factory, monkeypatch, prior
+):
     with sqlite_session_factory() as session:
         s = seed(session, target_prior=prior, target_epoch=MAX_LIFECYCLE_EPOCH)
         before = snapshot(session, s)
         event = Mock(side_effect=AssertionError("same role emits no event"))
-        commit = Mock(wraps=session.commit)
+        commit = Mock()
+        sa.event.listen(sqlite_session_factory, "after_commit", commit)
         monkeypatch.setattr(InvitationAuthorityRepository, "record_membership_role_change", event)
-        monkeypatch.setattr(session, "commit", commit)
         with pytest.raises(RoleAlreadyAssignedError):
-            TenantService.update_member_role(s.tenant, s.member, "normal", s.operator, session=session)
+            application_service_graph.workspaces.members.update_role(s.workspace_id, s.target_id, "normal", s.old_id)
         event.assert_not_called()
         commit.assert_not_called()
         session.rollback()
@@ -201,7 +196,7 @@ def test_same_role_error_precedes_event_and_commit(sqlite_session_factory, monke
     ["first_after_write", "second_before_write", "second_after_write", "target_overflow", "target_unique", "schema"],
 )
 def test_owner_transfer_event_failure_never_commits_and_caller_restores_both_pairs(
-    sqlite_session_factory, monkeypatch, failure
+    application_service_graph, sqlite_session_factory, monkeypatch, failure
 ):
     with sqlite_session_factory() as session:
         target_prior = None if failure == "target_unique" else "withdrawn"
@@ -221,8 +216,8 @@ def test_owner_transfer_event_failure_never_commits_and_caller_restores_both_pai
         original = InvitationAuthorityRepository.record_membership_role_change
 
         def event(repo, supplied, **kwargs):
-            assert supplied is session
-            current = roles(session, s)
+            assert supplied.in_transaction()
+            current = roles(supplied, s)
             assert current[s.old_id] is TenantAccountRole.NORMAL and current[s.target_id] is TenantAccountRole.OWNER
             calls.append(kwargs["account_id"])
             if failure == "second_before_write" and len(calls) == 2:
@@ -234,8 +229,8 @@ def test_owner_transfer_event_failure_never_commits_and_caller_restores_both_pai
                 raise RuntimeError("event_failed")
             return value
 
-        commit = Mock(wraps=session.commit)
-        monkeypatch.setattr(session, "commit", commit)
+        commit = Mock()
+        sa.event.listen(sqlite_session_factory, "after_commit", commit)
         monkeypatch.setattr(InvitationAuthorityRepository, "record_membership_role_change", event)
         expected = (
             InvitationAuthorityConflict
@@ -247,8 +242,12 @@ def test_owner_transfer_event_failure_never_commits_and_caller_restores_both_pai
             else RuntimeError
         )
         with pytest.raises(expected):
-            TenantService.update_member_role(s.tenant, s.member, "owner", s.operator, session=session)
-        assert calls == ([s.old_id] if failure in ("first_after_write", "schema") else [s.old_id, s.target_id])
+            application_service_graph.workspaces.members.update_role(s.workspace_id, s.target_id, "owner", s.old_id)
+        assert calls == (
+            [s.target_id]
+            if failure in ("first_after_write", "schema", "target_unique", "target_overflow")
+            else [s.target_id, s.old_id]
+        )
         commit.assert_not_called()
         session.rollback()
         with sqlite_session_factory() as observer:
@@ -257,7 +256,9 @@ def test_owner_transfer_event_failure_never_commits_and_caller_restores_both_pai
                 assert snapshot(observer, s) == before
 
 
-def test_non_owner_event_failure_preserves_all_rows_on_caller_rollback(sqlite_session_factory, monkeypatch):
+def test_non_owner_event_failure_preserves_all_rows_on_caller_rollback(
+    application_service_graph, sqlite_session_factory, monkeypatch
+):
     with sqlite_session_factory() as session:
         s = seed(session, target_prior="withdrawn")
         before = snapshot(session, s)
@@ -267,11 +268,11 @@ def test_non_owner_event_failure_preserves_all_rows_on_caller_rollback(sqlite_se
             original(repo, supplied, **kwargs)
             raise RuntimeError("event_failed")
 
-        commit = Mock(wraps=session.commit)
-        monkeypatch.setattr(session, "commit", commit)
+        commit = Mock()
+        sa.event.listen(sqlite_session_factory, "after_commit", commit)
         monkeypatch.setattr(InvitationAuthorityRepository, "record_membership_role_change", fail_after)
         with pytest.raises(RuntimeError, match="event_failed"):
-            TenantService.update_member_role(s.tenant, s.member, "admin", s.operator, session=session)
+            application_service_graph.workspaces.members.update_role(s.workspace_id, s.target_id, "admin", s.old_id)
         commit.assert_not_called()
         session.rollback()
         with sqlite_session_factory() as observer:
@@ -279,21 +280,18 @@ def test_non_owner_event_failure_preserves_all_rows_on_caller_rollback(sqlite_se
 
 
 @pytest.mark.parametrize("new_role", ["editor", "owner"])
-def test_rbac_enabled_remote_and_shadow_paths_do_not_emit_local_lifecycle_events(
-    sqlite_session_factory, monkeypatch, config_overrides, new_role
+def test_rbac_enabled_only_changed_local_memberships_advance_lifecycle(
+    application_service_graph, sqlite_session_factory, monkeypatch, config_overrides, new_role
 ):
     config_overrides(RBAC_ENABLED=True)
     with sqlite_session_factory() as session:
         s = seed(session, old_prior="withdrawn", target_prior="withdrawn")
         before = snapshot(session, s)
-        event = Mock(side_effect=AssertionError("REMOTE lifecycle is outside this packet"))
-        monkeypatch.setattr(InvitationAuthorityRepository, "record_membership_role_change", event)
-        monkeypatch.setattr(
-            AccountService, "get_workspace_permission_keys", Mock(return_value={"workspace.role.manage"})
-        )
-        monkeypatch.setattr(AccountService, "get_rbac_workspace_owner_account_id", Mock(return_value=s.old_id))
-        monkeypatch.setattr(AccountService, "_resolve_legacy_role_id", Mock(return_value="owner-role"))
-        monkeypatch.setattr(AccountService, "_resolve_role_id_by_tag", Mock(return_value="no-access-role"))
+        gateway = DeploymentWorkspaceMemberAccessGateway
+        monkeypatch.setattr(gateway, "permission_keys", Mock(return_value={"workspace.role.manage"}))
+        monkeypatch.setattr(gateway, "is_owner", lambda self, workspace, actor, member: member == s.old_id)
+        monkeypatch.setattr(gateway, "owner_id", Mock(return_value=s.old_id))
+        monkeypatch.setattr(gateway, "_role_id", lambda self, workspace, actor, tag: f"{tag}-role")
         monkeypatch.setattr(
             RBACService.MemberRoles,
             "get",
@@ -305,20 +303,21 @@ def test_rbac_enabled_remote_and_shadow_paths_do_not_emit_local_lifecycle_events
         )
         replace = Mock()
         monkeypatch.setattr(RBACService.MemberRoles, "replace", replace)
-        TenantService.update_member_role(s.tenant, s.member, new_role, s.operator, session=session)
-        event.assert_not_called()
+        application_service_graph.workspaces.members.update_role(s.workspace_id, s.target_id, new_role, s.old_id)
         assert replace.call_count == (2 if new_role == "owner" else 1)
         replace.assert_called_with(
             tenant_id=s.workspace_id,
             account_id=s.old_id,
             member_account_id=s.target_id,
-            role_ids=["owner-role"],
-            session=session,
+            role_ids=[f"{new_role}-role"],
         )
         with sqlite_session_factory() as observer:
-            assert tuple(lifecycle(observer, s, key) for key in (s.old_id, s.target_id, s.protected_id)) == before[1]
+            assert_advance(before[1][1], lifecycle(observer, s, s.target_id), "withdrawn")
+            assert lifecycle(observer, s, s.protected_id) == before[1][2]
             if new_role == "owner":
+                assert_advance(before[1][0], lifecycle(observer, s, s.old_id), "withdrawn")
                 assert roles(observer, s)[s.old_id] is TenantAccountRole.NORMAL
                 assert roles(observer, s)[s.target_id] is TenantAccountRole.OWNER
             else:
-                assert joins(observer, s) == before[0]
+                assert lifecycle(observer, s, s.old_id) == before[1][0]
+                assert roles(observer, s)[s.target_id] is TenantAccountRole.EDITOR

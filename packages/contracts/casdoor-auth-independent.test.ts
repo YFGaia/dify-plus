@@ -2,7 +2,7 @@ import type {
   GetAuthCasdoorDisplayData,
   GetAuthCasdoorResultData,
   HeadCasdoorDisplayApiData,
-} from './generated/api/console/auth/types.gen'
+} from './generated/api/console/auth/types.gen.ts'
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vite-plus/test'
 import {
@@ -12,8 +12,8 @@ import {
   zGetAuthCasdoorResultQuery,
   zGetAuthCasdoorResultResponse,
   zPostAuthCasdoorLogoutRetryResponse,
-} from './generated/api/console/auth/zod.gen'
-import { contractLoaders } from './generated/api/console/orpc.gen'
+} from './generated/api/console/auth/zod.gen.ts'
+import { contractLoaders } from './generated/api/console/orpc.gen.ts'
 
 const syntheticUuid = '11111111-1111-4111-8111-111111111111'
 const validRestrictedResult = {
@@ -213,7 +213,7 @@ describe('independent native generated Casdoor auth contract', () => {
     expect(zCasdoorDisplayResponse.safeParse({ button_text: 'x'.repeat(121) }).success).toBe(false)
   })
 
-  it('preserves each of the ten pre-existing auth operation routes and its schema shape', async () => {
+  it('preserves each pre-existing non-Casdoor auth operation route and its schema shape', async () => {
     const { auth } = await contractLoaders.auth()
     const operations = collectOperations(auth)
     const oldOperations = operations.filter(
@@ -221,6 +221,13 @@ describe('independent native generated Casdoor auth contract', () => {
     )
 
     const expectedOldRoutes = [
+      {
+        operationId: 'getAuthDingtalkDisplay',
+        method: 'GET',
+        path: '/auth/dingtalk/display',
+        input: false,
+        output: true,
+      },
       {
         operationId: 'getAuthPluginDatasourceDefaultList',
         method: 'GET',
@@ -293,8 +300,8 @@ describe('independent native generated Casdoor auth contract', () => {
       },
     ]
 
-    expect(operations).toHaveLength(15)
-    expect(oldOperations).toHaveLength(10)
+    expect(operations).toHaveLength(16)
+    expect(oldOperations).toHaveLength(expectedOldRoutes.length)
     expect(oldOperations.map(({ '~orpc': { route } }) => route.operationId).sort()).toEqual(
       expectedOldRoutes.map((route) => route.operationId).sort(),
     )
@@ -367,9 +374,11 @@ describe('independent native generated Casdoor auth contract', () => {
       ({ '~orpc': { route } }) => !additiveIds.has(route.operationId ?? ''),
     )
 
-    expect(operations).toHaveLength(30)
-    expect(new Set(operations.map(({ '~orpc': { route } }) => route.operationId)).size).toBe(30)
-    expect(priorOperations).toHaveLength(22)
+    expect(operations).toHaveLength(44)
+    expect(new Set(operations.map(({ '~orpc': { route } }) => route.operationId)).size).toBe(
+      operations.length,
+    )
+    expect(priorOperations).toHaveLength(36)
     expect(addedOperations).toHaveLength(8)
     expect(addedOperations.map(({ '~orpc': { route } }) => route.operationId).sort()).toEqual(
       [...additiveIds].sort(),

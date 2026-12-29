@@ -1,6 +1,6 @@
 import { focusManager, MutationObserver, onlineManager, QueryClient } from '@tanstack/react-query'
-import { Request as NativeRequest } from 'next/dist/compiled/@edge-runtime/primitives/fetch'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { TestRequest } from '@/test/request'
 
 const handoff = 'A'.repeat(43)
 const resultBody = {
@@ -10,12 +10,8 @@ const resultBody = {
 }
 const jsonResponse = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
-const deferred = () => Promise.withResolvers<void>()
 
-async function loadClient(delay?: {
-  entered: ReturnType<typeof deferred>
-  release: ReturnType<typeof deferred>
-}) {
+async function loadClient() {
   vi.resetModules()
   vi.doMock('@/config', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@/config')>()),
@@ -24,28 +20,11 @@ async function loadClient(delay?: {
     },
   }))
   vi.doMock('@/utils/client', () => ({ isClient: true, isServer: false }))
-  vi.doMock('@langgenius/dify-ui/toast', () => ({ toast: { error: vi.fn() } }))
   const refresh = vi.fn().mockResolvedValue(undefined)
-  vi.doMock('../refresh-token', () => ({ refreshAccessTokenOrReLogin: refresh }))
-  if (delay) {
-    vi.doMock('@dify/contracts/api/console/orpc.gen', async (importOriginal) => {
-      const actual = await importOriginal<typeof import('@dify/contracts/api/console/orpc.gen')>()
-      return {
-        ...actual,
-        contractLoaders: {
-          ...actual.contractLoaders,
-          auth: async () => {
-            delay.entered.resolve()
-            await delay.release.promise
-            return actual.contractLoaders.auth()
-          },
-        },
-      }
-    })
-  }
+  vi.doMock('@/service/refresh-token', () => ({ refreshAccessTokenOrReLogin: refresh }))
   // Keep the actual base/ky recovery path available and observe whether this route delegates to it.
   // oxlint-disable-next-line no-restricted-imports -- Call-through spy proves the exact public route bypasses base while ordinary auth still recovers.
-  const base = await import('../base')
+  const base = await import('@/service/base')
   const baseRequest = vi.spyOn(base, 'request')
   const { consoleClient, consoleQuery } = await import('./index')
   return { consoleClient, consoleQuery, baseRequest, refresh }
@@ -57,17 +36,14 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.doUnmock('@/utils/client')
   vi.doUnmock('@/config')
-  vi.doUnmock('@langgenius/dify-ui/toast')
-  vi.doUnmock('../refresh-token')
-  vi.doUnmock('@dify/contracts/api/console/orpc.gen')
+  vi.doUnmock('@/service/refresh-token')
   focusManager.setFocused(undefined)
   onlineManager.setOnline(true)
 })
 
 describe('independent Casdoor result transport contract', () => {
-  it('holds dispatch until the generated auth loader resolves, then runs owner and fetch in order', async () => {
-    vi.stubGlobal('Request', NativeRequest)
-    const delay = { entered: deferred(), release: deferred() }
+  it('dispatches the request immediately after the owner consumes the handoff', async () => {
+    vi.stubGlobal('Request', TestRequest)
     const events: string[] = []
     const raw = { ...resultBody, private_extra: 'synthetic-raw-sentinel' }
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
@@ -75,7 +51,7 @@ describe('independent Casdoor result transport contract', () => {
       events.push(`fetch:${request.method}:${new URL(request.url).pathname}`)
       return jsonResponse(raw)
     })
-    const { consoleClient, baseRequest } = await loadClient(delay)
+    const { consoleClient, baseRequest } = await loadClient()
     const owner = vi.fn(() => {
       events.push('owner')
       queueMicrotask(() => events.push('microtask'))
@@ -85,10 +61,8 @@ describe('independent Casdoor result transport contract', () => {
       { context: { beforeCasdoorResultRequest: owner } },
     )
 
-    await delay.entered.promise
     expect(owner).not.toHaveBeenCalled()
     expect(fetch).not.toHaveBeenCalled()
-    delay.release.resolve()
     await expect(pending).resolves.toEqual(raw)
 
     expect(events).toEqual(['owner', 'fetch:GET:/console/api/auth/casdoor/result', 'microtask'])

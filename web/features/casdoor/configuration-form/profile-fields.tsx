@@ -18,7 +18,7 @@ export function ProfileFields({
   configuration: CasdoorConfiguration
   onChange: (configuration: CasdoorConfiguration) => void
 }) {
-  const { t } = useTranslation('extend')
+  const { t } = useTranslation(['extend'])
   const modes = [
     { value: 'off', label: t(($) => $['systemManage.casdoor.off']) },
     { value: 'fill_empty', label: t(($) => $['systemManage.casdoor.fillEmpty']) },

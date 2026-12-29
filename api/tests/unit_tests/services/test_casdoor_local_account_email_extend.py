@@ -13,12 +13,12 @@ from repositories.casdoor_account_preflight_repository_extend import CasdoorAcco
 from repositories.casdoor_login_scope_repository_extend import CasdoorLoginScopeRepository
 from services.casdoor_login_account_service_extend import CasdoorLoginAccountService
 from sqlalchemy.orm import Session
-from test_casdoor_diagnostic_flow_extend import begin as begin_diagnostic
-from test_casdoor_diagnostic_flow_extend import complete as complete_diagnostic
-from test_casdoor_local_http_service_extend import begin, complete, counts
-from test_gateway import response
+from tests.unit_tests.services.test_casdoor_diagnostic_flow_extend import begin as begin_diagnostic
+from tests.unit_tests.services.test_casdoor_diagnostic_flow_extend import complete as complete_diagnostic
+from tests.unit_tests.services.test_casdoor_local_http_service_extend import begin, complete, counts
+from tests.unit_tests.core.casdoor.test_gateway import response
 
-pytest_plugins = ("test_casdoor_diagnostic_flow_extend",)
+pytest_plugins = ("tests.unit_tests.services.test_casdoor_diagnostic_flow_extend",)
 
 
 def remote_profile(flow, monkeypatch, email, verified):

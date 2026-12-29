@@ -23,6 +23,8 @@ const managementPermissionsAtom = atomWithQuery((get) => {
     enabled: !!accountId && !!workspaceId && get(isCurrentWorkspaceManagerAtom),
     context: { silent: true },
     retry: false,
+    gcTime: 0,
+    meta: { errorToast: false },
     staleTime: 0,
     refetchOnMount: 'always',
     refetchOnWindowFocus: 'always',
@@ -51,6 +53,8 @@ const managementAccessAtom = atom((get) => {
 
   return {
     canManageSystem,
+    accountId,
+    workspaceId,
     isPending:
       !canManageSystem &&
       isManager &&

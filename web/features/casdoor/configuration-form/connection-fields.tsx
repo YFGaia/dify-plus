@@ -20,7 +20,7 @@ export function ConnectionFields({
   errors: DraftErrors
   advancedOnly?: boolean
 }) {
-  const { t } = useTranslation('extend')
+  const { t } = useTranslation(['extend'])
   const fields = [
     ['browser_frontend_url', t(($) => $['systemManage.casdoor.browserUrl'])],
     ['organization', t(($) => $['systemManage.casdoor.organization'])],

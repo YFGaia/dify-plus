@@ -6,11 +6,11 @@ from uuid import UUID, uuid4
 import pytest
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
-from test_casdoor_invited_local_http_extend import (
+from tests.unit_tests.controllers.console.auth.test_casdoor_invited_local_http_extend import (
     test_registered_invite_auto_session_original_init_native_and_sql as original_invite_success,
 )
-from test_casdoor_local_http_extend import begin, send
-from test_casdoor_managed_local_login_extend import historical_rows, ordinary
+from tests.unit_tests.controllers.console.auth.test_casdoor_local_http_extend import begin, send
+from tests.unit_tests.controllers.console.auth.test_casdoor_managed_local_login_extend import historical_rows, ordinary
 
 from libs.token import _real_cookie_name
 from models.account import Account, AccountStatus, TenantAccountJoin
@@ -23,7 +23,7 @@ from repositories.casdoor_required_intent_repository_extend import (
 )
 from services.casdoor_local_membership_service_extend import CasdoorLocalMembershipService
 
-pytest_plugins = ("test_casdoor_invited_local_http_extend",)
+pytest_plugins = ("tests.unit_tests.controllers.console.auth.test_casdoor_invited_local_http_extend",)
 
 
 @pytest.fixture

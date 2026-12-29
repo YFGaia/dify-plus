@@ -15,6 +15,22 @@ export const zCasdoorDisplayResponse = z.object({
 })
 
 /**
+ * ErrorResponse
+ *
+ * Documented non-2xx body emitted by ``register_external_error_handlers``.
+ *
+ * ``params`` and ``details`` appear only on the errors that set them. The schema
+ * stays open because ``HTTPException.data`` may carry extra keys.
+ */
+export const zErrorResponse = z.object({
+  code: z.string(),
+  details: z.record(z.string(), z.unknown()).optional(),
+  message: z.string(),
+  params: z.string().optional(),
+  status: z.int(),
+})
+
+/**
  * CasdoorRestrictedResultResponse
  *
  * Anonymous, consumed display result; never a session or retry grant.
@@ -160,6 +176,60 @@ export const zDatasourceCredentialListResponse = z.object({
 })
 
 /**
+ * DatasourceCredentialRejectionDetails
+ */
+export const zDatasourceCredentialRejectionDetails = z.object({
+  provider_message: z.string().optional(),
+  request_id: z.string().optional(),
+})
+
+/**
+ * DataSourceCredentialValidationFailedError
+ *
+ * Failed to validate credentials. Check the credentials and try again.
+ */
+export const zDataSourceCredentialValidationFailedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('data_source_credential_validation_failed'),
+    details: zDatasourceCredentialRejectionDetails.optional(),
+    status: z.literal(400),
+  }),
+)
+
+/**
+ * DatasourceCredentialValidationDetails
+ */
+export const zDatasourceCredentialValidationDetails = z.object({
+  request_id: z.string().optional(),
+})
+
+/**
+ * DataSourceCredentialValidationRateLimitedError
+ *
+ * The provider rate limited credential validation. Try again later.
+ */
+export const zDataSourceCredentialValidationRateLimitedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('data_source_credential_validation_rate_limited'),
+    details: zDatasourceCredentialValidationDetails.optional(),
+    status: z.literal(429),
+  }),
+)
+
+/**
+ * DataSourceCredentialValidationUnavailableError
+ *
+ * Credential validation is temporarily unavailable. Try again later.
+ */
+export const zDataSourceCredentialValidationUnavailableError = zErrorResponse.and(
+  z.object({
+    code: z.literal('data_source_credential_validation_unavailable'),
+    details: zDatasourceCredentialValidationDetails.optional(),
+    status: z.literal(502),
+  }),
+)
+
+/**
  * I18nObject
  *
  * Model class for i18n object.
@@ -276,6 +346,11 @@ export const zDatasourceProviderAuthListResponse = z.object({
 export const zGetAuthCasdoorDisplayResponse = zCasdoorDisplayResponse
 
 /**
+ * Error
+ */
+export const zHeadCasdoorDisplayApiResponse = zErrorResponse
+
+/**
  * Anonymous browser-bound logout continuation
  */
 export const zPostAuthCasdoorLogoutRetryResponse = zCasdoorLogoutResponse
@@ -339,10 +414,7 @@ export const zDeleteAuthPluginDatasourceByProviderIdCustomClientPath = z.object(
 /**
  * Success
  */
-export const zDeleteAuthPluginDatasourceByProviderIdCustomClientResponse = z.record(
-  z.string(),
-  z.unknown(),
-)
+export const zDeleteAuthPluginDatasourceByProviderIdCustomClientResponse = zSimpleResultResponse
 
 export const zPostAuthPluginDatasourceByProviderIdCustomClientBody = zDatasourceCustomClientPayload
 

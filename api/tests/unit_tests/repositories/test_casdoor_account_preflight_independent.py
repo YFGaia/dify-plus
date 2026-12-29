@@ -1,6 +1,5 @@
 """Independent SQLite counterexamples for the bounded preflight owner."""
 
-from uuid import UUID
 
 import pytest
 import sqlalchemy as sa
@@ -11,8 +10,8 @@ from repositories.casdoor_account_preflight_repository_extend import (
 )
 from sqlalchemy.orm import Session
 
-from test_casdoor_account_preflight_repository_extend import db as _author_db
-from test_casdoor_account_preflight_repository_extend import run
+from tests.unit_tests.repositories.test_casdoor_account_preflight_repository_extend import db as _author_db
+from tests.unit_tests.repositories.test_casdoor_account_preflight_repository_extend import run
 
 
 @pytest.fixture

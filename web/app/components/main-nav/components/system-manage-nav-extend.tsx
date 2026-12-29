@@ -3,7 +3,7 @@
 // 二开部分：系统管理入口。原实现位于旧 web/app/components/header/system-manage-nav-extend/
 // （上游 1.15.0 删除旧 header 后重做到 main-nav 体系，复用 MainNavLink 样式约定）。
 // Global management is granted only by the server initialization-workspace policy.
-import type { MainNavItem } from '../types'
+import type { MainNavItem } from './nav-link'
 import { useTranslation } from 'react-i18next'
 import { useSystemManagementAccess } from '@/features/system-management/access'
 import MainNavLink from './nav-link'
@@ -16,7 +16,7 @@ type SystemManageNavExtendProps = {
 }
 
 const SystemManageNavExtend = ({ pathname }: SystemManageNavExtendProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['extend'])
   const { canManageSystem } = useSystemManagementAccess()
 
   if (!canManageSystem) return null

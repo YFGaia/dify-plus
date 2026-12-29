@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.entities.app_invoke_entities import InvokeFrom
 from models.enums import ConversationFromSource
-from models.model import App, AppMode, Conversation, Message
+from models.model import App, AppMode
 from repositories import app_statistic_query_repository as repository_module
 from repositories.app_statistic_query_repository import AppStatisticQueryRepository
 from services.app_statistic_query import (
@@ -22,6 +22,7 @@ from services.app_statistic_query import (
     TokensPerSecondStatisticRecord,
     UserSatisfactionRateStatisticRecord,
 )
+from tests.helpers.unit.model_factories import make_conversation, make_message
 
 
 class _RecordingRepository(AppStatisticQueryRepository):
@@ -195,24 +196,23 @@ def seed_account_statistics(session_factory: sessionmaker[Session]) -> None:
             ("later", "account-1", 1, "app-1", InvokeFrom.EXPLORE, 2),
         ]:
             created_at = datetime(2024, 1, day)
-            session.add(
-                Conversation(
-                    id=label,
-                    app_id=app_id,
-                    mode=AppMode.CHAT,
-                    name=label,
-                    inputs={},
-                    from_source=ConversationFromSource.CONSOLE,
-                    from_account_id=account_id,
-                    invoke_from=invoke_from,
-                    created_at=created_at,
-                )
+            conversation = make_conversation(
+                conversation_id=label,
+                app_id=app_id,
+                mode=AppMode.CHAT,
+                name=label,
+                inputs={},
+                from_source=ConversationFromSource.CONSOLE,
+                from_account_id=account_id,
+                invoke_from=invoke_from,
             )
+            conversation.created_at = created_at
+            session.add(conversation)
             session.flush()
             for index in range(count):
                 session.add(
-                    Message(
-                        id=f"{label}-{index}",
+                    make_message(
+                        message_id=f"{label}-{index}",
                         app_id=app_id,
                         conversation_id=label,
                         inputs={},

@@ -1,35 +1,38 @@
-from flask_restx import fields
+"""Public app-center card fields for installed applications."""
 
-from libs.helper import AppIconUrlField
+from pydantic import RootModel
 
-# ---------------- start sync app to
-app_fields = {
-    "id": fields.String,
-    "name": fields.String,
-    "mode": fields.String,
-    "icon": fields.String,
-    "icon_type": fields.String,
-    "icon_url": AppIconUrlField,
-    "icon_background": fields.String,
-}
+from fields.base import ResponseModel
 
 
-recommended_app_fields = {
-    "app": fields.Nested(app_fields, attribute="app"),
-    "app_id": fields.String,
-    "description": fields.String(attribute="description"),
-    "copyright": fields.String,
-    "privacy_policy": fields.String,
-    "custom_disclaimer": fields.String,
-    "installed_id": fields.String,
-    "category": fields.String,
-    "position": fields.Integer,
-    "is_listed": fields.Boolean,
-}
+class InstalledSyncAppCard(ResponseModel):
+    id: str
+    name: str
+    mode: str
+    icon: str | None
+    icon_type: str | None
+    # The legacy card is a dictionary without a signed icon URL.
+    icon_url: str | None = None
+    icon_background: str | None
 
-recommended_app_list_fields = {
-    "recommended_apps": fields.List(fields.Nested(recommended_app_fields)),
-    "categories": fields.List(fields.String),
-}
 
-# ---------------- stop sync app to
+class InstalledSyncAppItem(ResponseModel):
+    app: InstalledSyncAppCard
+    app_id: str
+    description: str | None
+    copyright: str
+    privacy_policy: str
+    custom_disclaimer: str
+    installed_id: str
+    category: str
+    position: int
+    is_listed: bool
+
+
+class InstalledSyncAppListResponse(ResponseModel):
+    recommended_apps: list[InstalledSyncAppItem]
+    categories: list[str]
+
+
+class SyncAppResponse(RootModel[str]):
+    """The recommendation ID, or the legacy empty string after removal or a failed sync."""

@@ -16,7 +16,7 @@ export function RPLogoutDiagnostic({
   revision: CasdoorRevisionResponse
   etag: number
 }) {
-  const { t } = useTranslation('extend')
+  const { t } = useTranslation(['extend'])
   const [confirmed, setConfirmed] = useState(false)
   const [failed, setFailed] = useState(false)
   const [now, setNow] = useState(Date.now)

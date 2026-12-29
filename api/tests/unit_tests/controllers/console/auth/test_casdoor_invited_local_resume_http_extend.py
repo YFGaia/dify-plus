@@ -3,15 +3,15 @@
 import pytest
 from libs.token import _real_cookie_name
 from models.casdoor_extend import CasdoorAuditExtend, CasdoorSyncIntentExtend, CasdoorOperationState
-from services.account_adapters import RedisInvitationTokenStore
+from services.account.adapters import RedisInvitationTokenStore
 from services.casdoor_invitation_finalization_service_extend import CasdoorInvitationFinalizationService
 from sqlalchemy.orm import Session, SessionTransaction
-from test_casdoor_invited_local_recovery_http_extend import (
+from tests.unit_tests.controllers.console.auth.test_casdoor_invited_local_recovery_http_extend import (
     adapters, durable, finish, invited_mounted as original_invited_mounted, mounted as mounted,
     new_attempt, no_pair, cookie,
 )
 
-pytest_plugins = ("test_casdoor_local_http_service_extend",)
+pytest_plugins = ("tests.unit_tests.services.test_casdoor_local_http_service_extend",)
 invited_mounted = original_invited_mounted
 
 
@@ -19,7 +19,7 @@ invited_mounted = original_invited_mounted
 def invited_resume_mounted(invited_mounted, monkeypatch):
     # P3J reviews the real redis-py pool/connection and closes offline sockets.
     # The original mounted fixture's P1 wire has no physical client by itself.
-    from test_invitation_publication_transport_extend import Wire, client_for, resp
+    from tests.unit_tests.services.test_invitation_publication_transport_extend import Wire, client_for, resp
     case = invited_mounted
 
     class ReadbackWire(Wire):

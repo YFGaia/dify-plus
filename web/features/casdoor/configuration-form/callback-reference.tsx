@@ -7,7 +7,7 @@ import { env } from '@/env'
 import { plannedCallback } from './configuration-draft'
 
 export function CallbackReference() {
-  const { t } = useTranslation('extend')
+  const { t } = useTranslation(['extend'])
   const callback = plannedCallback(env.NEXT_PUBLIC_API_PREFIX)
   const [copy, setCopy] = useState<'copied' | 'failed' | null>(null)
   return (

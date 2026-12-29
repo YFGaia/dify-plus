@@ -5,12 +5,12 @@ from uuid import UUID
 
 import pytest
 import sqlalchemy as sa
-import test_configuration_repository_extend as foundation
+import tests.unit_tests.core.casdoor.test_configuration_repository_extend as foundation
 from core.casdoor.configuration import CasdoorConfiguration
 from models.casdoor_extend import CasdoorConfigRevisionExtend, CasdoorValidationExtend
 from pydantic import ValidationError
 from repositories.casdoor_configuration_repository_extend import CasdoorConfigurationError
-from test_configuration_repository_extend import (
+from tests.unit_tests.core.casdoor.test_configuration_repository_extend import (
     ACTOR,
     NOW,
     config,

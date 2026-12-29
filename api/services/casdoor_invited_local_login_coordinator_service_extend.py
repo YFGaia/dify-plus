@@ -17,6 +17,7 @@ from uuid import UUID, uuid4
 from weakref import WeakSet
 
 import sqlalchemy as sa
+
 from configs import dify_config
 from core.casdoor.admission import AdmissionAction, InvitationObservation, decide_admission
 from core.casdoor.auth_transactions import AuthMode, ConsumedAuthTransaction
@@ -70,10 +71,9 @@ from repositories.casdoor_profile_repository_extend import (
     _parse_time,
     _snapshot,
 )
-
+from services.account.adapters import RedisInvitationTokenStore
+from services.account.login_adapters import RedisAccountSessionGateway
 from services.account_activation_service import AccountActivationService
-from services.account_adapters import RedisInvitationTokenStore
-from services.account_login_adapters import RedisAccountSessionGateway
 from services.casdoor_invitation_finalization_service_extend import (
     CasdoorInvitationFinalizationService,
 )
@@ -100,7 +100,7 @@ from services.casdoor_login_account_service_extend import CasdoorLoginAccountSer
 from services.casdoor_session_service_extend import SessionProvenanceSeed
 from services.casdoor_signing_validator_service_extend import create_claims_validator
 from services.entities.account_activation_entities import InvitationLookup
-from services.entities.account_login_entities import AuthTokenPair
+from services.entities.account_entities import AccountSessionTokens
 
 
 @dataclass(frozen=True, repr=False)
@@ -110,7 +110,7 @@ class _InvitedLocalLoginOutcome:
     local_outcome: str = "committed"
     finalization_outcome: str = "not_started"
     token_outcome: str = "not_started"
-    tokens: AuthTokenPair | None = None
+    tokens: AccountSessionTokens | None = None
     provenance: SessionProvenanceSeed | None = None
 
 
@@ -640,13 +640,14 @@ class CasdoorInvitedLocalLoginCoordinatorService:
         session_factory,
         configuration_service,
         account_activation,
+        account_lifecycle,
         redis_client,
         deployment_policy_service=None,
     ):
         ordinary = CasdoorLocalLoginCoordinatorService.for_production(
             session_factory=session_factory,
             configuration_service=configuration_service,
-            account_owner=CasdoorLoginAccountService(activation=account_activation),
+            account_owner=CasdoorLoginAccountService(activation=account_activation, lifecycle=account_lifecycle),
             redis_client=redis_client,
             deployment_policy_service=deployment_policy_service,
         )
@@ -1299,7 +1300,7 @@ class CasdoorInvitedLocalLoginCoordinatorService:
                 context.subject,
             )
             with self._base._session_factory() as session, session.begin():
-                owner, observed, scope = self._receipt_barrier(session, continuation)
+                owner, observed, _scope = self._receipt_barrier(session, continuation)
                 if continuation.recovery is not None:
                     self._recovery_barrier(session, continuation.recovery, continuation.recovery_candidate)
                     if self._recovery_quota_rows(session, attempt) != continuation.recovery_rows:
@@ -1712,6 +1713,6 @@ class CasdoorInvitedLocalLoginCoordinatorService:
                 float(bundle.identity.expires_at),
                 self._base._optional_rp_token(config, consumed, bundle, raw_tokens),
             )
-            if cleanup and type(tokens) is AuthTokenPair
+            if cleanup and type(tokens) is AccountSessionTokens
             else None,
         )

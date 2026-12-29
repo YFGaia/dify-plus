@@ -8,6 +8,6 @@
 - [后端与数据层](../dify-plus/二开功能详解-后端与数据层.md)
 - [开发指引](../../AGENTS.md)
 
-Dify-Plus 基于 Dify，保留工作流、Agent、RAG、模型和插件等应用开发能力，使用原生 Console 提供企业 SSO、额度与应用访问管理。原生 Dify 使用方法可参阅[上游中文文档](https://docs.dify.ai/zh)。
+Dify-Plus 基于 Dify，保留工作流、Agent、RAG、模型和插件等应用开发能力，使用原生 Console 提供企业 SSO、额度与应用访问管理。原生 Dify 使用方法可参阅[上游中文文档](https://docs.dify.ai/zh/home)。
 
 本项目遵循仓库中的[许可证](../../LICENSE)。

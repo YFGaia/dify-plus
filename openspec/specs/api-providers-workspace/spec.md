@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change p3-merge-upstream-1-15-0. Update Purpose after archive.
+Keep provider packages and fork dependencies available to the API and its workers in local and container environments.
 
 ## Requirements
 
@@ -20,25 +20,25 @@ TBD - created by archiving change p3-merge-upstream-1-15-0. Update Purpose after
 - **WHEN** 扫描 fork 侧代码对已迁移 provider 模块的 import
 - **THEN** 不存在指向 `api/core/rag/datasource/vdb/` 下已迁走 provider 的引用
 
-### Requirement: uv workspace 多包构建对齐
+### Requirement: API workspace runtime and dependencies
 
-api 侧 SHALL 对齐上游 uv workspace 结构：`api/pyproject.toml` 的 `[tool.uv.workspace]`（`providers/vdb/*`、`providers/trace/*`）与 `dify-agent` editable 包生效；`api/uv.lock` 基于上游重生成并包含 fork 增补依赖；Python 版本收窄为 `~=3.12.0`。
+The API workspace SHALL support Python 3.13.x. Installing from the checked-in lockfile SHALL make the vector database providers, tracing providers, local Dify Agent package and fork dependencies available to the API.
 
-#### Scenario: 本地依赖同步成功
+#### Scenario: Synchronize local dependencies
 
-- **WHEN** 在 Python 3.12 环境执行 `uv sync --project api`
-- **THEN** 全部 workspace 成员与 fork 增补依赖安装成功
+- **WHEN** a developer synchronizes the API workspace from the lockfile with Python 3.13
+- **THEN** the API environment contains the workspace packages and fork dependencies
 
-#### Scenario: api 单测通过
+#### Scenario: Run API unit tests
 
-- **WHEN** 运行 api 单元测试套件
-- **THEN** 测试通过，无因拆包或依赖升级引入的失败
+- **WHEN** a developer runs the API unit tests in the synchronized environment
+- **THEN** tests can load the provider and fork dependencies
 
-### Requirement: fork 定制 Dockerfile 对齐 workspace 构建
+### Requirement: Fork API image dependencies
 
-`api/Dockerfile` SHALL 以上游 1.15.0 版本为骨架重做：采纳 uv workspace 多包拷贝/安装顺序与 Python 3.12 基镜像，同时保留 fork 定制（阿里云镜像源、`requirements.docker.txt` 额外依赖），定制内容 MUST 以集中"补丁块"形式存在以便下次升级叠加。
+The fork API image SHALL provide Python 3.13.x and the locked dependencies needed by the API and workers.
 
-#### Scenario: api 镜像构建并启动
+#### Scenario: Build and start the API image
 
-- **WHEN** 构建 fork 的 api 镜像并经 `docker/docker-compose.dify-plus.yaml` 启动
-- **THEN** 镜像构建成功，api/worker 容器正常启动，`requirements.docker.txt` 中依赖在容器内可用
+- **WHEN** an operator builds the fork API image and starts the API and workers with the fork deployment configuration
+- **THEN** both services can load the provider packages and fork dependencies from the image

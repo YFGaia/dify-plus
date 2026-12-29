@@ -21,7 +21,7 @@ function readHandoff() {
 }
 
 export function CasdoorSigninResult() {
-  const { t } = useTranslation('extend')
+  const { t } = useTranslation(['extend'])
   const [queryClient] = useState(() => new QueryClient())
   const [invalidHandoff, setInvalidHandoff] = useState(false)
   const startedRef = useRef(false)
@@ -102,10 +102,7 @@ export function CasdoorSigninResult() {
           )}
         </div>
       )}
-      <a
-        className={buttonVariants({ variant: 'primary', size: 'large' })}
-        href={`${basePath}/signin`}
-      >
+      <a className={buttonVariants({ variant: 'primary', size: 'lg' })} href={`${basePath}/signin`}>
         {t(($) => $['casdoorSigninResult.freshSignin'])}
       </a>
     </div>

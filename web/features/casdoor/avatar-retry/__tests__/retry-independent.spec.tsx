@@ -8,13 +8,13 @@ import { AvatarRetry } from '..'
 const { transport } = vi.hoisted(() => ({ transport: vi.fn() }))
 vi.mock('@/service/base', () => ({ request: transport }))
 vi.mock('@/utils/client', () => ({ isClient: true, isServer: false }))
-vi.mock('@/config', () => ({ API_PREFIX: 'https://console.example.test/console/api' }))
-vi.mock('@/env', () => ({
-  env: { NEXT_PUBLIC_API_PREFIX: 'https://console.example.test/console/api' },
+vi.mock('@/config', async (original) => ({
+  ...(await original<typeof import('@/config')>()),
+  API_PREFIX: 'https://console.example.test/console/api',
 }))
 vi.mock('react-i18next', async () => {
   const { createReactI18nextMock } = await import('@/test/i18n-mock')
-  return createReactI18nextMock((await import('@/i18n/en-US/extend.json')).default)
+  return createReactI18nextMock((await import('@/i18n/locales/en-US/extend.json')).default)
 })
 
 const account = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'

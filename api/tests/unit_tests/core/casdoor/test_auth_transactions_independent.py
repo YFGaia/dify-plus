@@ -57,6 +57,11 @@ class ModelRedis:
         self.after_eval = None
         self.drop_reply = False
 
+    def execute_command(self, command: str, script: str, nkeys: int, *items: str):
+        """Accept only EVAL from the Redis wrapper and forward the exact keys and arguments."""
+        assert command == "EVAL"
+        return self.eval(script, nkeys, *items)
+
     def eval(self, script: str, nkeys: int, *items: str):
         assert nkeys == 2
         record_key, index_key, *args = items

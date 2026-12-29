@@ -11,20 +11,20 @@ from models.casdoor_extend import CasdoorIdentityExtend as Identity
 from models.casdoor_extend import CasdoorManagedMembershipExtend as History
 from models.casdoor_extend import CasdoorSyncIntentExtend as Intent
 from models.casdoor_extend import CasdoorIntentKind
-from test_gateway import response as wire_response
-from test_casdoor_cross_namespace_adoption_flow_extend import create_adoption, native_source, ordinary
-from test_casdoor_diagnostic_flow_extend import diagnostic as original_diagnostic
-from test_casdoor_diagnostic_flow_extend import begin as diagnostic_begin, complete as diagnostic_complete
-from test_casdoor_identity_action_flow_extend import actions as original_actions, reviewed_reauth
-from test_casdoor_invited_history_http_extend import ordinary_then_invited as original_ordinary_then_invited
-from test_casdoor_local_http_extend import mounted as mounted
-from test_casdoor_invited_local_recovery_http_extend import finish, new_attempt
-from test_casdoor_local_lifecycle_flow_extend import lifecycle as original_lifecycle, review, send
-from test_casdoor_namespace_reset_flow_extend import ROOT, rows
-from test_casdoor_production_login_policy_extend import production as original_production
-from test_casdoor_repeated_namespace_recovery_flow_extend import current_target, observed_failure as observed_failure
+from tests.unit_tests.core.casdoor.test_gateway import response as wire_response
+from tests.unit_tests.services.test_casdoor_cross_namespace_adoption_flow_extend import create_adoption, native_source, ordinary
+from tests.unit_tests.services.test_casdoor_diagnostic_flow_extend import diagnostic as original_diagnostic
+from tests.unit_tests.services.test_casdoor_diagnostic_flow_extend import begin as diagnostic_begin, complete as diagnostic_complete
+from tests.unit_tests.services.test_casdoor_identity_action_flow_extend import actions as original_actions, reviewed_reauth
+from tests.unit_tests.controllers.console.auth.test_casdoor_invited_history_http_extend import ordinary_then_invited as original_ordinary_then_invited
+from tests.unit_tests.controllers.console.auth.test_casdoor_local_http_extend import mounted as mounted
+from tests.unit_tests.controllers.console.auth.test_casdoor_invited_local_recovery_http_extend import finish, new_attempt
+from tests.unit_tests.services.test_casdoor_local_lifecycle_flow_extend import lifecycle as original_lifecycle, review, send
+from tests.unit_tests.services.test_casdoor_namespace_reset_flow_extend import ROOT, rows
+from tests.unit_tests.services.test_casdoor_production_login_policy_extend import production as original_production
+from tests.unit_tests.services.test_casdoor_repeated_namespace_recovery_flow_extend import current_target, observed_failure as observed_failure
 
-pytest_plugins = ("test_casdoor_local_lifecycle_flow_extend",)
+pytest_plugins = ("tests.unit_tests.services.test_casdoor_local_lifecycle_flow_extend",)
 ordinary_then_invited = original_ordinary_then_invited
 
 

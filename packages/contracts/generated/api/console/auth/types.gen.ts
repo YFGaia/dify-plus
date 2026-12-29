@@ -16,6 +16,16 @@ export type CasdoorResultResponse = {
   retry_allowed: boolean
 }
 
+export type ErrorResponse = {
+  code: string
+  details?: {
+    [key: string]: unknown
+  }
+  message: string
+  params?: string
+  status: number
+}
+
 export type CasdoorLogoutResponse = {
   handoff?: CasdoorNavigationResponse | null
   status: 'handoff_ready' | 'local_only'
@@ -57,6 +67,24 @@ export type DatasourceCredentialPayload = {
 
 export type SimpleResultResponse = {
   result: string
+}
+
+export type DataSourceCredentialValidationFailedError = ErrorResponse & {
+  code: 'data_source_credential_validation_failed'
+  details?: DatasourceCredentialRejectionDetails
+  status: 400
+}
+
+export type DataSourceCredentialValidationRateLimitedError = ErrorResponse & {
+  code: 'data_source_credential_validation_rate_limited'
+  details?: DatasourceCredentialValidationDetails
+  status: 429
+}
+
+export type DataSourceCredentialValidationUnavailableError = ErrorResponse & {
+  code: 'data_source_credential_validation_unavailable'
+  details?: DatasourceCredentialValidationDetails
+  status: 502
 }
 
 export type DatasourceCustomClientPayload = {
@@ -128,6 +156,15 @@ export type DatasourceCredentialResponse = {
   type: string
 }
 
+export type DatasourceCredentialRejectionDetails = {
+  provider_message?: string
+  request_id?: string
+}
+
+export type DatasourceCredentialValidationDetails = {
+  request_id?: string
+}
+
 export type ProviderConfig = {
   default?: number | string | number | boolean | null
   help?: I18nObject | null
@@ -195,9 +232,10 @@ export type GetAuthCasdoorDisplayData = {
 }
 
 export type GetAuthCasdoorDisplayErrors = {
-  400: CasdoorResultResponse
-  409: CasdoorResultResponse
-  503: CasdoorResultResponse
+  400: CasdoorResultResponse | ErrorResponse
+  409: CasdoorResultResponse | ErrorResponse
+  503: CasdoorResultResponse | ErrorResponse
+  default: ErrorResponse
 }
 
 export type GetAuthCasdoorDisplayError =
@@ -218,11 +256,19 @@ export type HeadCasdoorDisplayApiData = {
 }
 
 export type HeadCasdoorDisplayApiErrors = {
-  405: CasdoorResultResponse
+  405: CasdoorResultResponse | ErrorResponse
+  default: ErrorResponse
 }
 
 export type HeadCasdoorDisplayApiError =
   HeadCasdoorDisplayApiErrors[keyof HeadCasdoorDisplayApiErrors]
+
+export type HeadCasdoorDisplayApiResponses = {
+  default: ErrorResponse
+}
+
+export type HeadCasdoorDisplayApiResponse =
+  HeadCasdoorDisplayApiResponses[keyof HeadCasdoorDisplayApiResponses]
 
 export type PostAuthCasdoorLogoutRetryData = {
   body?: never
@@ -230,6 +276,13 @@ export type PostAuthCasdoorLogoutRetryData = {
   query?: never
   url: '/auth/casdoor/logout/retry'
 }
+
+export type PostAuthCasdoorLogoutRetryErrors = {
+  default: ErrorResponse
+}
+
+export type PostAuthCasdoorLogoutRetryError =
+  PostAuthCasdoorLogoutRetryErrors[keyof PostAuthCasdoorLogoutRetryErrors]
 
 export type PostAuthCasdoorLogoutRetryResponses = {
   200: CasdoorLogoutResponse
@@ -248,11 +301,12 @@ export type GetAuthCasdoorResultData = {
 }
 
 export type GetAuthCasdoorResultErrors = {
-  400: CasdoorResultResponse
-  403: CasdoorResultResponse
-  409: CasdoorResultResponse
-  429: CasdoorResultResponse
-  503: CasdoorResultResponse
+  400: CasdoorResultResponse | ErrorResponse
+  403: CasdoorResultResponse | ErrorResponse
+  409: CasdoorResultResponse | ErrorResponse
+  429: CasdoorResultResponse | ErrorResponse
+  503: CasdoorResultResponse | ErrorResponse
+  default: ErrorResponse
 }
 
 export type GetAuthCasdoorResultError = GetAuthCasdoorResultErrors[keyof GetAuthCasdoorResultErrors]
@@ -271,6 +325,13 @@ export type GetAuthCasdoorSessionData = {
   url: '/auth/casdoor/session'
 }
 
+export type GetAuthCasdoorSessionErrors = {
+  default: ErrorResponse
+}
+
+export type GetAuthCasdoorSessionError =
+  GetAuthCasdoorSessionErrors[keyof GetAuthCasdoorSessionErrors]
+
 export type GetAuthCasdoorSessionResponses = {
   200: CasdoorSessionResponse
 }
@@ -284,6 +345,13 @@ export type GetAuthDingtalkDisplayData = {
   query?: never
   url: '/auth/dingtalk/display'
 }
+
+export type GetAuthDingtalkDisplayErrors = {
+  default: ErrorResponse
+}
+
+export type GetAuthDingtalkDisplayError =
+  GetAuthDingtalkDisplayErrors[keyof GetAuthDingtalkDisplayErrors]
 
 export type GetAuthDingtalkDisplayResponses = {
   200: DingTalkDisplayResponse
@@ -299,6 +367,13 @@ export type GetAuthPluginDatasourceDefaultListData = {
   url: '/auth/plugin/datasource/default-list'
 }
 
+export type GetAuthPluginDatasourceDefaultListErrors = {
+  default: ErrorResponse
+}
+
+export type GetAuthPluginDatasourceDefaultListError =
+  GetAuthPluginDatasourceDefaultListErrors[keyof GetAuthPluginDatasourceDefaultListErrors]
+
 export type GetAuthPluginDatasourceDefaultListResponses = {
   200: DatasourceProviderAuthListResponse
 }
@@ -312,6 +387,13 @@ export type GetAuthPluginDatasourceListData = {
   query?: never
   url: '/auth/plugin/datasource/list'
 }
+
+export type GetAuthPluginDatasourceListErrors = {
+  default: ErrorResponse
+}
+
+export type GetAuthPluginDatasourceListError =
+  GetAuthPluginDatasourceListErrors[keyof GetAuthPluginDatasourceListErrors]
 
 export type GetAuthPluginDatasourceListResponses = {
   200: DatasourceProviderAuthListResponse
@@ -329,6 +411,13 @@ export type GetAuthPluginDatasourceByProviderIdData = {
   url: '/auth/plugin/datasource/{provider_id}'
 }
 
+export type GetAuthPluginDatasourceByProviderIdErrors = {
+  default: ErrorResponse
+}
+
+export type GetAuthPluginDatasourceByProviderIdError =
+  GetAuthPluginDatasourceByProviderIdErrors[keyof GetAuthPluginDatasourceByProviderIdErrors]
+
 export type GetAuthPluginDatasourceByProviderIdResponses = {
   200: DatasourceCredentialListResponse
 }
@@ -344,6 +433,16 @@ export type PostAuthPluginDatasourceByProviderIdData = {
   query?: never
   url: '/auth/plugin/datasource/{provider_id}'
 }
+
+export type PostAuthPluginDatasourceByProviderIdErrors = {
+  400: DataSourceCredentialValidationFailedError | ErrorResponse
+  429: DataSourceCredentialValidationRateLimitedError | ErrorResponse
+  502: DataSourceCredentialValidationUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostAuthPluginDatasourceByProviderIdError =
+  PostAuthPluginDatasourceByProviderIdErrors[keyof PostAuthPluginDatasourceByProviderIdErrors]
 
 export type PostAuthPluginDatasourceByProviderIdResponses = {
   200: SimpleResultResponse
@@ -361,10 +460,15 @@ export type DeleteAuthPluginDatasourceByProviderIdCustomClientData = {
   url: '/auth/plugin/datasource/{provider_id}/custom-client'
 }
 
+export type DeleteAuthPluginDatasourceByProviderIdCustomClientErrors = {
+  default: ErrorResponse
+}
+
+export type DeleteAuthPluginDatasourceByProviderIdCustomClientError =
+  DeleteAuthPluginDatasourceByProviderIdCustomClientErrors[keyof DeleteAuthPluginDatasourceByProviderIdCustomClientErrors]
+
 export type DeleteAuthPluginDatasourceByProviderIdCustomClientResponses = {
-  200: {
-    [key: string]: unknown
-  }
+  200: SimpleResultResponse
 }
 
 export type DeleteAuthPluginDatasourceByProviderIdCustomClientResponse =
@@ -378,6 +482,13 @@ export type PostAuthPluginDatasourceByProviderIdCustomClientData = {
   query?: never
   url: '/auth/plugin/datasource/{provider_id}/custom-client'
 }
+
+export type PostAuthPluginDatasourceByProviderIdCustomClientErrors = {
+  default: ErrorResponse
+}
+
+export type PostAuthPluginDatasourceByProviderIdCustomClientError =
+  PostAuthPluginDatasourceByProviderIdCustomClientErrors[keyof PostAuthPluginDatasourceByProviderIdCustomClientErrors]
 
 export type PostAuthPluginDatasourceByProviderIdCustomClientResponses = {
   200: SimpleResultResponse
@@ -395,6 +506,13 @@ export type PostAuthPluginDatasourceByProviderIdDefaultData = {
   url: '/auth/plugin/datasource/{provider_id}/default'
 }
 
+export type PostAuthPluginDatasourceByProviderIdDefaultErrors = {
+  default: ErrorResponse
+}
+
+export type PostAuthPluginDatasourceByProviderIdDefaultError =
+  PostAuthPluginDatasourceByProviderIdDefaultErrors[keyof PostAuthPluginDatasourceByProviderIdDefaultErrors]
+
 export type PostAuthPluginDatasourceByProviderIdDefaultResponses = {
   200: SimpleResultResponse
 }
@@ -410,6 +528,13 @@ export type PostAuthPluginDatasourceByProviderIdDeleteData = {
   query?: never
   url: '/auth/plugin/datasource/{provider_id}/delete'
 }
+
+export type PostAuthPluginDatasourceByProviderIdDeleteErrors = {
+  default: ErrorResponse
+}
+
+export type PostAuthPluginDatasourceByProviderIdDeleteError =
+  PostAuthPluginDatasourceByProviderIdDeleteErrors[keyof PostAuthPluginDatasourceByProviderIdDeleteErrors]
 
 export type PostAuthPluginDatasourceByProviderIdDeleteResponses = {
   200: SimpleResultResponse
@@ -427,6 +552,16 @@ export type PostAuthPluginDatasourceByProviderIdUpdateData = {
   url: '/auth/plugin/datasource/{provider_id}/update'
 }
 
+export type PostAuthPluginDatasourceByProviderIdUpdateErrors = {
+  400: DataSourceCredentialValidationFailedError | ErrorResponse
+  429: DataSourceCredentialValidationRateLimitedError | ErrorResponse
+  502: DataSourceCredentialValidationUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostAuthPluginDatasourceByProviderIdUpdateError =
+  PostAuthPluginDatasourceByProviderIdUpdateErrors[keyof PostAuthPluginDatasourceByProviderIdUpdateErrors]
+
 export type PostAuthPluginDatasourceByProviderIdUpdateResponses = {
   201: SimpleResultResponse
 }
@@ -442,6 +577,13 @@ export type PostAuthPluginDatasourceByProviderIdUpdateNameData = {
   query?: never
   url: '/auth/plugin/datasource/{provider_id}/update-name'
 }
+
+export type PostAuthPluginDatasourceByProviderIdUpdateNameErrors = {
+  default: ErrorResponse
+}
+
+export type PostAuthPluginDatasourceByProviderIdUpdateNameError =
+  PostAuthPluginDatasourceByProviderIdUpdateNameErrors[keyof PostAuthPluginDatasourceByProviderIdUpdateNameErrors]
 
 export type PostAuthPluginDatasourceByProviderIdUpdateNameResponses = {
   200: SimpleResultResponse

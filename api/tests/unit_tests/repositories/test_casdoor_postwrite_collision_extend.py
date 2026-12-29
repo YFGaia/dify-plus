@@ -29,7 +29,7 @@ from repositories.casdoor_account_preflight_repository_extend import (
 from repositories.casdoor_identity_repository_extend import CasdoorIdentityRepository
 from services.account_email import normalize_email
 from sqlalchemy.orm import Session
-from test_casdoor_account_preflight_repository_extend import db as _author_db
+from tests.unit_tests.repositories.test_casdoor_account_preflight_repository_extend import db as _author_db
 
 
 @pytest.fixture

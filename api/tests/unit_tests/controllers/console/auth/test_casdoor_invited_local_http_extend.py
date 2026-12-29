@@ -36,13 +36,13 @@ from repositories.account_activation_repository import (
 from repositories.invitation_authority_repository_extend import (
     InvitationAuthorityRepository,
 )
-from services import account_adapters as adapters
+from services.account import adapters
 from services.account_activation_service import AccountActivationService
-from services.account_adapters import RedisInvitationTokenStore
+from services.account.adapters import RedisInvitationTokenStore
 from sqlalchemy.orm import Session
-from test_auth_initialization import UNSET, canonical, create, consume, record
-from test_auth_initialization import env as original_init_env
-from test_casdoor_local_http_extend import (
+from tests.unit_tests.core.casdoor.test_auth_initialization import UNSET, canonical, create, consume, record
+from tests.unit_tests.core.casdoor.test_auth_initialization import env as original_init_env
+from tests.unit_tests.controllers.console.auth.test_casdoor_local_http_extend import (
     PREFIX,
     begin,
     callback,
@@ -50,9 +50,9 @@ from test_casdoor_local_http_extend import (
     mounted as original_mounted,
     send,
 )
-from test_invitation_token_consumption_extend import TOKEN, FakeRedis as InvitationRedis
+from tests.unit_tests.services.test_invitation_token_consumption_extend import TOKEN, FakeRedis as InvitationRedis
 
-pytest_plugins = ("test_casdoor_local_http_service_extend",)
+pytest_plugins = ("tests.unit_tests.services.test_casdoor_local_http_service_extend",)
 mounted = original_mounted
 init_env = original_init_env
 
@@ -155,6 +155,8 @@ def invited_mounted(mounted, monkeypatch):
     effects = [Mock() for _ in range(4)]
     effects[1].get_freeze_type.return_value = None
     activation = AccountActivationService(
+        invitation_admission=Mock(),
+        capacity=Mock(),
         tokens=store,
         accounts=SQLAlchemyAccountActivationRepository(f.coordinator._session_factory),
         workspace_policy=effects[0],
@@ -399,7 +401,7 @@ def test_encrypted_init_invalid_or_drifted_stays_spent(encrypted_init, fault):
 )
 def test_registered_invite_failures_never_deliver_session(invited_mounted, monkeypatch, fault):
     from core.helper import ssrf_proxy
-    from test_gateway import response as provider_response
+    from tests.unit_tests.core.casdoor.test_gateway import response as provider_response
 
     case, m = invited_mounted, invited_mounted.m
     state = begin(m, invite_token=TOKEN)

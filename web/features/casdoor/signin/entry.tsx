@@ -3,11 +3,11 @@ import type { UseQueryResult } from '@tanstack/react-query'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'
+import { useSearchParams } from 'react-router'
+import { useLocale } from '#i18n'
 import { API_PREFIX } from '@/config'
-import { useLocale } from '@/context/i18n'
-import { useSearchParams } from '@/next/navigation'
+import { getBrowserTimezone } from '@/utils/browser-timezone'
 import { resolveLoginRedirectTarget } from '@/utils/login-redirect'
-import { getBrowserTimezone } from '@/utils/timezone'
 
 function isStrictInternalPath(value: string) {
   return (
@@ -61,8 +61,8 @@ export default function CasdoorSigninEntry({
 }: {
   query: UseQueryResult<CasdoorDisplayResponse>
 }) {
-  const { t } = useTranslation()
-  const searchParams = useSearchParams()
+  const { t } = useTranslation(['common'])
+  const [searchParams] = useSearchParams()
   const locale = useLocale()
   if (query.isPending || query.isFetching) {
     return (

@@ -9,12 +9,29 @@ export type LoginConfigBootstrapResponse = {
   token: string
 }
 
+export type ErrorResponse = {
+  code: string
+  details?: {
+    [key: string]: unknown
+  }
+  message: string
+  params?: string
+  status: number
+}
+
 export type GetLoginConfigBootstrapData = {
   body?: never
   path?: never
   query?: never
   url: '/login_config_bootstrap'
 }
+
+export type GetLoginConfigBootstrapErrors = {
+  default: ErrorResponse
+}
+
+export type GetLoginConfigBootstrapError =
+  GetLoginConfigBootstrapErrors[keyof GetLoginConfigBootstrapErrors]
 
 export type GetLoginConfigBootstrapResponses = {
   200: LoginConfigBootstrapResponse

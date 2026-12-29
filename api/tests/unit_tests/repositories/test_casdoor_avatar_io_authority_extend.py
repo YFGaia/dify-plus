@@ -9,9 +9,9 @@ from uuid import UUID, uuid4
 
 import pytest
 import sqlalchemy as sa
-from test_casdoor_avatar_attachment_extend import attach, avatar_fixture, owner, snapshot, storage_fixture  # noqa: F401
-from test_casdoor_avatar_attachment_extend import attachment as original_attachment
-from test_casdoor_profile_repository_extend import NOW
+from tests.unit_tests.repositories.test_casdoor_avatar_attachment_extend import attach, avatar_fixture, owner, snapshot, storage_fixture  # noqa: F401
+from tests.unit_tests.repositories.test_casdoor_avatar_attachment_extend import attachment as original_attachment
+from tests.unit_tests.repositories.test_casdoor_profile_repository_extend import NOW
 
 from models.account import Account, TenantAccountJoin
 from models.casdoor_extend import CasdoorIdentityExtend as Identity
@@ -20,7 +20,7 @@ from models.casdoor_extend import CasdoorSyncIntentExtend as Intent
 from models.model import UploadFile
 from repositories.casdoor_avatar_repository_extend import CasdoorAvatarConflict, _key
 from repositories.casdoor_profile_repository_extend import _dump
-from services.file_service import FileService
+from services.casdoor_avatar_file_service_extend import FileService
 
 configured_attachment = original_attachment
 

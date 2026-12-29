@@ -17,10 +17,12 @@ check_code 结果作为 purview 传入 CodeExecutor.execute_workflow_code_templa
 import json
 import logging
 
-from sqlalchemy import and_
+from redis import RedisError
+from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
-from extensions.ext_database import db
+from core.db.session_factory import session_factory
+from enums.account import TenantAccountRole
 from extensions.ext_redis import redis_client
 from models.account import Account, TenantAccountJoin
 
@@ -39,8 +41,7 @@ class ExecutionControl:
         """
         try:
             control_mail = redis_client.get("control_mail")
-        except Exception:
-            # redis 客户端异常类型因部署形态而异，广捕获以保证热路径绝不抛出
+        except (RedisError, OSError, RuntimeError):
             logger.warning("Failed to read control_mail from redis; fallback to purview=False", exc_info=True)
             return False
         if not control_mail:
@@ -48,27 +49,29 @@ class ExecutionControl:
 
         try:
             control_rules = json.loads(control_mail)
-        except (json.JSONDecodeError, TypeError, UnicodeDecodeError):
+        except (ValueError, TypeError, RecursionError):
             logger.warning("Invalid JSON in control_mail redis key; fallback to purview=False", exc_info=True)
             return False
-        if not isinstance(control_rules, list) or not control_rules:
+        if (
+            not isinstance(control_rules, list)
+            or not control_rules
+            or not all(isinstance(e, str) for e in control_rules)
+        ):
             return False
 
         try:
-            matched = (
-                db.session.query(Account)
-                .join(TenantAccountJoin, Account.id == TenantAccountJoin.account_id)
-                .filter(
-                    and_(
+            with session_factory.create_session() as session:
+                owner = (
+                    select(Account.id)
+                    .join(TenantAccountJoin, Account.id == TenantAccountJoin.account_id)
+                    .where(
                         TenantAccountJoin.tenant_id == tenant_id,
-                        TenantAccountJoin.role == "owner",
+                        TenantAccountJoin.role == TenantAccountRole.OWNER,
                         Account.email.in_(control_rules),
                     )
                 )
-                .count()
-            )
-            return matched > 0
-        except SQLAlchemyError:
+                return bool(session.scalar(select(owner.exists())))
+        except (SQLAlchemyError, RuntimeError):
             logger.warning(
                 "Failed to query tenant owner for control_mail check (tenant %s); fallback to purview=False",
                 tenant_id,

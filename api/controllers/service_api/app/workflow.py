@@ -8,10 +8,9 @@ from flask import request
 from flask_restx import Resource
 from pydantic import BaseModel, Field, WithJsonSchema, field_validator, model_validator
 from pydantic.json_schema import SkipJsonSchema
-from sqlalchemy.orm import Session, sessionmaker
-from werkzeug.exceptions import BadRequest, InternalServerError, NotFound
+from sqlalchemy.orm import Session
+from werkzeug.exceptions import BadRequest, Forbidden, InternalServerError, NotFound
 
-from configs import dify_config
 from controllers.common.controller_schemas import WorkflowRunPayload as WorkflowRunPayloadBase
 from controllers.common.fields import SimpleResultResponse, WorkflowBlockingResponse
 from controllers.common.schema import (
@@ -39,32 +38,30 @@ from controllers.service_api.schema import (
 )
 from controllers.service_api.wraps import FetchUserArg, WhereisUserArg, validate_app_token
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
-from core.app.apps.base_app_queue_manager import AppQueueManager
 from core.app.entities.app_invoke_entities import InvokeFrom
+from core.db.session_factory import session_factory
 from core.errors.error import (
     ModelCurrentlyNotSupportError,
     ProviderTokenNotInitError,
     QuotaExceededError,
 )
 from core.helper.trace_id_helper import get_external_trace_id, get_trace_session_id, omit_trace_session_id_from_payload
-from enums import CloudPlan, DeploymentEdition
 from extensions.ext_application_services import application_services
-from extensions.ext_database import db
-from extensions.ext_redis import redis_client
 from fields.base import ResponseModel
 from fields.end_user_fields import SimpleEndUser
 from fields.member_fields import SimpleAccountResponse
 from graphon.enums import WorkflowExecutionStatus
-from graphon.graph_engine.manager import GraphEngineManager
 from graphon.model_runtime.errors.invoke import InvokeError
 from libs import helper
+from libs.external_api import error_responses
 from libs.helper import dump_response, to_timestamp
-from models.model import ApiToken, App, AppMode, EndUser  # extend - 密钥额度限制，ApiToken
-from repositories.factory import DifyAPIRepositoryFactory
-from services.app_generate_service import AppGenerateService
-from services.billing_service import BillingService
+from models.model import App, AppMode, EndUser
+from repositories.workflow.factory import WorkflowRepositoryFactory
+from services.app_definition_query_service import ServiceApiEndUserAuthError
+from services.app_task_service import AppTaskService
 from services.errors.app import (
     IsDraftWorkflowError,
+    PinnedWorkflowVersionNotAllowedError,
     WorkflowIdFormatError,
     WorkflowNotFoundError,
 )
@@ -231,6 +228,7 @@ register_response_schema_models(
 
 @service_api_ns.route("/workflows/run/<string:workflow_run_id>")
 class WorkflowRunDetailApi(Resource):
+    @error_responses(NotWorkflowAppError)
     @service_api_ns.doc(
         summary="Get Workflow Run Detail",
         description="Retrieve the current execution results of a workflow task based on the workflow execution ID.",
@@ -261,8 +259,7 @@ class WorkflowRunDetailApi(Resource):
         "Workflow run details retrieved successfully",
         service_api_ns.models[WorkflowRunResponse.__name__],
     )
-    # extend - 密钥额度限制，新增api_token参数
-    def get(self, app_model: App, workflow_run_id: str, api_token: ApiToken | None = None):
+    def get(self, app_model: App, workflow_run_id: str):
         """Get a workflow task running detail.
 
         Returns detailed information about a specific workflow run.
@@ -272,8 +269,8 @@ class WorkflowRunDetailApi(Resource):
             raise NotWorkflowAppError()
 
         # Use repository to get workflow run
-        session_maker = sessionmaker(bind=db.engine, expire_on_commit=False)
-        workflow_run_repo = DifyAPIRepositoryFactory.create_api_workflow_run_repository(session_maker)
+        session_maker = session_factory.get_session_maker()
+        workflow_run_repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker)
 
         workflow_run = workflow_run_repo.get_workflow_run_by_id(
             tenant_id=app_model.tenant_id,
@@ -287,6 +284,15 @@ class WorkflowRunDetailApi(Resource):
 
 @service_api_ns.route("/workflows/run")
 class WorkflowRunApi(Resource):
+    @error_responses(
+        CompletionRequestError,
+        InvokeRateLimitHttpError,
+        NotWorkflowAppError,
+        ProviderModelCurrentlyNotSupportError,
+        ProviderNotInitializeError,
+        ProviderQuotaExceededError,
+        TriggerWorkflowServiceModeUnavailableError,
+    )
     @service_api_ns.doc(
         summary="Run Workflow",
         description="Execute a workflow. Cannot be executed without a published workflow.",
@@ -339,10 +345,11 @@ class WorkflowRunApi(Resource):
         "Workflow executed successfully",
         service_api_ns.models[WorkflowBlockingResponse.__name__],
     )
-    @validate_app_token(fetch_user_arg=FetchUserArg(fetch_from=WhereisUserArg.JSON, required=True))
+    @validate_app_token(fetch_user_arg=FetchUserArg(fetch_from=WhereisUserArg.JSON, required=True), for_generation=True)
     @with_session
-    # extend: 密钥额度限制，新增api_token（validate_app_token 始终注入）
-    def post(self, session: Session, app_model: App, end_user: EndUser, api_token: ApiToken | None = None):
+    def post(
+        self, session: Session, app_model: App, end_user: EndUser, *, payer_account_id: str, app_token_id: str | None
+    ):
         """Execute a workflow.
 
         Runs a workflow with the provided inputs and returns the results.
@@ -362,43 +369,53 @@ class WorkflowRunApi(Resource):
             args["external_trace_id"] = external_trace_id
         streaming = payload.response_mode == "streaming"
 
-        # ------------------- 二开部分Begin - 密钥额度限制 -------------------
-        args["api_token"] = api_token
-        # ------------------- 二开部分End - 密钥额度限制 -------------------
-
         try:
-            response = AppGenerateService.generate(
+            response = application_services().app_generation.generate(
                 session=session,
                 app_model=app_model,
                 user=end_user,
                 args=args,
                 invoke_from=InvokeFrom.SERVICE_API,
+                payer_account_id=payer_account_id,
+                app_token_id=app_token_id,
                 streaming=streaming,
             )
 
             # response-contract:ignore compact_generate_response
             return helper.compact_generate_response(response)
-        except TriggerWorkflowServiceModeUnavailableServiceError:
-            raise TriggerWorkflowServiceModeUnavailableError()
+        except ServiceApiEndUserAuthError as error:
+            raise Forbidden(str(error)) from error
+        except TriggerWorkflowServiceModeUnavailableServiceError as caught_error:
+            raise TriggerWorkflowServiceModeUnavailableError() from caught_error
         except ProviderTokenNotInitError as ex:
-            raise ProviderNotInitializeError(ex.description)
-        except QuotaExceededError:
-            raise ProviderQuotaExceededError()
-        except ModelCurrentlyNotSupportError:
-            raise ProviderModelCurrentlyNotSupportError()
+            raise ProviderNotInitializeError(ex.description) from ex
+        except QuotaExceededError as caught_error:
+            raise ProviderQuotaExceededError() from caught_error
+        except ModelCurrentlyNotSupportError as caught_error:
+            raise ProviderModelCurrentlyNotSupportError() from caught_error
         except InvokeRateLimitError as ex:
-            raise InvokeRateLimitHttpError(ex.description)
+            raise InvokeRateLimitHttpError(ex.description) from ex
         except InvokeError as e:
-            raise CompletionRequestError(e.description)
+            raise CompletionRequestError(e.description) from e
         except ValueError as e:
             raise e
-        except Exception:
+        except Exception as caught_error:
             logger.exception("internal server error.")
-            raise InternalServerError()
+            raise InternalServerError() from caught_error
 
 
 @service_api_ns.route("/workflows/<string:workflow_id>/run")
 class WorkflowRunByIdApi(Resource):
+    @error_responses(
+        CompletionRequestError,
+        InvokeRateLimitHttpError,
+        NotWorkflowAppError,
+        ProviderModelCurrentlyNotSupportError,
+        ProviderNotInitializeError,
+        ProviderQuotaExceededError,
+        TriggerWorkflowServiceModeUnavailableError,
+        WorkflowVersionExecutionNotAllowedError,
+    )
     @service_api_ns.doc(
         summary="Run Workflow by ID",
         description=(
@@ -468,11 +485,17 @@ class WorkflowRunByIdApi(Resource):
         "Workflow executed successfully",
         service_api_ns.models[WorkflowBlockingResponse.__name__],
     )
-    @validate_app_token(fetch_user_arg=FetchUserArg(fetch_from=WhereisUserArg.JSON, required=True))
+    @validate_app_token(fetch_user_arg=FetchUserArg(fetch_from=WhereisUserArg.JSON, required=True), for_generation=True)
     @with_session
-    # extend: 密钥额度限制，新增api_token（validate_app_token 始终注入）
     def post(
-        self, session: Session, app_model: App, end_user: EndUser, workflow_id: str, api_token: ApiToken | None = None
+        self,
+        session: Session,
+        app_model: App,
+        end_user: EndUser,
+        workflow_id: str,
+        *,
+        payer_account_id: str,
+        app_token_id: str | None,
     ):
         """Run specific workflow by ID.
 
@@ -481,11 +504,6 @@ class WorkflowRunByIdApi(Resource):
         app_mode = AppMode.value_of(app_model.mode)
         if app_mode != AppMode.WORKFLOW:
             raise NotWorkflowAppError()
-
-        if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD:
-            billing_info = BillingService.get_info(app_model.tenant_id, exclude_vector_space=True)
-            if billing_info["subscription"]["plan"] == CloudPlan.SANDBOX:
-                raise WorkflowVersionExecutionNotAllowedError()
 
         payload = WorkflowRunPayload.model_validate(omit_trace_session_id_from_payload(service_api_ns.payload) or {})
         args = payload.model_dump(exclude_none=True)
@@ -501,49 +519,52 @@ class WorkflowRunByIdApi(Resource):
             args["external_trace_id"] = external_trace_id
         streaming = payload.response_mode == "streaming"
 
-        # ------------------- 二开部分Begin - 密钥额度限制 -------------------
-        args["api_token"] = api_token
-        # ------------------- 二开部分End - 密钥额度限制 -------------------
-
         try:
-            response = AppGenerateService.generate(
+            response = application_services().app_generation.generate(
                 session=session,
                 app_model=app_model,
                 user=end_user,
                 args=args,
                 invoke_from=InvokeFrom.SERVICE_API,
+                payer_account_id=payer_account_id,
+                app_token_id=app_token_id,
                 streaming=streaming,
             )
 
             # response-contract:ignore compact_generate_response
             return helper.compact_generate_response(response)
-        except TriggerWorkflowServiceModeUnavailableServiceError:
-            raise TriggerWorkflowServiceModeUnavailableError()
+        except ServiceApiEndUserAuthError as error:
+            raise Forbidden(str(error)) from error
+        except TriggerWorkflowServiceModeUnavailableServiceError as caught_error:
+            raise TriggerWorkflowServiceModeUnavailableError() from caught_error
+        except PinnedWorkflowVersionNotAllowedError as error:
+            raise WorkflowVersionExecutionNotAllowedError() from error
         except WorkflowNotFoundError as ex:
-            raise NotFound(str(ex))
+            raise NotFound(str(ex)) from ex
         except IsDraftWorkflowError as ex:
-            raise BadRequest(str(ex))
+            raise BadRequest(str(ex)) from ex
         except WorkflowIdFormatError as ex:
-            raise BadRequest(str(ex))
+            raise BadRequest(str(ex)) from ex
         except ProviderTokenNotInitError as ex:
-            raise ProviderNotInitializeError(ex.description)
-        except QuotaExceededError:
-            raise ProviderQuotaExceededError()
-        except ModelCurrentlyNotSupportError:
-            raise ProviderModelCurrentlyNotSupportError()
+            raise ProviderNotInitializeError(ex.description) from ex
+        except QuotaExceededError as caught_error:
+            raise ProviderQuotaExceededError() from caught_error
+        except ModelCurrentlyNotSupportError as caught_error:
+            raise ProviderModelCurrentlyNotSupportError() from caught_error
         except InvokeRateLimitError as ex:
-            raise InvokeRateLimitHttpError(ex.description)
+            raise InvokeRateLimitHttpError(ex.description) from ex
         except InvokeError as e:
-            raise CompletionRequestError(e.description)
+            raise CompletionRequestError(e.description) from e
         except ValueError as e:
             raise e
-        except Exception:
+        except Exception as caught_error:
             logger.exception("internal server error.")
-            raise InternalServerError()
+            raise InternalServerError() from caught_error
 
 
 @service_api_ns.route("/workflows/tasks/<string:task_id>/stop")
 class WorkflowTaskStopApi(Resource):
+    @error_responses(NotWorkflowAppError)
     @service_api_ns.doc(
         summary="Stop Workflow Task",
         description="Stop a running workflow task. Only supported in `streaming` mode.",
@@ -573,19 +594,19 @@ class WorkflowTaskStopApi(Resource):
     )
     @service_api_ns.response(200, "Task stopped successfully", service_api_ns.models[SimpleResultResponse.__name__])
     @validate_app_token(fetch_user_arg=FetchUserArg(fetch_from=WhereisUserArg.JSON, required=True))
-    # extend - 密钥额度限制，新增api_token,否则上传文件会报错
-    def post(self, app_model: App, end_user: EndUser, task_id: str, api_token: ApiToken | None = None):
+    def post(self, app_model: App, end_user: EndUser, task_id: str):
         """Stop a running workflow task."""
         app_mode = AppMode.value_of(app_model.mode)
         if app_mode != AppMode.WORKFLOW:
             raise NotWorkflowAppError()
 
-        # Stop using both mechanisms for backward compatibility
-        # Legacy stop flag mechanism (without user check)
-        AppQueueManager.set_stop_flag_no_user_check(task_id)
-
-        # New graph engine command channel mechanism
-        GraphEngineManager(redis_client).send_stop_command(task_id)
+        AppTaskService.stop_workflow_task(
+            tenant_id=app_model.tenant_id,
+            app_id=app_model.id,
+            task_id=task_id,
+            app_mode=app_mode,
+            owner=None,
+        )
 
         return SimpleResultResponse(result="success").model_dump()
 
@@ -616,9 +637,7 @@ class WorkflowAppLogApi(Resource):
         "Logs retrieved successfully",
         service_api_ns.models[WorkflowAppLogPaginationResponse.__name__],
     )
-    def get(
-        self, app_model: App, api_token: ApiToken | None = None
-    ):  # extend - 密钥额度限制，新增api_token,否则上传文件会报错
+    def get(self, app_model: App):
         """Get workflow app logs.
 
         Returns paginated workflow execution logs with filtering options.

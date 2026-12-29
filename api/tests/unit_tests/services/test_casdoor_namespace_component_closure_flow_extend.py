@@ -17,15 +17,15 @@ from models.casdoor_extend import CasdoorManagedMembershipExtend as History
 from models.casdoor_extend import CasdoorSyncIntentExtend as Intent
 from models.casdoor_extend import CasdoorNamespaceLifecycle
 from services.account_password_hasher import DefaultAccountPasswordHasher
-from test_casdoor_diagnostic_flow_extend import begin as diagnostic_begin, complete as diagnostic_complete
-from test_casdoor_identity_action_flow_extend import reviewed_reauth
-from test_casdoor_local_lifecycle_flow_extend import send
-from test_casdoor_namespace_reset_flow_extend import ROOT, RESET, prepare, reset_review, rows
-from test_casdoor_namespace_reset_repository_extend import insert_intent
-from test_casdoor_repeated_namespace_recovery_flow_extend import observed_failure as observed_failure
+from tests.unit_tests.services.test_casdoor_diagnostic_flow_extend import begin as diagnostic_begin, complete as diagnostic_complete
+from tests.unit_tests.services.test_casdoor_identity_action_flow_extend import reviewed_reauth
+from tests.unit_tests.services.test_casdoor_local_lifecycle_flow_extend import send
+from tests.unit_tests.services.test_casdoor_namespace_reset_flow_extend import ROOT, RESET, prepare, reset_review, rows
+from tests.unit_tests.repositories.test_casdoor_namespace_reset_repository_extend import insert_intent
+from tests.unit_tests.services.test_casdoor_repeated_namespace_recovery_flow_extend import observed_failure as observed_failure
 from repositories.casdoor_configuration_repository_extend import CasdoorConfigurationRepository
 
-pytest_plugins = ("test_casdoor_local_lifecycle_flow_extend",)
+pytest_plugins = ("tests.unit_tests.services.test_casdoor_local_lifecycle_flow_extend",)
 
 
 def independent_native_manager(d, monkeypatch):

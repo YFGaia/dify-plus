@@ -24,9 +24,9 @@ from models.casdoor_extend import (
     CasdoorSyncIntentExtend,
 )
 from repositories.invitation_authority_repository_extend import InvitationAuthorityRepository
-from services import account_adapters
+from services.account import adapters as account_adapters
+from services.account.adapters import RedisInvitationTokenStore
 from services.account_activation_service import AccountActivationService
-from services.account_adapters import RedisInvitationTokenStore
 from services.entities.account_activation_entities import (
     InvitationConsumptionReadback,
     InvitationConsumptionRecovery,
@@ -288,6 +288,7 @@ def _new_store(monkeypatch, facts):
     pool = ConnectionPool(
         connection_class=Connection,
         parser_class=_RESP2Parser,
+        protocol=2,
         retry=Retry(NoBackoff(), 1),
         socket_timeout=1,
     )
@@ -306,7 +307,7 @@ def _new_store(monkeypatch, facts):
 
 
 def _activation(store):
-    dependencies = [Mock() for _ in range(5)]
+    dependencies = [Mock() for _ in range(7)]
     service = AccountActivationService(
         tokens=store,
         accounts=dependencies[0],
@@ -314,6 +315,8 @@ def _activation(store):
         eligibility=dependencies[2],
         membership_cache=dependencies[3],
         member_access_sync=dependencies[4],
+        invitation_admission=dependencies[5],
+        capacity=dependencies[6],
     )
     return service, dependencies
 

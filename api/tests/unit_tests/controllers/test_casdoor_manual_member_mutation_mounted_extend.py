@@ -5,31 +5,36 @@ decorators, current membership authorization, controller parsing, shared writer,
 ownership CAS, lifecycle changes and transaction owners remain actual code.
 """
 
-from contextlib import nullcontext
+from dataclasses import replace
 from types import SimpleNamespace
+from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 import pytest
 import sqlalchemy as sa
 from flask import Flask
 from flask_restx import Api
-from sqlalchemy.orm import scoped_session
 
+from constants.oauth_bearer import TokenType
 from controllers.console.workspace import members
 from controllers.openapi import bp as openapi_bp
-from core.db.session_factory import session_factory
-from libs.oauth_bearer import AuthContext, Scope, SubjectType, TokenType
+from controllers.openapi.auth.data import AuthContext
 from models.account import TenantAccountJoin
-from models.casdoor_extend import CasdoorMembershipOwnership, CasdoorOperationState
 from models.casdoor_extend import CasdoorManagedMembershipExtend as History
+from models.casdoor_extend import CasdoorMembershipOwnership, CasdoorOperationState
 from models.invitation_authority_extend import (
     InvitationAuthorityLifecycleExtend as Lifecycle,
 )
-from services.account_service import AccountService
+from services.workspace.contracts import OwnerTransferToken
+from services.workspace.member_service import WorkspaceOwnerTransferService
 from tests.unit_tests.services.test_casdoor_manual_member_mutation_service_extend import (
     add_intent,
-    local_mode as local_mode_fixture,
     rows,
+)
+from tests.unit_tests.services.test_casdoor_manual_member_mutation_service_extend import (
+    local_mode as local_mode_fixture,
+)
+from tests.unit_tests.services.test_casdoor_manual_member_mutation_service_extend import (
     storage as storage_fixture,
 )
 
@@ -38,7 +43,7 @@ storage = storage_fixture
 
 
 @pytest.fixture
-def mounted(storage, monkeypatch):
+def mounted(storage, monkeypatch, account_application_services):
     s = storage
     app = Flask(__name__)
     app.config.update(TESTING=True)
@@ -59,37 +64,30 @@ def mounted(storage, monkeypatch):
         "/console/api/workspaces/current/members/<uuid:member_id>/owner-transfer",
     )
     app.register_blueprint(openapi_bp)
-    s.operator._current_tenant = s.workspace
+    s.operator.set_current_tenant_with_session(s.workspace, session=s.session)
+    s.session.commit()
     monkeypatch.setattr("libs.login.current_user", s.operator)
     monkeypatch.setattr("libs.login.check_csrf_token", lambda *args: None)
     monkeypatch.setattr("controllers.console.wraps._is_setup_completed", lambda: True)
-    scoped = scoped_session(lambda: s.session)
-    monkeypatch.setattr(members, "db", SimpleNamespace(session=scoped))
-
-    @app.teardown_appcontext
-    def remove_request_session(error):
-        scoped.remove()
-
-    monkeypatch.setattr(
-        session_factory, "create_session", lambda: nullcontext(s.session)
+    challenges = Mock()
+    transfer = WorkspaceOwnerTransferService(
+        accounts=s.domain.repository, workspaces=s.domain.workspaces, members=s.domain.members, challenges=challenges
+    )
+    app.extensions["application_services"] = replace(
+        account_application_services,
+        workspaces=replace(account_application_services.workspaces, owner_transfer=transfer),
     )
     identity = AuthContext(
-        subject_type=SubjectType.ACCOUNT,
         subject_email=None,
         subject_issuer=None,
         account_id=UUID(s.operator.id),
         client_id=None,
-        scopes=frozenset({Scope.WORKSPACE_WRITE}),
         token_id=uuid4(),
         token_type=TokenType.OAUTH_ACCOUNT,
         expires_at=None,
-        token_hash="a" * 64,
     )
-    monkeypatch.setattr(
-        "controllers.openapi.auth.pipeline.get_authenticator",
-        lambda: SimpleNamespace(authenticate=lambda token: identity),
-    )
-    return SimpleNamespace(s=s, app=app, client=app.test_client())
+    monkeypatch.setattr("controllers.openapi.auth.router.admit_bearer", lambda: identity)
+    return SimpleNamespace(s=s, app=app, client=app.test_client(), challenges=challenges)
 
 
 def request(m, surface, action, *, role="admin"):
@@ -127,11 +125,9 @@ def test_mounted_actual_mutation_commits_metadata_and_original_effects(
     assert rows(m.s, Lifecycle)[0].state == (
         "withdrawn" if action == "remove" else "active"
     )
-    assert (
-        m.s.session.get(TenantAccountJoin, m.s.join.id) is None
-        if action == "remove"
-        else m.s.join.role == "admin"
-    )
+    with m.s.factory() as reader:
+        join = reader.get(TenantAccountJoin, m.s.join.id)
+        assert join is None if action == "remove" else join.role == "admin"
 
 
 @pytest.mark.parametrize("surface", ["console", "openapi"])
@@ -181,30 +177,17 @@ def test_actual_console_transfer_consumes_original_token_before_sql_boundary(
         "libs.workspace_permission.check_workspace_owner_transfer_permission",
         lambda *args, **kwargs: None,
     )
-    monkeypatch.setattr(
-        AccountService,
-        "get_owner_transfer_data",
-        lambda token: {"email": m.s.operator.email},
-    )
-    monkeypatch.setattr(
-        AccountService,
-        "revoke_owner_transfer_token",
-        lambda token: consumed.append(token),
-    )
-    monkeypatch.setattr(
-        AccountService, "send_new_owner_transfer_notify_email", lambda **kwargs: None
-    )
-    monkeypatch.setattr(
-        AccountService, "send_old_owner_transfer_notify_email", lambda **kwargs: None
-    )
+    m.challenges.read_token.return_value = OwnerTransferToken(email=m.s.operator.email, code="123456")
+    m.challenges.revoke_token.side_effect = consumed.append
     before = rows(m.s, History), rows(m.s, TenantAccountJoin)
     if deny:
         add_intent(m.s, CasdoorOperationState.APPLIED)
-        with pytest.raises(ValueError, match="authorization pending"):
-            m.client.post(
-                f"/console/api/workspaces/current/members/{m.s.account.id}/owner-transfer",
-                json={"token": "synthetic"},
-            )
+        response = m.client.post(
+            f"/console/api/workspaces/current/members/{m.s.account.id}/owner-transfer",
+            json={"token": "synthetic"},
+        )
+        assert response.status_code == 400
+        m.challenges.notify.assert_not_called()
         assert before == (rows(m.s, History), rows(m.s, TenantAccountJoin))
     else:
         response = m.client.post(
@@ -212,7 +195,10 @@ def test_actual_console_transfer_consumes_original_token_before_sql_boundary(
             json={"token": "synthetic"},
         )
         assert response.status_code == 200, response.get_json()
-        assert m.s.owner_join.role == "normal" and m.s.join.role == "owner"
+        m.challenges.notify.assert_called_once()
+        with m.s.factory() as reader:
+            assert reader.get(TenantAccountJoin, m.s.owner_join.id).role == "normal"
+            assert reader.get(TenantAccountJoin, m.s.join.id).role == "owner"
         assert (
             rows(m.s, History)[0].ownership == CasdoorMembershipOwnership.LOCAL_OVERRIDE
         )
@@ -236,7 +222,7 @@ def test_mounted_actual_writer_failure_uses_request_rollback_owner(
     sa.event.listen(m.s.engine, "before_cursor_execute", fail)
     try:
         if surface == "console":
-            with pytest.raises(ValueError, match="actual authority SQL failure"):
+            with pytest.raises(RuntimeError, match="actual authority SQL failure"):
                 request(m, surface, action)
         else:
             response = request(m, surface, action)
@@ -249,18 +235,16 @@ def test_mounted_actual_writer_failure_uses_request_rollback_owner(
 
 @pytest.mark.parametrize("surface", ["console", "openapi"])
 def test_mounted_committed_unknown_receipt_does_not_undo_durable_effect(
-    mounted, monkeypatch, surface
+    mounted, surface
 ):
     m = mounted
-    commit = m.s.session.commit
 
-    def unknown():
-        commit()
+    def unknown(_session):
         raise RuntimeError("commit acknowledgement unknown")
 
-    monkeypatch.setattr(m.s.session, "commit", unknown)
+    sa.event.listen(m.s.factory, "after_commit", unknown, once=True)
     if surface == "console":
-        with pytest.raises(ValueError, match="acknowledgement unknown"):
+        with pytest.raises(RuntimeError, match="acknowledgement unknown"):
             request(m, surface, "role")
     else:
         response = request(m, surface, "role")

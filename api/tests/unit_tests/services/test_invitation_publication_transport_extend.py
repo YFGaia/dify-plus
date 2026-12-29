@@ -6,7 +6,7 @@ from unittest.mock import Mock
 
 import pytest
 from redis import Redis
-from redis._parsers import _RESP2Parser
+from redis._parsers import _RESP2Parser, _RESP3Parser
 from redis.backoff import NoBackoff
 from redis.cluster import PRIMARY, ClusterNode, RedisCluster
 from redis.connection import Connection, ConnectionPool, SSLConnection
@@ -73,6 +73,9 @@ class Wire:
     def answer(self, sock, frame):
         self.frames.append(frame)
         name = frame[0].upper()
+        if name == b"HELLO":
+            assert frame[1] == b"3"
+            return b"%1\r\n+proto\r\n:3\r\n"
         if name in (b"CLIENT", b"AUTH", b"SELECT", b"PING", b"READONLY"):
             return b"+OK\r\n"
         self.business = True
@@ -167,7 +170,12 @@ def client_for(wire, monkeypatch, *, topology="standalone", trap_retry=True):
     monkeypatch.setattr(Connection, "_connect", lambda _: wire.socket())
     monkeypatch.setattr(SSLConnection, "_connect", lambda _: wire.socket())
     retry = Retry(NoBackoff(), 2, supported_errors=(RedisTimeoutError,))
-    kwargs = dict(parser_class=_RESP2Parser, retry=retry, socket_timeout=1, decode_responses=True)
+    kwargs = dict(retry=retry, socket_timeout=1, decode_responses=True)
+    if topology == "default":
+        # Exercise the SDK default protocol with the offline socket-compatible parser.
+        kwargs.update(parser_class=_RESP3Parser)
+    else:
+        kwargs.update(parser_class=_RESP2Parser, protocol=2)
     if topology.startswith("sentinel"):
         sentinel = Sentinel([])
         monkeypatch.setattr(sentinel, "discover_master", lambda _: ("offline", 6379))
@@ -210,7 +218,7 @@ def prefix(config_overrides):
     config_overrides(REDIS_KEY_PREFIX=" one ")
 
 
-@pytest.mark.parametrize("topology", ["standalone", "ssl", "sentinel", "sentinel_ssl", "cluster"])
+@pytest.mark.parametrize("topology", ["default", "standalone", "ssl", "sentinel", "sentinel_ssl", "cluster"])
 def test_real_connections_publish_single_frame_without_command_retry(monkeypatch, topology):
     wire = Wire()
     wrapper, _, _ = client_for(wire, monkeypatch, topology=topology)
@@ -227,6 +235,9 @@ def test_real_connections_publish_single_frame_without_command_retry(monkeypatch
         PAYLOAD,
         b"3600",
     ]
+    if topology == "default":
+        assert any(frame[:2] == [b"HELLO", b"3"] for frame in wire.frames)
+        assert not any(frame[:2] == [b"CLIENT", b"MAINT_NOTIFICATIONS"] for frame in wire.frames)
     assert wire.setup_retries > 0 and wire.releases == [True]
     assert all(sock.closed for sock in wire.sockets)
 

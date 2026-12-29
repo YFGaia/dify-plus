@@ -12,7 +12,9 @@ from core.casdoor.configuration import CasdoorConfiguration
 from models.casdoor_extend import CasdoorConfigRevisionExtend
 from pydantic import ValidationError
 from repositories.casdoor_configuration_repository_extend import CasdoorConfigurationError
-from test_configuration_repository_extend import config, repo, save, storage
+from tests.unit_tests.core.casdoor.test_configuration_repository_extend import config, repo, save, storage as storage_fixture
+
+storage = storage_fixture
 
 
 WORKSPACE = UUID("20000000-0000-4000-8000-000000000001")

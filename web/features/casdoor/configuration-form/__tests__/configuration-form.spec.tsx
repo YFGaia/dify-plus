@@ -14,13 +14,13 @@ import { QueryClientTestProvider } from '@/test/console/query-provider'
 const { transport } = vi.hoisted(() => ({ transport: vi.fn() }))
 vi.mock('@/service/base', () => ({ request: transport }))
 vi.mock('@/utils/client', () => ({ isClient: true, isServer: false }))
-vi.mock('@/config', () => ({ API_PREFIX: 'https://console.example.test/console/api' }))
-vi.mock('@/env', () => ({
-  env: { NEXT_PUBLIC_API_PREFIX: 'https://console.example.test/console/api' },
+vi.mock('@/config', async (original) => ({
+  ...(await original<typeof import('@/config')>()),
+  API_PREFIX: 'https://console.example.test/console/api',
 }))
 vi.mock('react-i18next', async () => {
   const { createReactI18nextMock } = await import('@/test/i18n-mock')
-  const { default: translations } = await import('@/i18n/en-US/extend.json')
+  const { default: translations } = await import('@/i18n/locales/en-US/extend.json')
   return createReactI18nextMock(translations)
 })
 
@@ -604,5 +604,5 @@ it('can retry a Casdoor permission failure after global access has been confirme
     .mockRejectedValueOnce(new Error('Synthetic permission request failed'))
   await mount()
   await userEvent.setup().click(await screen.findByRole('button', { name: 'Retry' }))
-  await screen.findByLabelText('Casdoor organization')
+  expect(await screen.findByLabelText('Casdoor organization')).toBeVisible()
 })

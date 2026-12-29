@@ -13,12 +13,12 @@ from models.casdoor_extend import CasdoorFinalizationState as Finalization
 from models.casdoor_extend import CasdoorManagedMembershipExtend as History
 from models.casdoor_extend import CasdoorMembershipSource as Source
 from repositories.casdoor_login_scope_repository_extend import CasdoorLoginScopeRepository
-from services.account_adapters import BillingWorkspaceMembershipCache
+from services.account.adapters import BillingWorkspaceMembershipCache
 from services.casdoor_local_login_finalization_service_extend import CasdoorLocalLoginFinalizationService
 from sqlalchemy.orm import Session
-from test_casdoor_local_withdraw_login_extend import SPACE, history, login, withdrawal_chain
+from tests.unit_tests.services.test_casdoor_local_withdraw_login_extend import SPACE, history, login, withdrawal_chain
 
-pytest_plugins = ["test_casdoor_local_login_coordinator_service_extend"]
+pytest_plugins = ["tests.unit_tests.services.test_casdoor_local_login_coordinator_service_extend"]
 withdrawal_fixture = withdrawal_chain
 
 
@@ -179,7 +179,7 @@ def test_i19_late_fullrow_drift_rejects_original_issuer(withdrawal_fixture, monk
 @pytest.mark.parametrize("failure", ["zero_rows", "abort"])
 def test_second_absence_finalization_rolls_back_only_i19(withdrawal_fixture, failure):
     from sqlalchemy.exc import IntegrityError
-    from test_casdoor_local_withdraw_login_extend import add_prior
+    from tests.unit_tests.services.test_casdoor_local_withdraw_login_extend import add_prior
 
     f = withdrawal_fixture
     second = add_prior(f)

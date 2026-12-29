@@ -23,6 +23,8 @@ from core.casdoor.ownership import (
     role_baseline_json,
     roles_fingerprint,
 )
+from models.casdoor_extend import CasdoorAuditExtend
+from models.invitation_authority_extend import InvitationAuthorityLifecycleExtend
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole
 from models.casdoor_extend import CasdoorConfigRevisionExtend as Revision
 from models.casdoor_extend import (
@@ -63,7 +65,7 @@ def storage(monkeypatch):
     def begin(connection):
         connection.exec_driver_sql("BEGIN")
 
-    for model in (Account, Tenant, TenantAccountJoin, Integration, Namespace, Revision, Identity, History, Intent):
+    for model in (Account, Tenant, TenantAccountJoin, Integration, Namespace, Revision, Identity, History, Intent, CasdoorAuditExtend, InvitationAuthorityLifecycleExtend):
         model.__table__.create(engine)
     with Session(engine, expire_on_commit=False) as session:
         integration = Integration(enabled=True)
@@ -707,7 +709,7 @@ def test_history_scope_substitution_refuses(storage, field):
 
 def test_actual_flushed_i11_registration_can_stage_without_finalizing(storage):
     from repositories.casdoor_membership_repository_extend import CasdoorMembershipRepository
-    from services.account_service import TenantService
+    from repositories.workspace.workspace_repository import WorkspaceRepository
 
     s = storage
     with s.session.begin():
@@ -719,7 +721,7 @@ def test_actual_flushed_i11_registration_can_stage_without_finalizing(storage):
             UUID(s.workspace.id), UUID(s.account.id), RolesKnowledge.COMPLETE, ()
         )
         token = members.prepare_new(s.version, s.target, backend=MembershipBackend.REMOTE, remote=historical_fixture)
-        member = TenantService.persist_tenant_member(s.workspace, s.account, s.session, "normal")
+        member = WorkspaceRepository.persist_tenant_member(s.workspace.id, s.account.id, s.session, "normal")
         saved = members.register_new(token, member)
         assert not s.session.new and not s.session.dirty
         receipt = enqueue(s)

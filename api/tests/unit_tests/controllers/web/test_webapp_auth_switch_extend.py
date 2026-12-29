@@ -1,261 +1,45 @@
-"""extend: WebApp 访问认证开关在生成端点上的门禁行为单测。
-
-覆盖三个 fork 强制登录挂点共用的门禁语义（以 ChatApi / WorkflowRunApi 为代表）：
-- 开关开启（默认）+ 未登录 Console -> 401 WebAuthRequiredErrorExtend；
-- 开关关闭 + 未登录 Console -> 放行（匿名访问，走上游公开 WebApp 语义）；
-- 已登录 Console -> 短路，不查询开关（保持既有行为与计费归因）。
-
-conftest 的 autouse fixture 默认把 is_end_login 桩为已登录，这里按用例覆写为 None。
-"""
-
-from __future__ import annotations
-
-from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
-
 import pytest
 from flask import Flask
+from sqlalchemy.orm import Session
 
-from controllers.web.completion import ChatApi, CompletionApi
-from controllers.web.error_extend import WebAuthRequiredErrorExtend
-from controllers.web.workflow import WorkflowRunApi
-from services.webapp_auth_service_extend import WebAppAuthExtendService
-
-
-def _chat_app() -> SimpleNamespace:
-    return SimpleNamespace(id="app-1", mode="chat")
-
-
-def _workflow_app() -> SimpleNamespace:
-    return SimpleNamespace(id="app-1", mode="workflow")
+from controllers.web.error_extend import AccountNoMoneyErrorExtend, WebAuthRequiredErrorExtend
+from controllers.web.wraps import require_generation_payer
+from extensions.ext_application_services import ApplicationServices
+from models.account_money_extend import AccountMoneyExtend
+from models.model import App, AppMode, EndUser
+from models.model_extend import AppExtend
+from services.webapp_actor_extend import admitted_webapp_actor
 
 
-def _completion_app() -> SimpleNamespace:
-    return SimpleNamespace(id="app-1", mode="completion")
-
-
-def _end_user() -> SimpleNamespace:
-    return SimpleNamespace(id="eu-1")
-
-
-@pytest.mark.parametrize(
-    ("endpoint", "module_name", "app_factory", "payload"),
-    [
-        (CompletionApi, "controllers.web.completion", _completion_app, {"inputs": {}, "query": "hi"}),
-        (ChatApi, "controllers.web.completion", _chat_app, {"inputs": {}, "query": "hi"}),
-        (WorkflowRunApi, "controllers.web.workflow", _workflow_app, {"inputs": {}}),
-    ],
-)
-@pytest.mark.parametrize("auth_enabled", [None, True, False])
-@pytest.mark.parametrize("logged_in", [False, True])
-def test_generation_auth_matrix(
-    endpoint,
-    module_name: str,
-    app_factory,
-    payload: dict,
-    auth_enabled: bool | None,
-    logged_in: bool,
-    app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
+def test_payer_is_scoped_to_current_app_and_end_user(
+    app: Flask, sqlite_session: Session, application_service_graph: ApplicationServices, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """All three generation routes honor NULL/true/false auth for anonymous and Console users."""
-    module = __import__(module_name, fromlist=["*"])
-    user = SimpleNamespace(id="console-account") if logged_in else None
-    monkeypatch.setattr(module, "is_end_login", lambda _end_user: user)
-    monkeypatch.setattr(module, "is_money_limit", lambda _end_user: False)
-    monkeypatch.setattr(WebAppAuthExtendService, "is_webapp_auth_enabled", lambda _app_id: auth_enabled is not False)
-    monkeypatch.setattr(module.AppGenerateService, "generate", lambda **_kwargs: "generated")
-    monkeypatch.setattr(module.AppGenerateServiceExtend, "calculate_cumulative_usage", lambda **_kwargs: None)
-    monkeypatch.setattr(module.helper, "compact_generate_response", lambda _response: {"ok": True})
+    """Only the admitted payer in this exact scope pays. A public guest cannot inherit a stale user ID."""
+    app.extensions["application_services"] = application_service_graph
+    model = App(id="app", tenant_id="tenant", mode=AppMode.CHAT)
+    user = EndUser(id="user", app_id=model.id, tenant_id=model.tenant_id, external_user_id="old-account")
+    sqlite_session.add(AccountMoneyExtend(account_id="exhausted", total_quota=1, used_quota=1))
+    sqlite_session.commit()
 
-    request_path = {CompletionApi: "/completion-messages", ChatApi: "/chat-messages", WorkflowRunApi: "/workflows/run"}[
-        endpoint
-    ]
-    with app.test_request_context(request_path, method="POST", json=payload):
-        if not logged_in and auth_enabled is not False:
-            with pytest.raises(WebAuthRequiredErrorExtend):
-                endpoint().post(app_factory(), _end_user())
-        else:
-            assert endpoint().post(app_factory(), _end_user()) == {"ok": True}
+    with app.test_request_context("/", headers={"Authorization": "Bearer webapp-only"}):
+        for app_id, user_id in ((model.id, "other"), ("other", user.id)):
+            with admitted_webapp_actor(app_id, user_id, "payer"), pytest.raises(WebAuthRequiredErrorExtend):
+                require_generation_payer(model, user)
+        with pytest.raises(WebAuthRequiredErrorExtend):
+            require_generation_payer(model, user)
 
+        sqlite_session.add(AppExtend(app_id=model.id, webapp_auth_enabled=False))
+        sqlite_session.commit()
+        assert require_generation_payer(model, user) is None
+        with monkeypatch.context() as scope:
 
-class TestChatApiWebAppAuthSwitch:
-    def test_webapp_bearer_does_not_bypass_console_login_gate(
-        self, app: Flask, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setattr("controllers.web.completion.is_end_login", lambda _end_user: None)
-        monkeypatch.setattr(WebAppAuthExtendService, "is_webapp_auth_enabled", lambda _app_id: True)
-        with app.test_request_context(
-            "/chat-messages", method="POST", json={}, headers={"Authorization": "Bearer webapp-access-token"}
-        ):
-            with pytest.raises(WebAuthRequiredErrorExtend):
-                ChatApi().post(_chat_app(), _end_user())
+            def unexpected_lookup(_app_id: str) -> bool:
+                raise AssertionError("Verified payers must not fall back to guest admission")
 
-    def test_anonymous_blocked_when_auth_enabled(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr("controllers.web.completion.is_end_login", lambda _end_user: None)
-        monkeypatch.setattr(WebAppAuthExtendService, "is_webapp_auth_enabled", lambda _app_id: True)
-
-        with app.test_request_context("/chat-messages", method="POST"):
-            with pytest.raises(WebAuthRequiredErrorExtend):
-                ChatApi().post(_chat_app(), _end_user())
-
-    @patch("controllers.web.completion.helper.compact_generate_response", return_value={"answer": "reply"})
-    @patch("controllers.web.completion.AppGenerateService.generate", return_value="response")
-    @patch("controllers.web.completion.web_ns")
-    def test_anonymous_allowed_when_auth_disabled(
-        self,
-        mock_ns: MagicMock,
-        mock_gen: MagicMock,
-        mock_compact: MagicMock,
-        app: Flask,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        monkeypatch.setattr("controllers.web.completion.is_end_login", lambda _end_user: None)
-        switch = MagicMock(return_value=False)
-        monkeypatch.setattr(WebAppAuthExtendService, "is_webapp_auth_enabled", switch)
-        mock_ns.payload = {"inputs": {}, "query": "hi"}
-
-        with app.test_request_context("/chat-messages", method="POST"):
-            result = ChatApi().post(_chat_app(), _end_user())
-
-        mock_compact.assert_called_once()
-        mock_gen.assert_called_once()
-        assert result == {"answer": "reply"}
-        switch.assert_called_once_with("app-1")
-        # 匿名放行时不做计费归因
-        assert "account_id" not in mock_gen.call_args.kwargs["args"]
-
-    @patch("controllers.web.completion.helper.compact_generate_response", return_value={"answer": "reply"})
-    @patch("controllers.web.completion.AppGenerateService.generate", return_value="response")
-    @patch("controllers.web.completion.web_ns")
-    def test_logged_in_skips_switch_lookup(
-        self,
-        mock_ns: MagicMock,
-        mock_gen: MagicMock,
-        mock_compact: MagicMock,
-        app: Flask,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        # conftest 已把 is_end_login 桩为已登录账户；这里仅验证开关查询被短路
-        switch = MagicMock(return_value=True)
-        monkeypatch.setattr(WebAppAuthExtendService, "is_webapp_auth_enabled", switch)
-        mock_ns.payload = {"inputs": {}, "query": "hi"}
-
-        with app.test_request_context("/chat-messages", method="POST"):
-            result = ChatApi().post(_chat_app(), _end_user())
-
-        mock_compact.assert_called_once()
-        mock_gen.assert_called_once()
-        assert result == {"answer": "reply"}
-        switch.assert_not_called()
-        # 已登录时保留计费归因
-        assert mock_gen.call_args.kwargs["args"]["account_id"] == "test-account-id"
-
-
-class TestWorkflowRunApiWebAppAuthSwitch:
-    def test_webapp_bearer_does_not_bypass_console_login_gate(
-        self, app: Flask, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setattr("controllers.web.workflow.is_end_login", lambda _end_user: None)
-        monkeypatch.setattr(WebAppAuthExtendService, "is_webapp_auth_enabled", lambda _app_id: True)
-        with app.test_request_context(
-            "/workflows/run", method="POST", json={}, headers={"Authorization": "Bearer webapp-access-token"}
-        ):
-            with pytest.raises(WebAuthRequiredErrorExtend):
-                WorkflowRunApi().post(_workflow_app(), _end_user())
-
-    def test_anonymous_blocked_when_auth_enabled(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr("controllers.web.workflow.is_end_login", lambda _end_user: None)
-        monkeypatch.setattr(WebAppAuthExtendService, "is_webapp_auth_enabled", lambda _app_id: True)
-
-        with app.test_request_context("/workflows/run", method="POST"):
-            with pytest.raises(WebAuthRequiredErrorExtend):
-                WorkflowRunApi().post(_workflow_app(), _end_user())
-
-    @patch("controllers.web.workflow.helper.compact_generate_response", return_value={"result": "ok"})
-    @patch("controllers.web.workflow.AppGenerateService.generate", return_value="response")
-    @patch("controllers.web.workflow.web_ns")
-    def test_anonymous_allowed_when_auth_disabled(
-        self,
-        mock_ns: MagicMock,
-        mock_gen: MagicMock,
-        mock_compact: MagicMock,
-        app: Flask,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        monkeypatch.setattr("controllers.web.workflow.is_end_login", lambda _end_user: None)
-        switch = MagicMock(return_value=False)
-        monkeypatch.setattr(WebAppAuthExtendService, "is_webapp_auth_enabled", switch)
-        mock_ns.payload = {"inputs": {}}
-
-        with app.test_request_context("/workflows/run", method="POST"):
-            result = WorkflowRunApi().post(_workflow_app(), _end_user())
-
-        mock_gen.assert_called_once()
-        mock_compact.assert_called_once()
-        assert result == {"result": "ok"}
-        switch.assert_called_once_with("app-1")
-
-
-@pytest.mark.parametrize(
-    "claims",
-    [None, {}, {"sub": "Web API Passport", "exp": 1, "user_id": "a"}, {"sub": "Console API Passport", "user_id": "a"}],
-)
-def test_workflow_console_actor_rejects_invalid_cookie(app: Flask, claims: dict[str, str | int] | None) -> None:
-    from flask import request
-
-    from services.webapp_console_identity_extend import get_console_account_extend
-
-    with (
-        app.test_request_context("/workflows/run", headers={"Authorization": "Bearer webapp-token"}),
-        patch("services.webapp_console_identity_extend.extract_console_cookie_token", return_value="cookie"),
-        patch("services.webapp_console_identity_extend.PassportService") as passport,
-        patch("services.webapp_console_identity_extend.AccountService.load_logged_in_account") as load,
-    ):
-        if claims is None:
-            passport.return_value.verify.side_effect = ValueError("expired")
-        else:
-            passport.return_value.verify.return_value = claims
-        assert get_console_account_extend(request, session=MagicMock()) is None
-        load.assert_not_called()
-
-
-@pytest.mark.parametrize("account_id", ["account-a", "account-b"])
-def test_workflow_console_actor_resolves_cookie_account(app: Flask, account_id: str) -> None:
-    from flask import request
-
-    from models.account import Account
-    from services.webapp_console_identity_extend import get_console_account_extend
-
-    account = Account(name="Actor", email="actor@example.com")
-    account.id = account_id
-    with (
-        app.test_request_context("/workflows/run"),
-        patch("services.webapp_console_identity_extend.extract_console_cookie_token", return_value="cookie"),
-        patch("services.webapp_console_identity_extend.PassportService") as passport,
-        patch("services.webapp_console_identity_extend.Session") as session,
-        patch(
-            "services.webapp_console_identity_extend.AccountService.load_logged_in_account", return_value=account
-        ) as load,
-    ):
-        passport.return_value.verify.return_value = {
-            "sub": "Console API Passport",
-            "exp": 123,
-            "user_id": account_id,
-        }
-        assert get_console_account_extend(request, session=MagicMock()) is account
-        load.assert_called_once_with(account_id=account_id, session=session.return_value.__enter__.return_value)
-
-
-def test_workflow_console_actor_does_not_use_bearer_without_cookie(app: Flask) -> None:
-    from flask import request
-
-    from services.webapp_console_identity_extend import get_console_account_extend
-
-    with (
-        app.test_request_context("/workflows/run", headers={"Authorization": "Bearer webapp-token"}),
-        patch("services.webapp_console_identity_extend.extract_console_cookie_token", return_value=None),
-        patch("services.webapp_console_identity_extend.PassportService") as passport,
-    ):
-        assert get_console_account_extend(request, session=MagicMock()) is None
-        passport.assert_not_called()
+            scope.setattr(application_service_graph.webapp_access, "requires_console_login", unexpected_lookup)
+            with admitted_webapp_actor(model.id, user.id, "payer"):
+                assert require_generation_payer(model, user) == "payer"
+                with admitted_webapp_actor(model.id, user.id, "exhausted"), pytest.raises(AccountNoMoneyErrorExtend):
+                    require_generation_payer(model, user)
+                assert require_generation_payer(model, user) == "payer"
+        assert require_generation_payer(model, user) is None

@@ -31,9 +31,9 @@ from services.casdoor_local_membership_service_extend import CasdoorLocalMembers
 from services.casdoor_login_account_service_extend import CasdoorLoginAccountService
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from test_casdoor_local_login_service_extend import config_factory, ready, run, seed
-from test_casdoor_local_login_service_extend import local as original_local
-from test_casdoor_local_login_service_extend import login_env as login_env
+from tests.unit_tests.services.test_casdoor_local_login_service_extend import config_factory, ready, run, seed
+from tests.unit_tests.services.test_casdoor_local_login_service_extend import local as original_local
+from tests.unit_tests.services.test_casdoor_local_login_service_extend import login_env as login_env
 
 local_fixture = original_local
 

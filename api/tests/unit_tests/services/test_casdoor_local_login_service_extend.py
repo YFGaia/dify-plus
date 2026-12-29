@@ -51,9 +51,9 @@ from services.casdoor_local_login_service_extend import CasdoorLocalLoginService
 from services.casdoor_local_membership_service_extend import CasdoorLocalMembershipService
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from test_casdoor_login_account_service_extend import counts, prepare, seed
-from test_casdoor_login_account_service_extend import env as original_env
-from test_leases import FakeRedisLua
+from tests.unit_tests.services.test_casdoor_login_account_service_extend import counts, prepare, seed
+from tests.unit_tests.services.test_casdoor_login_account_service_extend import env as original_env
+from tests.unit_tests.core.casdoor.test_leases import FakeRedisLua
 
 login_env = original_env
 
@@ -230,7 +230,7 @@ def test_original_preparation_cannot_be_substituted(local, kind):
     elif kind == "foreign":
         from services.casdoor_login_account_service_extend import CasdoorLoginAccountService
 
-        local.env = (*local.env[:3], CasdoorLoginAccountService(activation=local.env[3]._activation), *local.env[4:])
+        local.env = (*local.env[:3], CasdoorLoginAccountService(activation=local.env[3]._activation, lifecycle=local.env[3]._lifecycle), *local.env[4:])
     else:
         object.__setattr__(bundle[0], "_consumed", True)
     try:
@@ -412,7 +412,7 @@ def test_actual_f12_forced_postwrite_scan_with_original_new_uuid(local, monkeypa
     from uuid import uuid4
 
     from services.casdoor_login_account_service_extend import CasdoorLoginAccountService
-    from test_casdoor_login_account_service_extend import inputs
+    from tests.unit_tests.services.test_casdoor_login_account_service_extend import inputs
 
     plan, preflight = inputs(local.env)
     if kind == "gmail":

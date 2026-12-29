@@ -1,8 +1,8 @@
 """Independent mounted LOCAL lifecycle regressions using the frozen owner fixtures."""
 
 import sqlalchemy as sa
-import test_casdoor_identity_action_flow_extend as actions_owner
-import test_casdoor_local_lifecycle_flow_extend as lifecycle_owner
+import tests.unit_tests.services.test_casdoor_identity_action_flow_extend as actions_owner
+import tests.unit_tests.services.test_casdoor_local_lifecycle_flow_extend as lifecycle_owner
 
 from models.account import TenantAccountJoin, TenantAccountRole
 from models.casdoor_extend import (
@@ -16,7 +16,7 @@ from models.casdoor_extend import (
     CasdoorTerminationState,
 )
 
-pytest_plugins = ("test_casdoor_local_lifecycle_flow_extend",)
+pytest_plugins = ("tests.unit_tests.services.test_casdoor_local_lifecycle_flow_extend",)
 
 
 def test_final_original_refresh_get_revocation_rolls_back_mounted_release(lifecycle, monkeypatch):

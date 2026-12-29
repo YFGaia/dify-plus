@@ -6,10 +6,10 @@ from uuid import UUID
 
 import pytest
 import sqlalchemy as sa
-from test_casdoor_diagnostic_flow_extend import diagnostic as diagnostic
-from test_casdoor_identity_action_flow_extend import actions as actions
-from test_casdoor_identity_action_flow_extend import begin, complete, enable_unlink
-from test_casdoor_identity_action_flow_extend import send as action_send
+from tests.unit_tests.services.test_casdoor_diagnostic_flow_extend import diagnostic as diagnostic
+from tests.unit_tests.services.test_casdoor_identity_action_flow_extend import actions as actions
+from tests.unit_tests.services.test_casdoor_identity_action_flow_extend import begin, complete, enable_unlink
+from tests.unit_tests.services.test_casdoor_identity_action_flow_extend import send as action_send
 
 from core.casdoor.ownership import MembershipBackend, MembershipObservation, role_baseline_json, roles_fingerprint
 from libs.passport import PassportService
@@ -26,7 +26,7 @@ from models.casdoor_extend import (
 from repositories.casdoor_local_lifecycle_repository_extend import CasdoorLocalLifecycleRepository
 from services.casdoor_local_lifecycle_service_extend import _CONSUME_REVIEW
 
-pytest_plugins = ("test_casdoor_production_login_policy_extend",)
+pytest_plugins = ("tests.unit_tests.services.test_casdoor_production_login_policy_extend",)
 PATH = "/console/api/system-manage-extend/integration/casdoor/local-membership"
 
 

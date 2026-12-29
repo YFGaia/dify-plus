@@ -8,9 +8,11 @@ from typing import NotRequired, TypedDict, override
 
 import httpx
 import requests
-from pydantic import TypeAdapter, ValidationError
+from itsdangerous import BadData, URLSafeTimedSerializer
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
-from configs import dify_config  # Extend OAuto third-party login
+from configs import dify_config
+from constants.account_auth import LoginMode
 from core.helper.http_client_pooling import get_pooled_http_client
 from extensions.ext_database import db  # Extend OAuto third-party login
 from models.system_extend import SystemIntegrationClassify, SystemIntegrationExtend  # Extend OAuto third-party login
@@ -39,6 +41,33 @@ class OAuthState(TypedDict, total=False):
     timezone: str
     language: str
     redirect_url: str
+
+
+ACCOUNT_OAUTH_STATE_PREFIX = "account_oauth."
+ACCOUNT_OAUTH_STATE_MAX_AGE = 600
+
+
+class AccountOAuthState(BaseModel):
+    mode: LoginMode
+    provider: str
+    nonce: str
+    context: OAuthState
+
+
+def encode_account_oauth_state(state: AccountOAuthState) -> str:
+    serializer = URLSafeTimedSerializer(dify_config.SECRET_KEY, salt="account-oauth-login")
+    return ACCOUNT_OAUTH_STATE_PREFIX + serializer.dumps(state.model_dump(mode="json"))
+
+
+def decode_account_oauth_state(state: str) -> AccountOAuthState:
+    if not state.startswith(ACCOUNT_OAUTH_STATE_PREFIX):
+        raise ValueError("Invalid Account OAuth state.")
+    serializer = URLSafeTimedSerializer(dify_config.SECRET_KEY, salt="account-oauth-login")
+    try:
+        payload = serializer.loads(state.removeprefix(ACCOUNT_OAUTH_STATE_PREFIX), max_age=ACCOUNT_OAUTH_STATE_MAX_AGE)
+        return AccountOAuthState.model_validate(payload)
+    except (BadData, ValidationError) as exc:
+        raise ValueError("Invalid or expired Account OAuth state.") from exc
 
 
 class GitHubEmailRecord(TypedDict, total=False):
@@ -103,7 +132,7 @@ def decode_oauth_state(state: str | None) -> OAuthState:
         padded_state = state + "=" * (-len(state) % 4)
         raw_state = base64.urlsafe_b64decode(padded_state.encode("ascii")).decode("utf-8")
         return OAUTH_STATE_ADAPTER.validate_python(json.loads(raw_state))
-    except (binascii.Error, ValueError, UnicodeDecodeError, json.JSONDecodeError, ValidationError):
+    except (binascii.Error, ValueError):
         return {}
 
 
@@ -131,6 +160,7 @@ class OAuth:
         timezone: str | None = None,
         language: str | None = None,
         redirect_url: str | None = None,
+        state: str | None = None,
     ) -> str:
         raise NotImplementedError()
 
@@ -161,13 +191,14 @@ class GitHubOAuth(OAuth):
         timezone: str | None = None,
         language: str | None = None,
         redirect_url: str | None = None,
+        state: str | None = None,
     ) -> str:
         params = {
             "client_id": self.client_id,
             "redirect_uri": self.redirect_uri,
             "scope": "user:email",  # Request only basic user information
         }
-        state = encode_oauth_state(
+        state = state or encode_oauth_state(
             invite_token=invite_token,
             timezone=timezone,
             language=language,
@@ -264,6 +295,7 @@ class GoogleOAuth(OAuth):
         timezone: str | None = None,
         language: str | None = None,
         redirect_url: str | None = None,
+        state: str | None = None,
     ) -> str:
         params = {
             "client_id": self.client_id,
@@ -271,7 +303,7 @@ class GoogleOAuth(OAuth):
             "redirect_uri": self.redirect_uri,
             "scope": "openid email",
         }
-        state = encode_oauth_state(
+        state = state or encode_oauth_state(
             invite_token=invite_token,
             timezone=timezone,
             language=language,
@@ -434,6 +466,7 @@ class OaOAuth(OAuth):
         timezone: str | None = None,
         language: str | None = None,
         redirect_url: str | None = None,
+        state: str | None = None,
     ):
         auto2_conf = self.get_auto2_conf()
         integration = auto2_conf.get("integration")
@@ -447,10 +480,8 @@ class OaOAuth(OAuth):
             "client_id": integration.app_id,
             "scope": config.get("scope"),
         }
-        # 上游 1.14.2 起 callback 用 decode_oauth_state 解包 state（base64-JSON），
-        # 这里必须用 encode_oauth_state 编码，否则 invite_token 会在回调侧丢失；
-        # 1.16.0 起 state 里额外携带 redirect_url，callback 侧做同源校验后回跳
-        state = encode_oauth_state(
+        # Preserve signed, browser-bound state. Legacy direct callers may omit it.
+        state = state or encode_oauth_state(
             invite_token=invite_token, timezone=timezone, language=language, redirect_url=redirect_url
         )
         if state:
@@ -523,10 +554,10 @@ class OaOAuth(OAuth):
                 if response.status_code == 200:
                     return response.json()
                 elif response.status_code == 401:
-                    last_error = f"401 Unauthorized: {response.text}"
+                    last_error = "401 Unauthorized"
                     continue
                 else:
-                    last_error = f"HTTP {response.status_code}: {response.text}"
+                    last_error = f"HTTP {response.status_code}"
                     continue
 
             except requests.RequestException as e:
@@ -540,7 +571,6 @@ class OaOAuth(OAuth):
             raise requests.RequestException("Failed to get user info with any authentication format")
 
     def _transform_user_info(self, raw_info: dict) -> OAuthUserInfo:
-
         # 检查 raw_info 是否为空或为 None
         auto2_conf = self.get_auto2_conf()
         if not raw_info or not isinstance(raw_info, dict) or auto2_conf.get("integration") is None:
@@ -586,12 +616,12 @@ class OaOAuth(OAuth):
             email = raw_info.get("email")
 
         if not username:
-            raise ValueError("OAuth2返回用户数据格式不正确。请检查相关配置是否正确。响应信息为：" + str(raw_info))
+            raise ValueError("Missing OAuth2 user identifier")
 
         return OAuthUserInfo(
-            id=str(username) if username is not None else None,
-            name=str(name) if name is not None else None,
-            email=str(email) if email is not None else None,
+            id=str(username),
+            name=str(name) if name is not None else "",
+            email=str(email) if email is not None else "",
         )
 
 

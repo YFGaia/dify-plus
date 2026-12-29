@@ -38,7 +38,6 @@ from extensions.ext_database import db
 from libs.helper import extract_remote_ip
 from models.account import Account
 from models.system_extend import SystemIntegrationClassify, SystemIntegrationExtend
-from services.account_service import AccountService, RegisterService, TenantService
 from services.account_service_extend import TenantExtendService
 
 logger = logging.getLogger(__name__)
@@ -214,6 +213,8 @@ class DingTalkService:
         )
 
         dingTalkToken, err = cls.get_access_token()
+        if err:
+            return "", err
         responses = requests.post(
             f"https://oapi.dingtalk.com/topapi/v2/user/get?access_token={dingTalkToken}",
             json={"userid": userid},
@@ -248,18 +249,20 @@ class DingTalkService:
                     userid,
                 )
 
-        account: Account = db.session.query(Account).filter(Account.email == email).first()
+        from extensions.ext_application_services import application_services
+
+        services = application_services()
+        account = db.session.query(Account).filter(Account.email == email).first()
         if account is None:
             # registered user
             try:
                 # generate random password
                 new_password = secrets.token_urlsafe(16)
-                account = RegisterService.register(
+                account = services.accounts.lifecycle.register(
                     email=email,
                     name=username,
                     password=new_password,
                     language=dify_config.DEFAULT_LANGUAGE,
-                    session=db.session(),
                 )
             except EOFError as a:
                 return "", f"register user error: {str(a)}， info {json.loads(reqs)}"
@@ -272,11 +275,8 @@ class DingTalkService:
                     super_admin_tenant_id, account.id
                 )
                 if isCreate:
-                    # switch_tenant/login 自上游 1.16.0 起要求显式 session（keyword-only 无默认值），
-                    # 此处沿用模块的全局 db.session（经 db.session() 取实体 Session）
-                    TenantService.switch_tenant(account, super_admin_tenant_id, session=db.session())
-        # token jwt
-        token = AccountService.login(account, session=db.session(), ip_address=extract_remote_ip(request))
+                    services.workspaces.management.switch_membership(account.id, super_admin_tenant_id)
+        token = services.accounts.lifecycle.login(account.id, ip_address=extract_remote_ip(request))
         return token, ""
 
     @classmethod

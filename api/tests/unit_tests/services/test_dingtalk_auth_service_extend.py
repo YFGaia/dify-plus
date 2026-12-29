@@ -12,12 +12,11 @@ from unittest.mock import Mock
 
 import pytest
 import sqlalchemy as sa
-from sqlalchemy.orm import sessionmaker
 
 from models.account import Account, AccountIntegrate, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole
 from models.system_extend import SystemIntegrationExtend
 from models.system_management_scope_extend import SystemManagementScopeExtend
-from services.account_service import AccountService
+from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.dingtalk_auth_service_extend import DingTalkAuthError, DingTalkAuthService, DingTalkIdentity
 from services.system_manage_extend import _encrypt_blowfish
 
@@ -50,18 +49,8 @@ class MemoryRedis:
 
 
 @pytest.fixture
-def system(monkeypatch):
-    engine = sa.create_engine("sqlite://")
-    for table in (
-        Account.__table__,
-        Tenant.__table__,
-        TenantAccountJoin.__table__,
-        AccountIntegrate.__table__,
-        SystemManagementScopeExtend.__table__,
-    ):
-        table.create(engine)
-    SystemIntegrationExtend.__table__.create(engine)
-    factory = sessionmaker(engine, expire_on_commit=False)
+def system(monkeypatch, sqlite_session_factory, account_domain):
+    factory = sqlite_session_factory
     with factory.begin() as session:
         tenant = Tenant(name="Initialization")
         old = Tenant(name="Earlier imported workspace")
@@ -102,10 +91,9 @@ def system(monkeypatch):
         RBAC_ENABLED=False,
     )
     redis = MemoryRedis(lambda: clock[0])
-    service = DingTalkAuthService(session_factory=factory, redis=redis, settings=settings, clock=lambda: clock[0])
+    service = DingTalkAuthService(session_factory=factory, redis=redis, settings=settings, clock=lambda: clock[0], lifecycle=account_domain.accounts)
     monkeypatch.setattr("services.dingtalk_auth_service_extend.sensitive_redis_call", nullcontext)
     yield service, owner, tenant.id, factory, redis, clock
-    engine.dispose()
 
 
 def verify(system):
@@ -501,7 +489,6 @@ def test_registration_cancel_revision_change_and_expiry(system, monkeypatch):
 def test_existing_email_cannot_be_claimed_without_binding(system, monkeypatch):
     service, owner, *_ = system
     verify(system)
-    monkeypatch.setattr(AccountService, "prepare_account_creation", Mock(return_value=object()))
     with pytest.raises(DingTalkAuthError, match="binding_required"):
         service._login(
             service._snapshot(enabled=True), DingTalkIdentity("subject", owner.email, "Remote"), ip_address=None
@@ -519,7 +506,7 @@ def test_bound_login_cannot_restore_disabled_account_or_removed_membership(syste
         else:
             session.get(Account, owner.id).status = AccountStatus(change)
     issue = Mock()
-    monkeypatch.setattr(AccountService, "issue_token_pair", issue)
+    monkeypatch.setattr(service._sessions, "issue", issue)
     with pytest.raises(DingTalkAuthError, match="account_unavailable|workspace_membership_required"):
         service._login(
             service._snapshot(enabled=True), DingTalkIdentity("subject", owner.email, "Remote"), ip_address=None
@@ -533,7 +520,7 @@ def test_existing_owner_role_preserved_and_current_tenant_uses_anchor(system, mo
     with factory.begin() as session:
         service._bind(session, "subject", owner.id)
     issue = Mock(return_value="tokens")
-    monkeypatch.setattr(AccountService, "issue_token_pair", issue)
+    monkeypatch.setattr(service._sessions, "issue", issue)
     assert (
         service._login(
             service._snapshot(enabled=True), DingTalkIdentity("subject", owner.email, "Remote"), ip_address="127.0.0.1"
@@ -549,12 +536,12 @@ def test_existing_owner_role_preserved_and_current_tenant_uses_anchor(system, mo
 def test_diagnostic_binds_only_explicit_current_account_without_issuing_session(system, monkeypatch):
     service, owner, _, factory, *_ = system
     monkeypatch.setattr(service, "_redis", lambda operation: operation())
-    monkeypatch.setattr(AccountService, "resolve_refresh_token", lambda _token: owner.id)
+    monkeypatch.setattr(service._sessions, "resolve_refresh_token", lambda _token: owner.id)
     monkeypatch.setattr(
         service, "_identity", lambda _snapshot, _code: DingTalkIdentity("subject", owner.email, "Remote")
     )
     issue = Mock()
-    monkeypatch.setattr(AccountService, "issue_token_pair", issue)
+    monkeypatch.setattr(service._sessions, "issue", issue)
     _, state, cookie = service.authorization_start(
         account=owner, refresh_token="local-session", bind=True, server_ip="a"
     )
@@ -604,7 +591,7 @@ def test_registration_other_administrator_cannot_poll(system, monkeypatch):
 
 def test_diag_no_checkbox_does_not_bind_and_fresh_config_change_prevents_success(system, monkeypatch):
     service, owner, _, factory, *_ = system
-    monkeypatch.setattr(AccountService, "resolve_refresh_token", lambda _token: owner.id)
+    monkeypatch.setattr(service._sessions, "resolve_refresh_token", lambda _token: owner.id)
     monkeypatch.setattr(
         service, "_identity", lambda _snapshot, _code: DingTalkIdentity("subject", owner.email, "Remote")
     )
@@ -630,24 +617,13 @@ def test_diag_no_checkbox_does_not_bind_and_fresh_config_change_prevents_success
 def test_new_account_binding_member_and_quota_are_atomic(system, monkeypatch):
     from models.account_money_extend import AccountMoneyExtend
     from models.invitation_authority_extend import InvitationAuthorityLifecycleExtend
-    from services.account_service import SystemFeatureService, TenantService
 
     service, owner, tenant_id, factory, *_ = system
-    engine = factory.kw["bind"]
-    quota = AccountMoneyExtend.__table__.to_metadata(sa.MetaData())
-    for field in ("created_at", "updated_at"):
-        quota.c[field].server_default = sa.DefaultClause(sa.text("CURRENT_TIMESTAMP"))
-    quota.create(engine)
-    InvitationAuthorityLifecycleExtend.__table__.create(engine)
     verify(system)
-    monkeypatch.setattr(
-        SystemFeatureService, "get_license", lambda: SimpleNamespace(seats=SimpleNamespace(is_available=lambda: True))
-    )
-    monkeypatch.setattr("services.account_service.dify_config.DEPLOYMENT_EDITION", "SELF_HOSTED")
     issue = Mock(return_value="tokens")
-    monkeypatch.setattr(AccountService, "issue_token_pair", issue)
-    persist = TenantService.persist_tenant_member
-    monkeypatch.setattr(TenantService, "persist_tenant_member", Mock(side_effect=RuntimeError("member write failed")))
+    monkeypatch.setattr(service._sessions, "issue", issue)
+    persist = WorkspaceRepository.persist_tenant_member
+    monkeypatch.setattr(WorkspaceRepository, "persist_tenant_member", Mock(side_effect=RuntimeError("member write failed")))
     with pytest.raises(RuntimeError, match="member write failed"):
         service._login(
             service._snapshot(enabled=True), DingTalkIdentity("subject", "new@example.test", "New"), ip_address=None
@@ -657,7 +633,7 @@ def test_new_account_binding_member_and_quota_are_atomic(system, monkeypatch):
         assert session.scalar(sa.select(sa.func.count()).select_from(AccountIntegrate)) == 0
         assert session.scalar(sa.select(sa.func.count()).select_from(AccountMoneyExtend)) == 0
     issue.assert_not_called()
-    monkeypatch.setattr(TenantService, "persist_tenant_member", persist)
+    monkeypatch.setattr(WorkspaceRepository, "persist_tenant_member", persist)
     assert (
         service._login(
             service._snapshot(enabled=True), DingTalkIdentity("subject", "new@example.test", "New"), ip_address=None
@@ -674,6 +650,7 @@ def test_new_account_binding_member_and_quota_are_atomic(system, monkeypatch):
         assert join.role == TenantAccountRole.NORMAL
         assert join.current
         assert session.scalar(sa.select(AccountMoneyExtend.account_id)) == new.id
+        assert session.scalar(sa.select(InvitationAuthorityLifecycleExtend.account_id)) == new.id
 
 
 def test_identity_uses_enterprise_directory_email_and_rejects_subject_mismatch(system, monkeypatch):

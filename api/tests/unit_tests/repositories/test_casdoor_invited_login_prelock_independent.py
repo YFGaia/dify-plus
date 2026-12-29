@@ -14,10 +14,10 @@ from repositories.casdoor_login_scope_repository_extend import (
     CasdoorLoginScopeRepository,
 )
 from sqlalchemy.exc import OperationalError
-from test_casdoor_invited_login_prelock_repository_extend import PARENTS, capture, discover, locks, table
-from test_casdoor_invited_login_scope_repository_extend import configuration_factory
+from tests.unit_tests.repositories.test_casdoor_invited_login_prelock_repository_extend import PARENTS, capture, discover, locks, table
+from tests.unit_tests.repositories.test_casdoor_invited_login_scope_repository_extend import configuration_factory
 
-pytest_plugins = ("test_casdoor_invited_login_scope_repository_extend",)
+pytest_plugins = ("tests.unit_tests.repositories.test_casdoor_invited_login_scope_repository_extend",)
 
 
 def test_final_unlocked_projection_rejects_post_p3l_account_drift_without_late_locks(invited_scope_case, monkeypatch):

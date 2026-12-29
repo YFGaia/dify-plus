@@ -19,8 +19,8 @@ from repositories.invitation_authority_repository_extend import (
     InvitationAuthorityConflict,
     InvitationAuthorityRepository,
 )
-from services import account_service
-from services.account_service import TenantService
+from repositories.workspace.workspace_repository import WorkspaceRepository
+from services.workspace import gateways
 
 
 @pytest.fixture(autouse=True)
@@ -90,7 +90,7 @@ def test_existing_role_change_after_flush_uses_caller_root_and_preserves_lifecyc
         with monkeypatch.context() as guard:
             for name in ("begin", "begin_nested", "commit", "rollback", "close"):
                 guard.setattr(session, name, Mock(side_effect=AssertionError(name)))
-            result = TenantService.persist_tenant_member(s.tenant, s.account, session, new)
+            result = WorkspaceRepository.persist_tenant_member(s.tenant.id, s.account.id, session, new)
             assert not result.membership_created and result.join is original_join
             assert result.join.id == join_id and result.join.role == new and calls == [1]
             after = lifecycle(session, s)
@@ -106,7 +106,9 @@ def test_existing_role_change_after_flush_uses_caller_root_and_preserves_lifecyc
             assert session.get_transaction() is root
             with sqlite_session_factory() as observer:
                 assert join(observer, s).role == old and lifecycle(observer, s) == before
-            assert not TenantService.persist_tenant_member(s.tenant, s.account, session, new).membership_created
+            assert not WorkspaceRepository.persist_tenant_member(
+                s.tenant.id, s.account.id, session, new
+            ).membership_created
             assert calls == [1] and lifecycle(session, s) == after
         getattr(session, finish)()
         with sqlite_session_factory() as observer:
@@ -131,7 +133,7 @@ def test_same_role_reentry_never_emits_any_event_even_at_max_epoch(sqlite_sessio
         event = Mock(side_effect=AssertionError("same role emits no event"))
         monkeypatch.setattr(InvitationAuthorityRepository, "record_membership_creation", event)
         monkeypatch.setattr(InvitationAuthorityRepository, "record_membership_role_change", event)
-        result = TenantService.persist_tenant_member(s.tenant, s.account, session, role)
+        result = WorkspaceRepository.persist_tenant_member(s.tenant.id, s.account.id, session, role)
         assert not result.membership_created and result.join.role == role
         session.commit()
         with sqlite_session_factory() as observer:
@@ -156,7 +158,7 @@ def test_new_join_emits_only_creation_and_reactivates_by_existing_contract(sqlit
         role_event = Mock(side_effect=AssertionError("new Join must not emit role change"))
         monkeypatch.setattr(InvitationAuthorityRepository, "record_membership_creation", creation)
         monkeypatch.setattr(InvitationAuthorityRepository, "record_membership_role_change", role_event)
-        result = TenantService.persist_tenant_member(s.tenant, s.account, session, "admin")
+        result = WorkspaceRepository.persist_tenant_member(s.tenant.id, s.account.id, session, "admin")
         assert result.membership_created and calls == [1]
         session.commit()
         with sqlite_session_factory() as observer:
@@ -205,7 +207,7 @@ def test_lifecycle_failure_after_role_flush_escapes_and_caller_rolls_back(sqlite
                     raise RuntimeError("lifecycle_write_failed")
 
         monkeypatch.setattr(InvitationAuthorityRepository, "record_membership_role_change", event)
-        sa.event.listen(session, "after_commit", lambda _: commits.append(1))
+        sa.event.listen(sqlite_session_factory, "after_commit", lambda _: commits.append(1))
         engine = session.get_bind()
         sa.event.listen(engine, "after_cursor_execute", observed)
         expected = (
@@ -219,7 +221,7 @@ def test_lifecycle_failure_after_role_flush_escapes_and_caller_rolls_back(sqlite
         )
         try:
             with pytest.raises(expected):
-                TenantService.persist_tenant_member(s.tenant, s.account, session, "admin")
+                WorkspaceRepository.persist_tenant_member(s.tenant.id, s.account.id, session, "admin")
             assert calls == [1] and commits == []
             assert writes[0].startswith("UPDATE tenant_account_joins")
         finally:
@@ -255,7 +257,7 @@ def test_join_flush_failure_never_reaches_role_event(sqlite_session_factory, mon
 
         monkeypatch.setattr(session, "flush", fail_role_flush)
         with pytest.raises(RuntimeError, match="join_flush_failed"):
-            TenantService.persist_tenant_member(s.tenant, s.account, session, "admin")
+            WorkspaceRepository.persist_tenant_member(s.tenant.id, s.account.id, session, "admin")
         session.rollback()
         event.assert_not_called()
         assert join(session, s).role is TenantAccountRole.NORMAL and lifecycle(session, s) == before
@@ -304,7 +306,7 @@ def test_actual_role_update_fences_prior_issuance_and_consumption_replay(sqlite_
         if consumed:
             issued = authority.record_consumption(session, receipt_json=receipt)
         session.commit()
-        TenantService.persist_tenant_member(s.tenant, s.account, session, "admin")
+        WorkspaceRepository.persist_tenant_member(s.tenant.id, s.account.id, session, "admin")
         session.commit()
         with pytest.raises(InvitationAuthorityConflict, match="invitation_lifecycle_conflict"):
             authority.record_consumption(session, receipt_json=receipt)
@@ -327,7 +329,7 @@ def test_p3e_local_seam_delegates_exact_session_without_changing_cas_contract(sq
 
 @pytest.mark.parametrize("fail_cache", [False, True])
 def test_public_update_commits_before_cache_and_never_queues_creation_task(
-    sqlite_session_factory, monkeypatch, config_overrides, fail_cache
+    application_service_graph, sqlite_session_factory, monkeypatch, config_overrides, fail_cache
 ):
     import tasks.initialize_created_app_rbac_access_task as tasks
 
@@ -335,7 +337,7 @@ def test_public_update_commits_before_cache_and_never_queues_creation_task(
     with sqlite_session_factory() as session:
         s = seed(session, "active")
         order = []
-        sa.event.listen(session, "after_commit", lambda _: order.append("commit"))
+        sa.event.listen(sqlite_session_factory, "after_commit", lambda _: order.append("commit"))
 
         def cache(*_args):
             assert order == ["commit"]
@@ -346,16 +348,23 @@ def test_public_update_commits_before_cache_and_never_queues_creation_task(
             if fail_cache:
                 raise RuntimeError("cache_failed_after_commit")
 
-        monkeypatch.setattr(account_service.BillingService, "clean_billing_info_cache", Mock(side_effect=cache))
+        monkeypatch.setattr(gateways.BillingService, "clean_billing_info_cache", Mock(side_effect=cache))
         task = Mock(side_effect=AssertionError("existing member must not queue creation task"))
         monkeypatch.setattr(tasks.sync_joined_workspace_member_rbac_access_task, "delay", task)
+        update = dict(
+            workspace_id=s.tenant.id,
+            account_id=s.account.id,
+            email=s.account.email,
+            role=TenantAccountRole.ADMIN,
+            operator_account_id=None,
+        )
         if fail_cache:
             with pytest.raises(RuntimeError, match="cache_failed_after_commit"):
-                TenantService.create_tenant_member(s.tenant, s.account, session, "admin")
+                application_service_graph.workspaces.members.join_member(**update)
             session.rollback()
         else:
-            result = TenantService.create_tenant_member(s.tenant, s.account, session, "admin")
-            assert result.role is TenantAccountRole.ADMIN
+            result = application_service_graph.workspaces.members.join_member(**update)
+            assert result.role == TenantAccountRole.ADMIN
         assert order == ["commit", "cache"]
         task.assert_not_called()
         with sqlite_session_factory() as observer:

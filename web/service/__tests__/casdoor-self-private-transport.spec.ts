@@ -1,5 +1,6 @@
-import { Request as NativeRequest } from 'next/dist/compiled/@edge-runtime/primitives/fetch'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { createDeferred } from '@/test/deferred'
+import { TestRequest } from '@/test/request'
 
 const sentinel = 'synthetic-private-raw-identity@example.test'
 const selfPath = '/console/api/account/casdoor-identity'
@@ -16,11 +17,11 @@ async function loadOwners(prefix: string | (() => string) = '/console/api') {
       return typeof prefix === 'function' ? prefix() : prefix
     },
   }))
-  const client = await import('../console')
+  const client = await import('@/service/console')
   // oxlint-disable-next-line no-restricted-imports -- Exercise the original private catch boundary and its error identity.
-  const base = await import('../base')
-  const refresh = await import('../refresh-token')
-  const { toast: activeToast } = await import('@langgenius/dify-ui/toast')
+  const base = await import('@/service/base')
+  const refresh = await import('@/service/refresh-token')
+  const { toast: activeToast } = await import('@/app/notifications')
   return {
     ...client,
     ...base,
@@ -32,7 +33,7 @@ async function loadOwners(prefix: string | (() => string) = '/console/api') {
 beforeEach(() => {
   vi.clearAllMocks()
   vi.useFakeTimers()
-  vi.stubGlobal('Request', NativeRequest)
+  vi.stubGlobal('Request', TestRequest)
   const values = new Map<string, string>()
   vi.stubGlobal('localStorage', {
     getItem: vi.fn((key: string) => values.get(key) ?? null),
@@ -150,9 +151,11 @@ describe('private Casdoor self original transport', () => {
       vi.spyOn(Response.prototype, 'json').mockImplementation(() => {
         throw error
       })
-    await expect(
-      consoleClient.account.casdoorIdentity.get({}, { context: { silent: false } }),
-    ).rejects.toBeDefined()
+    const errorResult = await consoleClient.account.casdoorIdentity
+      .get({}, { context: { silent: false } })
+      .catch((cause: unknown) => cause)
+    const { isErrorHandled } = await import('@/service/handled-error')
+    expect(isErrorHandled(errorResult)).toBe(true)
     expect(fetch).toHaveBeenCalledTimes(fault === 'refresh-sync-fetch' ? 2 : 1)
     expect(log).not.toHaveBeenCalled()
     expect(notification).not.toHaveBeenCalled()
@@ -188,7 +191,7 @@ describe('private Casdoor self original transport', () => {
     expect(notification).not.toHaveBeenCalled()
   })
 
-  it('retains non-self HTTP notification and default cache', async () => {
+  it('leaves ordinary HTTP errors for the shared query notification and keeps default cache', async () => {
     const requests: Request[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       requests.push(new Request(input, init))
@@ -196,8 +199,11 @@ describe('private Casdoor self original transport', () => {
     })
     const { consoleClient, notification } = await loadOwners()
     const log = vi.spyOn(console, 'error').mockImplementation(() => {})
-    await expect(consoleClient.account.profile.get()).rejects.toBeDefined()
-    expect(notification).toHaveBeenCalledExactlyOnceWith(sentinel)
+    const error = await consoleClient.account.profile.get().catch((cause: unknown) => cause)
+    expect(error).toMatchObject({ status: 503, message: sentinel })
+    const { isErrorHandled } = await import('@/service/handled-error')
+    expect(isErrorHandled(error)).toBe(false)
+    expect(notification).not.toHaveBeenCalled()
     expect(log).toHaveBeenCalledTimes(1)
     expect(requests[0]!.cache).toBe('default')
   })
@@ -214,7 +220,6 @@ const mismatches = [
   'not-request',
   'not-compat',
   'public',
-  'marketplace',
 ] as const
 
 describe('private self original base catch scope', () => {
@@ -224,8 +229,8 @@ describe('private self original base catch scope', () => {
       const { request } = await loadOwners()
       const error = new Error(sentinel)
       const log = vi.spyOn(console, 'error').mockImplementation(() => {})
-      vi.spyOn(globalThis, 'fetch').mockResolvedValue(unauthorized())
-      vi.spyOn(Response.prototype, 'json').mockImplementation(() => {
+      const { registerRequestGuard } = await import('@/service/request-guard')
+      registerRequestGuard(() => {
         throw error
       })
       const exact = new URL(selfPath, window.location.origin).href
@@ -249,14 +254,10 @@ describe('private self original base catch scope', () => {
             variant === 'not-request' ? ({ url: exact, method: 'GET' } as Request) : original,
           silent: true,
           isPublicAPI: variant === 'public',
-          isMarketplaceAPI: variant === 'marketplace',
         },
       ).catch((caught: unknown) => caught)
-      if (variant !== 'not-request') expect(rejection).toBe(error)
-      // Invalid Request reaches the fetcher's own validation; all other stimuli reach the original outer catch.
-      if (variant === 'not-request') expect(log).not.toHaveBeenCalled()
-      else if (variant === 'exact') expect(log).not.toHaveBeenCalled()
-      else expect(log).toHaveBeenCalledExactlyOnceWith(error)
+      expect(rejection).toBe(error)
+      expect(log.mock.calls).toEqual(variant === 'exact' ? [] : [[error]])
     },
   )
 })
@@ -296,8 +297,9 @@ describe('original refresh independently classifies originating request', () => 
           ? ({ url: exact, method: 'GET' } as Request)
           : new Request(target, { method: variant === 'method' ? 'POST' : 'GET' })
     await expect(refreshAccessTokenOrReLogin(100000, original)).rejects.toBe(error)
-    if (variant === 'exact' || variant === 'normalized-prefix') expect(log).not.toHaveBeenCalled()
-    else expect(log).toHaveBeenCalledExactlyOnceWith(error)
+    expect(log.mock.calls).toEqual(
+      ['exact', 'normalized-prefix'].includes(variant) ? [] : [[error]],
+    )
     expect(localStorage.removeItem).toHaveBeenCalledWith('is_other_tab_refreshing')
     expect(localStorage.removeItem).toHaveBeenCalledWith('last_refresh_time')
   })
@@ -339,19 +341,19 @@ describe('private refresh cleanup rejection ownership', () => {
       const original = new Request(new URL(selfPath, window.location.origin))
       const cleanupError = new Error(`${sentinel}-timeout-cleanup`)
       const log = vi.spyOn(console, 'error').mockImplementation(() => {})
-      const response = Promise.withResolvers<Response>()
+      const response = createDeferred<Response>()
       vi.spyOn(globalThis, 'fetch').mockReturnValue(response.promise)
       const pending = refreshAccessTokenOrReLogin(1000, original)
-      const rejection = state === 'pending' ? expect(pending).rejects.toBe(cleanupError) : undefined
+      const outcome = pending.catch((error: unknown) => error)
       if (state === 'settled') {
         response.resolve(jsonResponse({}))
-        await expect(pending).resolves.toBeUndefined()
+        await outcome
       }
       vi.spyOn(localStorage, 'removeItem').mockImplementation(() => {
         throw cleanupError
       })
       await expect(vi.advanceTimersByTimeAsync(1000)).resolves.toBeDefined()
-      await rejection
+      expect(await outcome).toBe(state === 'pending' ? cleanupError : undefined)
       expect(log).not.toHaveBeenCalled()
       expect(localStorage.removeItem).toHaveBeenCalledWith('is_other_tab_refreshing')
     },

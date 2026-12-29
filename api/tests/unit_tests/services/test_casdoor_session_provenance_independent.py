@@ -3,9 +3,9 @@
 from http.cookies import SimpleCookie
 
 from libs.token import _real_cookie_name
-from test_casdoor_session_provenance_extend import mounted_get, mounted_normal_login
+from tests.unit_tests.services.test_casdoor_session_provenance_extend import mounted_get, mounted_normal_login
 
-pytest_plugins = ("test_casdoor_session_provenance_extend",)
+pytest_plugins = ("tests.unit_tests.services.test_casdoor_session_provenance_extend",)
 
 
 def _install_original_redis(d):

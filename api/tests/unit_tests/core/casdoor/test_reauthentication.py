@@ -11,7 +11,7 @@ from core.casdoor.crypto import CertificateTrustStore
 from core.casdoor.errors import CasdoorErrorCode
 from core.casdoor.reauthentication import RecentAuthTimeObservation, verify_recent_auth_time
 from cryptography.hazmat.primitives.asymmetric import rsa
-from test_claims import APP, CLIENT, ISSUER, NONCE, NOW, ORG, START, certificate, id_claims, sign
+from tests.unit_tests.core.casdoor.test_claims import APP, CLIENT, ISSUER, NONCE, NOW, ORG, START, certificate, id_claims, sign
 
 PRIVATE = "private-reauth-claim-marker"
 

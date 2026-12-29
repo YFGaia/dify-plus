@@ -1,10 +1,11 @@
 """Instance configuration authority stays bound to installation data, not names."""
 
 import importlib.util
+from contextlib import nullcontext
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from uuid import uuid4
 
 import pytest
@@ -17,6 +18,10 @@ from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, Te
 from models.base import Base
 from models.model import DifySetup
 from models.system_management_scope_extend import SystemManagementScopeExtend
+from repositories.installation_state_repository import InstallationStateRepository
+from services.account.contracts import SetupInput
+from services.account.service import AccountSetupProvisioner
+from services.setup_service import SetupAlreadyCompletedError, SetupService
 from services.system_management_access_service_extend import (
     SystemManagementAccessService as Access,
 )
@@ -217,41 +222,16 @@ def test_setup_record_uses_actual_created_workspace_and_refuses_rebinding(storag
             Access.record_initialization(actor, session=session)
 
 
-def test_register_setup_persists_real_created_workspace_with_setup_record(storage):
-    from services.account_service import RegisterService
-
-    factory, _ = storage
-    with factory.begin() as session:
-        session.execute(sa.delete(SystemManagementScopeExtend))
-        session.execute(sa.delete(DifySetup))
-        session.execute(sa.delete(TenantAccountJoin))
-        session.execute(sa.delete(Account))
-        session.execute(sa.delete(Tenant))
-
-    def create_account(*, session, **kwargs):
-        account = Account(name=kwargs["name"], email=kwargs["email"])
-        session.add(account)
-        session.commit()
-        return account
-
-    def create_workspace(*, account, session, **_kwargs):
-        tenant = Tenant(name="Never inferred from this name")
-        session.add(tenant)
-        session.flush()
-        session.add(
-            TenantAccountJoin(account_id=account.id, tenant_id=tenant.id, role=TenantAccountRole.OWNER, current=False)
-        )
-        session.flush()
-        account.set_tenant_id_with_session(tenant.id, session=session)
-        session.commit()
-
-    with (
-        patch("services.account_service.AccountService.create_account", side_effect=create_account),
-        patch("services.account_service.TenantService.create_owner_tenant_if_not_exist", side_effect=create_workspace),
-        patch("services.account_service.CommunityTelemetryService.report_install"),
-    ):
-        with factory() as session:
-            RegisterService.setup("new@example.test", "New owner", "synthetic", "127.0.0.1", "en-US", session=session)
+def test_register_setup_persists_real_created_workspace_with_setup_record(account_domain, sqlite_session_factory):
+    factory = sqlite_session_factory
+    provisioner = AccountSetupProvisioner(
+        accounts=account_domain.accounts,
+        workspaces=account_domain.provisioning,
+        installation=InstallationStateRepository(factory),
+        credential_keys=Mock(),
+        telemetry=Mock(),
+    )
+    provisioner.provision(SetupInput("new@example.test", "New owner", "Synthetic123!", "127.0.0.1", "en-US"))
     with factory() as session:
         scope = session.get(SystemManagementScopeExtend, "initialization")
         tenant = session.scalar(sa.select(Tenant))
@@ -274,13 +254,15 @@ def test_anchor_deletion_cannot_dynamically_promote_other_workspace(storage):
 
 
 def test_setup_rejects_existing_installation_before_writes_and_preserves_anchor(storage):
-    from services.account_service import RegisterService
-
     factory, (_, first_id, _, _, _) = storage
-    with factory() as session, patch("services.account_service.AccountService.create_account") as create_account:
-        with pytest.raises(ValueError, match="already initialized"):
-            RegisterService.setup("new@example.test", "Other", "synthetic", "127.0.0.1", "en-US", session=session)
-        create_account.assert_not_called()
+    provisioner = Mock(spec=AccountSetupProvisioner)
+    lock = Mock()
+    lock.acquire.return_value = nullcontext()
+    service = SetupService(state=InstallationStateRepository(factory), accounts=provisioner, lock=lock, setup_required=True)
+    with pytest.raises(SetupAlreadyCompletedError):
+        service.initialize(SetupInput("new@example.test", "Other", "Synthetic123!", "127.0.0.1", "en-US"), initialization_validated=True)
+    provisioner.provision.assert_not_called()
+    with factory() as session:
         assert session.get(SystemManagementScopeExtend, "initialization").tenant_id == first_id
         assert session.scalar(sa.select(sa.func.count()).select_from(Account)) == 1
         assert session.scalar(sa.select(sa.func.count()).select_from(Tenant)) == 2

@@ -47,9 +47,9 @@ from repositories.casdoor_invitation_operation_repository_extend import (
     operation_idempotency_key,
 )
 from repositories.invitation_authority_repository_extend import InvitationAuthorityRepository
-from services import account_adapters
+from services.account import adapters as account_adapters
 from services.account_activation_service import AccountActivationService
-from services.account_adapters import RedisInvitationTokenStore
+from services.account.adapters import RedisInvitationTokenStore
 from services.casdoor_invitation_operation_service_extend import CasdoorInvitationOperationService
 from services.casdoor_invited_login_account_service_extend import CasdoorInvitedLoginAccountService
 from services.entities.account_activation_entities import AccountSetup, InvitationLookup
@@ -175,6 +175,8 @@ def operation_case(sqlite_session_factory):
     effects = [Mock() for _ in range(4)]
     effects[1].get_freeze_type.return_value = None
     activation = AccountActivationService(
+        invitation_admission=Mock(),
+        capacity=Mock(),
         tokens=store,
         accounts=SQLAlchemyAccountActivationRepository(factory),
         workspace_policy=effects[0],

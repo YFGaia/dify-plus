@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Callable, Sequence, Set
 
 from flask_login import current_user
 from sqlalchemy import String, and_, cast, func, select
@@ -11,19 +12,19 @@ from models.model import (
     Conversation,
     InstalledApp,
     RecommendedApp,
-    Tag,
-    TagBinding,
 )
 from models.model_extend import AppStatisticsExtend  # Extend: App Center
+from repositories.installed_app_repository import published_installed_app_filter
 from services.account_service_extend import TenantExtendService
-from services.installed_app_service import InstalledAppService
 
 logger = logging.getLogger(__name__)
 
 
 class RecommendedAppService:
     @classmethod
-    def installed_app_list(cls, tenant_id: str) -> dict:
+    def installed_app_list(
+        cls, tenant_id: str, *, visible_app_ids: Callable[[Sequence[str]], Set[str]] | None = None
+    ) -> dict:
         """List published workspace installations, even before their first use.
 
         Usage statistics are optional ranking data. Older/imported apps can lack
@@ -46,21 +47,19 @@ class RecommendedAppService:
                 ),
             )
             .outerjoin(usage, App.id == usage.c.app_id)
-            .where(App.tenant_id == tenant_id, InstalledAppService.published_app_filter())
+            .where(App.tenant_id == tenant_id, published_installed_app_filter())
             .order_by(func.coalesce(usage.c.number, 0).desc(), App.id.asc(), InstalledApp.id.asc())
         ).all()
+        if visible_app_ids is not None:
+            allowed = visible_app_ids([app.id for app, _ in apps])
+            apps = [row for row in apps if row[0].id in allowed]
         categories = set()
         recommended_apps_result = []
 
         for app, installed_app in apps:
-            classList = list(app.tags_with_session(session=db.session))
+            names = [tag.name for tag in app.tags_with_session(session=db.session)] or ["未分类"]
             description = app.description
             config = app.app_model_config_with_session(session=db.session)
-            # Extend: start Handle apps without tags
-            if len(classList) == 0:
-                # Create a simple object with name attribute for "未分类" category
-                classList.append(type("Tag", (), {"name": "未分类"})())
-            # Extend: stop Handle apps without tags
             if (
                 len(description) == 0
                 and config is not None
@@ -68,10 +67,9 @@ class RecommendedAppService:
                 and len(config.pre_prompt) > 0
             ):
                 description = config.pre_prompt
-            for i in classList:
-                category = i.name
-                if i.name != "未分类":
-                    categories.add(i.name)
+            for category in names:
+                if category != "未分类":
+                    categories.add(category)
                 recommended_apps_result.append(
                     {
                         "id": installed_app.id,
@@ -94,10 +92,10 @@ class RecommendedAppService:
                         "is_listed": True,
                     }
                 )
-        categories = sorted(categories, reverse=True)
-        categories.insert(len(categories), "未分类")
-        # -------------- stop: add category to categories ---------------
-        return {"recommended_apps": recommended_apps_result, "categories": categories}  # add category to categories
+        return {
+            "recommended_apps": recommended_apps_result,
+            "categories": [*sorted(categories, reverse=True), "未分类"],
+        }
 
     @classmethod
     def delete_sync_recommended_app(cls, app: str):
@@ -125,17 +123,19 @@ class RecommendedAppService:
         if super_admin_id != current_user.id:
             return ""
         try:
-            # query application information
-            appInfo: App = db.session.query(App).filter(App.id == app).first()
-            appInfo.is_public = True
-            db.session.commit()
-            recommendedApp = db.session.query(RecommendedApp).filter(RecommendedApp.app_id == app).first()
-            if recommendedApp is None:
+            # Lock the admitted app so concurrent syncs cannot both create a recommendation.
+            app_info = db.session.scalar(
+                select(App).where(App.id == app, App.tenant_id == current_user.current_tenant_id).with_for_update()
+            )
+            if app_info is None:
+                return ""
+            app_info.is_public = True
+            recommended_app = db.session.query(RecommendedApp).filter(RecommendedApp.app_id == app).first()
+            if recommended_app is None:
                 language_prefix = "zh-Hans"
                 if current_user and current_user.interface_language:
                     language_prefix = current_user.interface_language
-                # unable to find creation
-                recommendedApp = RecommendedApp(
+                recommended_app = RecommendedApp(
                     app_id=app,
                     position=0,
                     copyright="",
@@ -145,21 +145,14 @@ class RecommendedAppService:
                     privacy_policy="",
                     language=language_prefix,
                     custom_disclaimer="",
-                    description=appInfo.description,
+                    description=app_info.description,
                 )
-                # insert statement
-                db.session.add(recommendedApp)
-                db.session.commit()
+                db.session.add(recommended_app)
             # derive categories from the app's current tags and overwrite the JSON column
-            bindings = db.session.query(TagBinding).filter(TagBinding.target_id == appInfo.id).all()
-            tag_ids = [binding.tag_id for binding in bindings]
-            categories: list[str] = []
-            if tag_ids:
-                tags = db.session.query(Tag).filter(Tag.id.in_(tag_ids)).all()
-                categories = sorted({tag.name.strip() for tag in tags if tag.name and tag.name.strip()})
-            recommendedApp.categories = categories
+            tags = app_info.tags_with_session(session=db.session)
+            recommended_app.categories = sorted({tag.name.strip() for tag in tags if tag.name and tag.name.strip()})
             db.session.commit()
-            return recommendedApp.id
+            return recommended_app.id
         except Exception:
             # 保持历史行为：同步失败（含非 App 的 tag target）静默返回空串，不打断 tag 解绑等主流程
             logger.exception("sync_recommended_app failed, app_id=%s", app)

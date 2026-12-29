@@ -1,10 +1,10 @@
 import type {
-  CasdoorConfiguration,
+  CasdoorConfigurationInput,
   CasdoorSaveConfigurationPayload,
   CasdoorSaveConfigurationPayloadWritable,
-} from './generated/api/console/system-manage-extend/types.gen'
+} from './generated/api/console/system-manage-extend/types.gen.ts'
 import { describe, expect, it } from 'vite-plus/test'
-import { contractLoaders } from './generated/api/console/orpc.gen'
+import { contractLoaders } from './generated/api/console/orpc.gen.ts'
 import {
   zCasdoorConfigurationResponse,
   zCasdoorRevisionResponse,
@@ -13,10 +13,10 @@ import {
   zPostSystemManageExtendIntegrationCasdoorClearSecretBody,
   zPostSystemManageExtendIntegrationCasdoorValidateResponse,
   zPutSystemManageExtendIntegrationCasdoorBody,
-} from './generated/api/console/system-manage-extend/zod.gen'
+} from './generated/api/console/system-manage-extend/zod.gen.ts'
 
 const revisionId = '11111111-1111-4111-8111-111111111111'
-const configuration: CasdoorConfiguration = {
+const configuration: CasdoorConfigurationInput = {
   application: 'independent-app',
   backend_api_url: 'https://casdoor.example.test',
   browser_frontend_url: 'https://casdoor.example.test',

@@ -1,9 +1,6 @@
 import json
-from typing import Any, cast
 
-from flask import request
 from flask_restx import Resource
-from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 # Extend: 记忆上下文功能
@@ -13,6 +10,7 @@ from controllers.common.rbac import PlainApp, RBACCheck
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.common.session import with_session
 from controllers.console import console_ns
+from controllers.console.app.model_config_payload import AppModelConfigPayload
 from controllers.console.app.wraps import get_app_model
 from controllers.console.wraps import (
     RBACPermission,
@@ -34,49 +32,7 @@ from models.model import App, AppMode, AppModelConfig
 from models.model_extend import AppExtend  # Extend: 记忆上下文功能
 from services.app_model_config_service import AppModelConfigService
 
-# Extend: 记忆上下文功能
-
-
-class ModelConfigRequest(BaseModel):
-    provider: str | None = Field(default=None, description="Model provider")
-    model: str | None = Field(default=None, description="Model name")
-    configs: dict[str, Any] | None = Field(
-        default=None,
-        description="Model configuration parameters",
-    )
-    opening_statement: str | None = Field(default=None, description="Opening statement")
-    suggested_questions: list[str] | None = Field(default=None, description="Suggested questions")
-    more_like_this: dict[str, Any] | None = Field(
-        default=None,
-        description="More like this configuration",
-    )
-    speech_to_text: dict[str, Any] | None = Field(
-        default=None,
-        description="Speech to text configuration",
-    )
-    text_to_speech: dict[str, Any] | None = Field(
-        default=None,
-        description="Text to speech configuration",
-    )
-    retrieval_model: dict[str, Any] | None = Field(
-        default=None,
-        description="Retrieval model configuration",
-    )
-    tools: list[dict[str, Any]] | None = Field(
-        default=None,
-        description="Available tools",
-    )
-    dataset_configs: dict[str, Any] | None = Field(
-        default=None,
-        description="Dataset configurations",
-    )
-    agent_mode: dict[str, Any] | None = Field(
-        default=None,
-        description="Agent mode configuration",
-    )
-
-
-register_schema_models(console_ns, ModelConfigRequest)
+register_schema_models(console_ns, AppModelConfigPayload)
 register_response_schema_models(console_ns, SimpleResultResponse)
 
 
@@ -85,7 +41,7 @@ class ModelConfigResource(Resource):
     @console_ns.doc("update_app_model_config")
     @console_ns.doc(description="Update application model configuration")
     @console_ns.doc(params={"app_id": "Application ID"})
-    @console_ns.expect(console_ns.models[ModelConfigRequest.__name__])
+    @console_ns.expect(console_ns.models[AppModelConfigPayload.__name__])
     @console_ns.response(
         200,
         "Model configuration updated successfully",
@@ -104,10 +60,11 @@ class ModelConfigResource(Resource):
     @get_app_model(mode=[AppMode.AGENT_CHAT, AppMode.CHAT, AppMode.COMPLETION])
     def post(self, session: Session, current_tenant_id: str, current_user_id: str, app_model: App):
         """Modify the app model config and dataset joins in one request transaction."""
-        # validate config
+        payload = AppModelConfigPayload.model_validate(console_ns.payload or {})
         model_configuration = AppModelConfigService.validate_configuration(
             tenant_id=current_tenant_id,
-            config=cast(dict, request.json),
+            # Preserve omission so feature validators retain their existing defaults.
+            config=payload.model_dump(exclude_unset=True, exclude={"retention_number"}),
             app_mode=AppMode.value_of(app_model.mode),
             session=session,
         )
@@ -124,13 +81,12 @@ class ModelConfigResource(Resource):
         is_agent = app_model.mode == AppMode.AGENT_CHAT or app_model.is_agent_with_session(session=session)
 
         # Extend: 记忆上下文功能 - Start（改用 with_session 注入的 session，与模型配置写入同事务提交）
-        config = request.json
         if app_model.mode == AppMode.CHAT.value or is_agent:
-            retention_number = int(config.get("retention_number", dify_config.DEFAULT_NUMBER_CONTEXT))
-            # 循环移除相关键
+            retention_number = (
+                payload.retention_number if payload.retention_number is not None else dify_config.DEFAULT_NUMBER_CONTEXT
+            )
             redis_client.delete(f"retention_number_{app_model.id}")
             app_extend = session.query(AppExtend).filter(AppExtend.app_id == app_model.id).first()
-            # appExtend is not None
             if app_extend is None:
                 session.add(AppExtend(app_id=app_model.id, retention_number=retention_number))
             else:

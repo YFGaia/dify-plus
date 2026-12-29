@@ -7,6 +7,7 @@ from decimal import Decimal
 from unittest.mock import Mock
 
 import pytest
+from services.account_errors import AccountEmailDomainSuspendedError
 from sqlalchemy import event, func, select
 from sqlalchemy.exc import IntegrityError
 
@@ -15,7 +16,6 @@ from models.account_money_extend import AccountMoneyExtend
 from repositories.account_activation_repository import SQLAlchemyAccountActivationRepository
 from services.account_activation_service import (
     AccountActivationService,
-    EmailDomainSuspendedError,
     FrozenAccountError,
     InvalidAccountInitializationError,
 )
@@ -27,6 +27,8 @@ def _service(factory):
     tokens, policy, eligibility, cache, sync = effects
     eligibility.get_freeze_type.return_value = None
     service = AccountActivationService(
+        invitation_admission=Mock(),
+        capacity=Mock(),
         tokens=tokens,
         accounts=SQLAlchemyAccountActivationRepository(factory),
         workspace_policy=policy,
@@ -184,7 +186,7 @@ def test_malformed_observations_reject_before_freeze(overrides, sqlite_session, 
 
 
 @pytest.mark.parametrize(
-    ("freeze", "error"), [("email_domain_suspended", EmailDomainSuspendedError), ("other-freeze", FrozenAccountError)]
+    ("freeze", "error"), [("email_domain_suspended", AccountEmailDomainSuspendedError), ("other-freeze", FrozenAccountError)]
 )
 @pytest.mark.parametrize("initialized", [False, True])
 def test_both_paths_use_original_freeze_classification(

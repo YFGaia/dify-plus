@@ -3,10 +3,10 @@
 import pytest
 from models.casdoor_extend import CasdoorValidationKind, CasdoorValidationStatus
 from repositories.casdoor_validation_repository_extend import CasdoorValidationRepository
-from test_casdoor_diagnostic_flow_extend import assert_source_unchanged, send
-from test_casdoor_diagnostic_flow_extend import begin, complete, counts, rows
+from tests.unit_tests.services.test_casdoor_diagnostic_flow_extend import assert_source_unchanged, send
+from tests.unit_tests.services.test_casdoor_diagnostic_flow_extend import begin, complete, counts, rows
 
-pytest_plugins = ("test_casdoor_diagnostic_flow_extend",)
+pytest_plugins = ("tests.unit_tests.services.test_casdoor_diagnostic_flow_extend",)
 
 
 @pytest.mark.parametrize("failure", ["revoked", "redis_read_failed"])

@@ -1,7 +1,7 @@
 import type { GetLoginConfigResponse } from '@dify/contracts/api/console/login-config/types.gen'
 import type { GetSystemFeaturesResponse } from '@dify/contracts/api/console/system-features/types.gen'
 import { zGetLoginConfigResponse } from '@dify/contracts/api/console/login-config/zod.gen'
-import { parseSystemFeaturesSnapshot } from './snapshot'
+import { parseSystemFeaturesSnapshot, requiredSystemFeatureFields } from './snapshot'
 
 export type LoginConfigExtend = Pick<
   GetLoginConfigResponse,
@@ -25,10 +25,10 @@ export const defaultSystemFeaturesExtendFields: LoginConfigExtend = {
   rmb_to_usd_rate: 7.26,
 }
 
-export const parseLoginConfig = (response: unknown): GetLoginConfigResponse => {
-  parseSystemFeaturesSnapshot(response)
-  return zGetLoginConfigResponse.parse(response)
-}
+const loginConfigResponse = zGetLoginConfigResponse.extend(requiredSystemFeatureFields)
+
+export const parseLoginConfig = (response: unknown): GetLoginConfigResponse =>
+  loginConfigResponse.parse(response)
 
 export function asSystemFeaturesExtend(
   features: GetSystemFeaturesResponse,

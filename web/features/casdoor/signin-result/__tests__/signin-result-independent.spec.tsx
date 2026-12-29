@@ -1,9 +1,9 @@
 import { focusManager, onlineManager } from '@tanstack/react-query'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
-import { Request as NativeRequest } from 'next/dist/compiled/@edge-runtime/primitives/fetch'
 import { StrictMode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import en from '@/i18n/en-US/extend.json'
+import en from '@/i18n/locales/en-US/extend.json'
+import { TestRequest } from '@/test/request'
 
 const handoff = 'A'.repeat(43)
 const path = '/portal/signin/casdoor-result'
@@ -12,7 +12,7 @@ const copy = (key: keyof typeof en) => en[key]
 const response = (body: unknown) =>
   new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
 
-async function loadFeatureWithRejectedAuthLoader() {
+async function loadFeatureWithRejectedTransport() {
   vi.resetModules()
   vi.doMock('@/config', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@/config')>()),
@@ -28,22 +28,13 @@ async function loadFeatureWithRejectedAuthLoader() {
     return createReactI18nextMock(en)
   })
   vi.doMock('@/service/refresh-token', () => ({ refreshAccessTokenOrReLogin: vi.fn() }))
-  const loaderCalls = vi.fn()
-  vi.doMock('@dify/contracts/api/console/orpc.gen', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('@dify/contracts/api/console/orpc.gen')>()
-    return {
-      ...actual,
-      contractLoaders: {
-        ...actual.contractLoaders,
-        auth: async () => {
-          loaderCalls()
-          throw new Error(`synthetic loader failure ${sensitive}`)
-        },
-      },
-    }
-  })
+  // boundary: a request can fail before the transport reaches fetch.
+  const { consoleBrowserLink } = await import('@/service/console/browser')
+  const dispatchCalls = vi
+    .spyOn(consoleBrowserLink, 'call')
+    .mockRejectedValue(new Error(`synthetic transport failure ${sensitive}`))
   const feature = await import('..')
-  return { ...feature, loaderCalls }
+  return { ...feature, dispatchCalls }
 }
 
 function setURL(url: string) {
@@ -52,7 +43,7 @@ function setURL(url: string) {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  vi.stubGlobal('Request', NativeRequest)
+  vi.stubGlobal('Request', TestRequest)
   setURL(`${path}?handoff=${handoff}`)
 })
 
@@ -66,7 +57,6 @@ afterEach(() => {
     '@/utils/client',
     'react-i18next',
     '@/service/refresh-token',
-    '@dify/contracts/api/console/orpc.gen',
   ])
     vi.doUnmock(name)
   focusManager.setFocused(undefined)
@@ -74,10 +64,10 @@ afterEach(() => {
 })
 
 describe('independent one-use Casdoor sign-in result behavior', () => {
-  it('keeps an actual generated auth-loader failure private and does not replay it under StrictMode', async () => {
+  it('keeps an pre-dispatch failure private and does not replay it under StrictMode', async () => {
     const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(response({}))
     const log = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const { CasdoorSigninResult, loaderCalls } = await loadFeatureWithRejectedAuthLoader()
+    const { CasdoorSigninResult, dispatchCalls } = await loadFeatureWithRejectedTransport()
     const view = render(
       <StrictMode>
         <CasdoorSigninResult />
@@ -86,7 +76,7 @@ describe('independent one-use Casdoor sign-in result behavior', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent(copy('casdoorSigninResult.generic'))
     expect(screen.queryByText(new RegExp(sensitive))).not.toBeInTheDocument()
-    expect(loaderCalls).toHaveBeenCalledTimes(1)
+    expect(dispatchCalls).toHaveBeenCalledTimes(1)
     expect(fetch).not.toHaveBeenCalled()
     expect(log).not.toHaveBeenCalled()
 
@@ -103,7 +93,7 @@ describe('independent one-use Casdoor sign-in result behavior', () => {
     onlineManager.setOnline(false)
     onlineManager.setOnline(true)
 
-    expect(loaderCalls).toHaveBeenCalledTimes(1)
+    expect(dispatchCalls).toHaveBeenCalledTimes(1)
     expect(fetch).not.toHaveBeenCalled()
     expect(screen.queryByText(new RegExp(sensitive))).not.toBeInTheDocument()
     expect(log).not.toHaveBeenCalled()
@@ -114,7 +104,7 @@ describe('independent one-use Casdoor sign-in result behavior', () => {
       `${path}?handoff=${handoff}&code=authorization_pending&correlation_id=12345678-abcd-4123-8123-123456789abc&email=${encodeURIComponent(sensitive)}#${encodeURIComponent(sensitive)}`,
     )
     const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(response({}))
-    const { CasdoorSigninResult, loaderCalls } = await loadFeatureWithRejectedAuthLoader()
+    const { CasdoorSigninResult, dispatchCalls } = await loadFeatureWithRejectedTransport()
     render(<CasdoorSigninResult />)
 
     expect(await screen.findByRole('alert')).toHaveTextContent(copy('casdoorSigninResult.expired'))
@@ -123,7 +113,7 @@ describe('independent one-use Casdoor sign-in result behavior', () => {
     expect(
       screen.getByRole('link', { name: copy('casdoorSigninResult.freshSignin') }),
     ).toHaveAttribute('href', '/portal/signin')
-    expect(loaderCalls).not.toHaveBeenCalled()
+    expect(dispatchCalls).not.toHaveBeenCalled()
     expect(fetch).not.toHaveBeenCalled()
   })
 })

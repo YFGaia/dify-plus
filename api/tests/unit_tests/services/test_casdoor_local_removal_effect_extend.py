@@ -6,6 +6,8 @@ from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import event, select
+
 from enums import DeploymentEdition
 from models.account import (
     Account,
@@ -23,14 +25,13 @@ from models.casdoor_extend import (
 )
 from models.dataset import Dataset
 from models.model import App
-from services import account_service
-from services.account_service import AccountService, TenantService
-from services.errors.account import (
+from repositories.workspace.workspace_repository import WorkspaceMemberRemovalRepository
+from services.errors.base import NoPermissionError
+from services.errors.workspace import (
     CannotOperateSelfError,
     MemberNotInTenantError,
-    NoPermissionError,
 )
-from sqlalchemy import event, select
+from services.workspace import gateways
 
 
 @pytest.fixture(autouse=True)
@@ -116,8 +117,8 @@ def snapshot(session, model):
 
 
 def invoke_helper(session, state):
-    TenantService._persist_member_removal_effect(
-        state.tenant, state.member.id, state.join, state.owner.id, session=session
+    WorkspaceMemberRemovalRepository.persist_member_removal_effect(
+        state.tenant.id, state.member.id, state.join, state.owner.id, session=session, actor_account_id=state.owner.id
     )
 
 
@@ -201,23 +202,17 @@ def test_failure_rolls_back_whole_original_effect(sqlite_session_factory, failur
 )
 @pytest.mark.parametrize("remote", [False, True])
 def test_public_preserves_policy_owner_resolution_and_postcommit_order(
-    sqlite_session_factory, monkeypatch, config_overrides, edition, remote
+    sqlite_session_factory, monkeypatch, config_overrides, edition, remote, account_domain
 ):
     config_overrides(DEPLOYMENT_EDITION=edition, RBAC_ENABLED=remote)
     with sqlite_session_factory() as session:
         state = seed(session)
         calls = []
-        event.listen(session, "after_commit", lambda _: calls.append("commit"))
-        if remote:
-            monkeypatch.setattr(
-                AccountService, "get_workspace_permission_keys", Mock(return_value={"workspace.member.manage"})
-            )
-            monkeypatch.setattr(AccountService, "is_rbac_workspace_owner", Mock(return_value=False))
-            # Deliberately distinct from the LOCAL owner; prove the remote owner result is used.
-            owner_id = str(uuid4())
-            monkeypatch.setattr(AccountService, "get_rbac_workspace_owner_account_id", Mock(return_value=owner_id))
-        else:
-            owner_id = state.owner.id
+        event.listen(sqlite_session_factory, "after_commit", lambda _: calls.append("commit"))
+        account_domain.access.rbac_enabled = remote
+        gateway = gateways.DeploymentWorkspaceMemberAccessGateway(invitations=Mock())
+        account_domain.access.member_removed.side_effect = gateway.member_removed
+        owner_id = state.owner.id
 
         def observed(label):
             def effect(*args, **kwargs):
@@ -230,19 +225,22 @@ def test_public_preserves_policy_owner_resolution_and_postcommit_order(
 
             return effect
 
-        monkeypatch.setattr(account_service.BillingService, "clean_billing_info_cache", observed("billing"))
+        monkeypatch.setattr(gateways.BillingService, "clean_billing_info_cache", observed("billing"))
         monkeypatch.setattr(
             "services.enterprise.account_deletion_sync.sync_workspace_member_removal", observed("enterprise")
         )
-        monkeypatch.setattr(account_service.RBACService.MemberRoles, "delete_rbac_bindings", observed("rbac"))
-        TenantService.remove_member_from_tenant(state.tenant, state.member, state.owner, session=session)
+        monkeypatch.setattr(gateways.RBACService.MemberRoles, "delete_rbac_bindings", observed("rbac"))
+        account_domain.members.remove(state.tenant.id, state.member.id, state.owner.id)
+        if remote:
+            account_domain.access.permission_keys.assert_called_once_with(state.tenant.id, state.owner.id)
+            account_domain.access.is_owner.assert_called_once_with(state.tenant.id, state.owner.id, state.member.id)
         expected = ["commit"] + (["billing"] if edition == DeploymentEdition.CLOUD else []) + ["enterprise"]
         assert calls == expected + (["rbac"] if remote else [])
         assert session.get(Account, state.member.id) is not None
 
 
 @pytest.mark.parametrize("case", ["self", "no_permission", "admin_removes_owner", "missing_member", "missing_owner"])
-def test_public_original_denials_write_nothing(sqlite_session_factory, case):
+def test_public_original_denials_write_nothing(sqlite_session_factory, case, account_domain):
     with sqlite_session_factory() as session:
         state = seed(session)
         target, operator = state.member, state.owner
@@ -265,18 +263,18 @@ def test_public_original_denials_write_nothing(sqlite_session_factory, case):
         models = (Account, TenantAccountJoin, App, Dataset)
         before = {model: snapshot(session, model) for model in models}
         with pytest.raises(error):
-            TenantService.remove_member_from_tenant(state.tenant, target, operator, session=session)
+            account_domain.members.remove(state.tenant.id, target.id, operator.id)
         assert not session.new and not session.dirty and not session.deleted
         for model in models:
             assert snapshot(session, model) == before[model]
 
 
-def test_public_accepts_original_detached_account_and_tenant_contract(sqlite_session_factory):
+def test_public_removes_member_by_id_with_detached_account_and_tenant(sqlite_session_factory, account_domain):
     with sqlite_session_factory() as session:
         state = seed(session)
         session.expunge(state.tenant)
         session.expunge(state.member)
-        TenantService.remove_member_from_tenant(state.tenant, state.member, state.owner, session=session)
+        account_domain.members.remove(state.tenant.id, state.member.id, state.owner.id)
     with sqlite_session_factory() as observer:
         assert observer.get(TenantAccountJoin, state.join.id) is None
         assert observer.get(Account, state.member.id) is not None

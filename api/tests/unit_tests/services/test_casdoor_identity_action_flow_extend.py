@@ -21,12 +21,12 @@ from models.casdoor_extend import (
     CasdoorIdentityExtend,
 )
 from services.account_password_hasher import DefaultAccountPasswordHasher
-from test_casdoor_diagnostic_flow_extend import assert_source_unchanged
-from test_casdoor_diagnostic_flow_extend import diagnostic as diagnostic
-from test_casdoor_local_http_service_extend import counts
-from test_claims import sign as real_sign
+from tests.unit_tests.services.test_casdoor_diagnostic_flow_extend import assert_source_unchanged
+from tests.unit_tests.services.test_casdoor_diagnostic_flow_extend import diagnostic as diagnostic
+from tests.unit_tests.services.test_casdoor_local_http_service_extend import counts
+from tests.unit_tests.core.casdoor.test_claims import sign as real_sign
 
-pytest_plugins = ("test_casdoor_production_login_policy_extend",)
+pytest_plugins = ("tests.unit_tests.services.test_casdoor_production_login_policy_extend",)
 IDENTITY = "/console/api/account/casdoor-identity"
 
 
@@ -172,7 +172,7 @@ def auth_time(monkeypatch, *, offset=0, missing=False):
             claims = claims | {"auth_time": datetime.now(UTC).timestamp() + offset}
         return real_sign(key, claims)
 
-    monkeypatch.setattr("test_casdoor_local_http_service_extend.sign", sign)
+    monkeypatch.setattr("tests.unit_tests.services.test_casdoor_local_http_service_extend.sign", sign)
 
 
 def enable_unlink(d, monkeypatch):

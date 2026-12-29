@@ -6,10 +6,10 @@ import logging
 import pytest
 from controllers.console.auth import casdoor_extend as transport
 from core.casdoor import auth_transactions as auth
-from test_casdoor_local_http_extend import PREFIX, assert_fixed, begin, callback, cookie, old_cookies
-from test_casdoor_restricted_result_service_extend import role_wire
+from tests.unit_tests.controllers.console.auth.test_casdoor_local_http_extend import PREFIX, assert_fixed, begin, callback, cookie, old_cookies
+from tests.unit_tests.services.test_casdoor_restricted_result_service_extend import role_wire
 
-pytest_plugins = ("test_casdoor_local_http_extend",)
+pytest_plugins = ("tests.unit_tests.controllers.console.auth.test_casdoor_local_http_extend",)
 
 
 @pytest.fixture

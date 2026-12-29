@@ -6,13 +6,14 @@ import {
 } from '@tanstack/react-query'
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { Request as NativeRequest } from 'next/dist/compiled/@edge-runtime/primitives/fetch'
 import { StrictMode } from 'react'
 import { renderToString } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import en from '@/i18n/en-US/extend.json'
-import zh from '@/i18n/zh-Hans/extend.json'
+import en from '@/i18n/locales/en-US/extend.json'
+import zh from '@/i18n/locales/zh-Hans/extend.json'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
+import { createDeferred } from '@/test/deferred'
+import { TestRequest } from '@/test/request'
 
 const handoff = 'A'.repeat(43)
 const path = '/portal/signin/casdoor-result'
@@ -24,7 +25,7 @@ const response = (body: unknown, status = 200) =>
     status,
     headers: { 'content-type': 'application/json' },
   })
-const deferred = () => Promise.withResolvers<void>()
+const deferred = () => createDeferred<void>()
 
 async function loadFeature(
   delay?: { entered: ReturnType<typeof deferred>; release: ReturnType<typeof deferred> },
@@ -46,27 +47,19 @@ async function loadFeature(
     return createReactI18nextMock(en)
   })
   vi.doMock('@/service/refresh-token', () => ({ refreshAccessTokenOrReLogin: vi.fn() }))
-  const loaderCalls = vi.fn()
-  vi.doMock('@dify/contracts/api/console/orpc.gen', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('@dify/contracts/api/console/orpc.gen')>()
-    return {
-      ...actual,
-      contractLoaders: {
-        ...actual.contractLoaders,
-        auth: async () => {
-          loaderCalls()
-          if (delay) {
-            delay.entered.resolve()
-            await delay.release.promise
-          }
-          return actual.contractLoaders.auth()
-        },
-      },
+  // boundary: delay dispatch before the SPA transport validates the live handoff URL.
+  const { consoleBrowserLink } = await import('@/service/console/browser')
+  const dispatch = consoleBrowserLink.call.bind(consoleBrowserLink)
+  const dispatchCalls = vi.spyOn(consoleBrowserLink, 'call').mockImplementation(async (...args) => {
+    if (delay) {
+      delay.entered.resolve()
+      await delay.release.promise
     }
+    return dispatch(...args)
   })
   const feature = await import('..')
   const refresh = await import('@/service/refresh-token')
-  return { ...feature, refresh: refresh.refreshAccessTokenOrReLogin, loaderCalls }
+  return { ...feature, refresh: refresh.refreshAccessTokenOrReLogin, dispatchCalls }
 }
 
 function setURL(suffix = `?handoff=${handoff}#synthetic-fragment`) {
@@ -75,7 +68,7 @@ function setURL(suffix = `?handoff=${handoff}#synthetic-fragment`) {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  vi.stubGlobal('Request', NativeRequest)
+  vi.stubGlobal('Request', TestRequest)
   setURL()
 })
 
@@ -91,10 +84,8 @@ afterEach(async () => {
     '@/utils/client',
     'react-i18next',
     '@/service/refresh-token',
-    '@dify/contracts/api/console/orpc.gen',
-    '@/i18n-config/server',
-    'server-only',
-    '@/app/signin/_header',
+    '@/i18n/translation',
+    '@/app/components/auth-shell/header',
   ])
     vi.doUnmock(name)
   focusManager.setFocused(undefined)
@@ -210,11 +201,11 @@ describe('one-use Casdoor result page with native Console transport', () => {
   ])('does not call the native operation for invalid input %s', async (suffix) => {
     setURL(suffix)
     const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(response(payload))
-    const { CasdoorSigninResult, loaderCalls } = await loadFeature()
+    const { CasdoorSigninResult, dispatchCalls } = await loadFeature()
     render(<CasdoorSigninResult />)
     expect(await screen.findByRole('alert')).toHaveTextContent(copy('casdoorSigninResult.expired'))
     expect(fetch).not.toHaveBeenCalled()
-    expect(loaderCalls).not.toHaveBeenCalled()
+    expect(dispatchCalls).not.toHaveBeenCalled()
     expect(screen.queryByText(/Correlation ID/)).not.toBeInTheDocument()
   })
 
@@ -230,24 +221,22 @@ describe('one-use Casdoor result page with native Console transport', () => {
   it('does not consume during server rendering, metadata generation or repeated route render preparation', async () => {
     const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(response(payload))
     await loadFeature()
-    vi.doMock('server-only', () => ({}))
-    vi.doMock('@/i18n-config/server', async () => {
+    vi.doMock('@/i18n/translation', async () => {
       const { withSelectorKey } = await import('@/test/i18n-mock')
       return {
-        getLocaleOnServer: async () => 'en-US',
         getTranslation: async () => ({
           t: withSelectorKey((key) => en[key as keyof typeof en], 'extend'),
         }),
       }
     })
-    const { default: Page, generateMetadata } = await import('@/app/signin/casdoor-result/page')
+    const { default: Page, generateMetadata } =
+      await import('@/app/(auth)/signin/casdoor-result/page')
     expect(await generateMetadata()).toEqual({
       title: copy('casdoorSigninResult.title'),
       referrer: 'no-referrer',
     })
     expect(renderToString(<Page />)).toContain(copy('casdoorSigninResult.loading'))
     expect(renderToString(<Page />)).not.toContain(handoff)
-    expect(Page().props).toEqual({})
     expect(fetch).not.toHaveBeenCalled()
     expect(window.location.search).toBe(`?handoff=${handoff}`)
   })
@@ -263,7 +252,7 @@ describe('one-use Casdoor result page with native Console transport', () => {
   })
 
   it.each(['unmount', 'changed handle', 'changed pathname', 'extra query', 'replace failure'])(
-    'rechecks the live owner after the actual lazy loader: %s',
+    'rechecks the live owner before transport dispatch: %s',
     async (mode) => {
       const delay = { entered: deferred(), release: deferred() }
       const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(response(payload))
@@ -287,16 +276,17 @@ describe('one-use Casdoor result page with native Console transport', () => {
       await act(async () => {
         delay.release.resolve()
       })
-      if (mode !== 'unmount')
-        expect(await screen.findByRole('alert')).toHaveTextContent(
-          copy('casdoorSigninResult.generic'),
-        )
+      await waitFor(() =>
+        expect(screen.queryByRole('alert')?.textContent).toBe(
+          mode === 'unmount' ? undefined : copy('casdoorSigninResult.generic'),
+        ),
+      )
       expect(fetch).not.toHaveBeenCalled()
       expect(log).not.toHaveBeenCalled()
     },
   )
 
-  it('allows only the live remount to dispatch when the previous owner unmounted during the lazy loader', async () => {
+  it('allows only the live remount to dispatch when the previous owner unmounted before dispatch', async () => {
     const delay = { entered: deferred(), release: deferred() }
     const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(response(payload))
     const { CasdoorSigninResult } = await loadFeature(delay)
@@ -340,7 +330,7 @@ describe('one-use Casdoor result page with native Console transport', () => {
   })
 
   it('does not abort a dispatched request or reconsume after unmount and a fresh mount', async () => {
-    const reply = Promise.withResolvers<Response>()
+    const reply = createDeferred<Response>()
     let signal: AbortSignal | undefined
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
       signal = new Request(input).signal
@@ -362,7 +352,7 @@ describe('one-use Casdoor result page with native Console transport', () => {
   })
 
   it('keeps one command across real locale changes and rerenders while pending and after settlement', async () => {
-    const reply = Promise.withResolvers<Response>()
+    const reply = createDeferred<Response>()
     const fetch = vi.spyOn(globalThis, 'fetch').mockReturnValue(reply.promise)
     const { CasdoorSigninResult } = await loadFeature(undefined, true)
     const { createInstance } = await import('i18next')
@@ -447,8 +437,10 @@ describe('one-use Casdoor result page with native Console transport', () => {
     const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(response(payload))
     const { CasdoorSigninResult } = await loadFeature()
     // The unrelated branding/menu boundary is outside this page; its main-owning layout is real.
-    vi.doMock('@/app/signin/_header', () => ({ default: () => <header>Brand</header> }))
-    const { default: Layout } = await import('@/app/signin/layout')
+    vi.doMock('@/app/components/auth-shell/header', () => ({
+      default: () => <header>Brand</header>,
+    }))
+    const { default: Layout } = await import('@/app/(auth)/layout')
     const { systemFeaturesQueryOptions } = await import('@/features/system-features/client')
     const queryClient = new QueryClient()
     const options = systemFeaturesQueryOptions()

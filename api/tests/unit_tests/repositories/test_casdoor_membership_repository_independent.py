@@ -15,6 +15,8 @@ from core.casdoor.ownership import (
     OwnershipDecision,
     RolesKnowledge,
 )
+from models.casdoor_extend import CasdoorAuditExtend
+from models.invitation_authority_extend import InvitationAuthorityLifecycleExtend
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
 from models.casdoor_extend import (
     CasdoorConfigRevisionExtend,
@@ -33,7 +35,7 @@ from repositories.casdoor_membership_repository_extend import (
     CasdoorMembershipRepository,
     NewMembershipPreparation,
 )
-from services.account_service import TenantService
+from repositories.workspace.workspace_repository import WorkspaceRepository
 from sqlalchemy.dialects import mysql, postgresql
 from sqlalchemy.orm import Session
 
@@ -60,6 +62,8 @@ def world():
         CasdoorConfigRevisionExtend,
         CasdoorIdentityExtend,
         CasdoorManagedMembershipExtend,
+        CasdoorAuditExtend,
+        InvitationAuthorityLifecycleExtend,
     )
     for model in tables:
         model.__table__.create(engine)
@@ -152,7 +156,7 @@ def world():
 
 
 def make_join_and_receipt(world, role="normal"):
-    return TenantService.persist_tenant_member(world.workspace, world.account, world.session, role)
+    return WorkspaceRepository.persist_tenant_member(world.workspace.id, world.account.id, world.session, role)
 
 
 def test_clean_local_fallback_registers_exact_pending_scope_and_rolls_back_as_unit(world):
@@ -417,7 +421,7 @@ def test_legacy_join_after_prepare_false_receipt_must_escape_and_rollback_role_c
         world.session.add(legacy)
     with pytest.raises(CasdoorMembershipConflict), world.session.begin():
         token = world.repository.prepare_new(world.version, world.target, backend=MembershipBackend.LOCAL)
-        receipt = TenantService.persist_tenant_member(world.other_workspace, world.account, world.session, "normal")
+        receipt = WorkspaceRepository.persist_tenant_member(world.other_workspace.id, world.account.id, world.session, "normal")
         assert receipt.membership_created is False
         assert legacy.role is TenantAccountRole.NORMAL
         world.repository.register_new(token, receipt)

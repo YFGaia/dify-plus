@@ -25,9 +25,9 @@ from models.casdoor_extend import (
 from models.invitation_authority_extend import InvitationAuthorityIssuanceExtend as Issuance
 from models.invitation_authority_extend import InvitationAuthorityLifecycleExtend as Lifecycle
 from repositories.invitation_authority_repository_extend import InvitationAuthorityRepository
-from services import account_adapters as adapters
+from services.account import adapters
+from services.account.adapters import RedisInvitationTokenStore
 from services.account_activation_service import AccountActivationService
-from services.account_adapters import RedisInvitationTokenStore
 from services.entities.account_activation_entities import (
     InvitationConsumptionRecovery,
     InvitationConsumptionRecoveryStore,
@@ -226,7 +226,7 @@ def recover(store, durable, **kwargs):
 
 
 def service(store):
-    deps = [Mock() for _ in range(5)]
+    deps = [Mock() for _ in range(7)]
     result = AccountActivationService(
         tokens=store,
         accounts=deps[0],
@@ -234,11 +234,13 @@ def service(store):
         eligibility=deps[2],
         membership_cache=deps[3],
         member_access_sync=deps[4],
+        invitation_admission=deps[5],
+        capacity=deps[6],
     )
     return result, deps
 
 
-@pytest.mark.parametrize("topology", ["standalone", "ssl", "sentinel", "sentinel_ssl", "cluster"])
+@pytest.mark.parametrize("topology", ["default", "standalone", "ssl", "sentinel", "sentinel_ssl", "cluster"])
 def test_fresh_store_exact_durable_facts_confirm_read_only(durable, sqlite_session_factory, monkeypatch, topology):
     store, wire, pool = harness(durable, monkeypatch, topology=topology)
     before = dict(wire.entries)

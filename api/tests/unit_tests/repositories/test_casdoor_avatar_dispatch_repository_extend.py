@@ -19,9 +19,9 @@ from models.casdoor_extend import CasdoorSyncIntentExtend as Intent
 from repositories.casdoor_avatar_repository_extend import CasdoorAvatarConflict
 from sqlalchemy.dialects import mysql, postgresql
 from sqlalchemy.orm import Session
-from test_casdoor_avatar_attempt_extend import avatar_fixture, snapshot, storage_fixture
-from test_casdoor_avatar_attempt_extend import worker as original_worker
-from test_casdoor_profile_repository_extend import NOW
+from tests.unit_tests.repositories.test_casdoor_avatar_attempt_extend import avatar_fixture, snapshot, storage_fixture
+from tests.unit_tests.repositories.test_casdoor_avatar_attempt_extend import worker as original_worker
+from tests.unit_tests.repositories.test_casdoor_profile_repository_extend import NOW
 
 from tests.unit_tests.extensions.test_casdoor_avatar_task_composition_extend import (
     composed as original_composed,

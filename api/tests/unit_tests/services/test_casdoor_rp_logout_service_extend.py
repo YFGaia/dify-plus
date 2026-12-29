@@ -38,13 +38,13 @@ from services.casdoor_rp_logout_service_extend import (
     RPLogoutTokenSnapshot,
 )
 from services.casdoor_session_service_extend import CasdoorSessionService, SessionProvenanceSeed
-from test_auth_transactions import FakeRedis
-from test_casdoor_local_http_service_extend import begin, complete
-from test_claims import sign
+from tests.unit_tests.core.casdoor.test_auth_transactions import FakeRedis
+from tests.unit_tests.services.test_casdoor_local_http_service_extend import begin, complete
+from tests.unit_tests.core.casdoor.test_claims import sign
 
 from tests.unit_tests.core.casdoor.test_deployment_evidence import documents
 
-pytest_plugins = ("test_casdoor_production_login_policy_extend",)
+pytest_plugins = ("tests.unit_tests.services.test_casdoor_production_login_policy_extend",)
 
 
 class AuthRedis(FakeRedis):

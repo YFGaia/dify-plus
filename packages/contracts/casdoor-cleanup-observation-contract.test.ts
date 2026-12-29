@@ -1,6 +1,6 @@
-import type { CasdoorSelfIdentityResponse } from './generated/api/console/account/types.gen'
+import type { CasdoorSelfIdentityResponse } from './generated/api/console/account/types.gen.ts'
 import { describe, expect, it } from 'vite-plus/test'
-import { zCasdoorSelfIdentityResponse } from './generated/api/console/account/zod.gen'
+import { zCasdoorSelfIdentityResponse } from './generated/api/console/account/zod.gen.ts'
 
 const recordedAt = '2026-10-05T03:00:00.000000+00:00'
 const identity = (): CasdoorSelfIdentityResponse => ({

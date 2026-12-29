@@ -4,6 +4,16 @@ export type ClientOptions = {
   baseUrl: `${string}://${string}/console/api` | (string & {})
 }
 
+export type ErrorResponse = {
+  code: string
+  details?: {
+    [key: string]: unknown
+  }
+  message: string
+  params?: string
+  status: number
+}
+
 export type DeleteExtendByPathData = {
   body?: never
   path: {
@@ -12,6 +22,12 @@ export type DeleteExtendByPathData = {
   query?: never
   url: '/extend/{path}'
 }
+
+export type DeleteExtendByPathErrors = {
+  default: ErrorResponse
+}
+
+export type DeleteExtendByPathError = DeleteExtendByPathErrors[keyof DeleteExtendByPathErrors]
 
 export type DeleteExtendByPathResponses = {
   200: {
@@ -31,6 +47,12 @@ export type GetExtendByPathData = {
   url: '/extend/{path}'
 }
 
+export type GetExtendByPathErrors = {
+  default: ErrorResponse
+}
+
+export type GetExtendByPathError = GetExtendByPathErrors[keyof GetExtendByPathErrors]
+
 export type GetExtendByPathResponses = {
   200: {
     [key: string]: unknown
@@ -47,6 +69,12 @@ export type PatchExtendByPathData = {
   query?: never
   url: '/extend/{path}'
 }
+
+export type PatchExtendByPathErrors = {
+  default: ErrorResponse
+}
+
+export type PatchExtendByPathError = PatchExtendByPathErrors[keyof PatchExtendByPathErrors]
 
 export type PatchExtendByPathResponses = {
   200: {
@@ -65,6 +93,12 @@ export type PostExtendByPathData = {
   url: '/extend/{path}'
 }
 
+export type PostExtendByPathErrors = {
+  default: ErrorResponse
+}
+
+export type PostExtendByPathError = PostExtendByPathErrors[keyof PostExtendByPathErrors]
+
 export type PostExtendByPathResponses = {
   200: {
     [key: string]: unknown
@@ -81,6 +115,12 @@ export type PutExtendByPathData = {
   query?: never
   url: '/extend/{path}'
 }
+
+export type PutExtendByPathErrors = {
+  default: ErrorResponse
+}
+
+export type PutExtendByPathError = PutExtendByPathErrors[keyof PutExtendByPathErrors]
 
 export type PutExtendByPathResponses = {
   200: {

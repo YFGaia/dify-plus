@@ -18,7 +18,7 @@ from models.casdoor_extend import (
     CasdoorIntegrationExtend,
     CasdoorManagedMembershipExtend,
 )
-from services.account_login_adapters import RedisAccountSessionGateway
+from services.account.login_adapters import RedisAccountSessionGateway
 from services.casdoor_deployment_policy_service_extend import (
     CasdoorDeploymentPolicyService,
 )
@@ -29,9 +29,9 @@ from services.casdoor_local_login_coordinator_service_extend import (
 from services.casdoor_local_login_finalization_service_extend import (
     CasdoorLocalLoginFinalizationService,
 )
-from test_casdoor_local_http_service_extend import begin, complete
+from tests.unit_tests.services.test_casdoor_local_http_service_extend import begin, complete
 
-pytest_plugins = ("test_casdoor_local_http_service_extend",)
+pytest_plugins = ("tests.unit_tests.services.test_casdoor_local_http_service_extend",)
 
 
 def _b64(value):
@@ -117,6 +117,7 @@ def production(http_flow, tmp_path, monkeypatch):
         session_factory=flow.service._session_factory,
         configuration_service=flow.config,
         account_activation=flow.service._account_activation,
+        account_lifecycle=flow.service._account_lifecycle,
         redis_client=flow.redis,
         settings=flow.settings,
         redis_runtime_factory=flow.service._redis_runtime_factory,

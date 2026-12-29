@@ -4,19 +4,19 @@ import json
 
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
-from test_casdoor_avatar_retry_lineage_extend import (
+from tests.unit_tests.repositories.test_casdoor_avatar_retry_lineage_extend import (
     avatar_fixture as original_avatar_fixture,
 )
-from test_casdoor_avatar_retry_lineage_extend import (
+from tests.unit_tests.repositories.test_casdoor_avatar_retry_lineage_extend import (
     consumer as original_consumer,
 )
-from test_casdoor_avatar_retry_lineage_extend import (
+from tests.unit_tests.repositories.test_casdoor_avatar_retry_lineage_extend import (
     prepare,
     produce,
     repo,
     row,
 )
-from test_casdoor_avatar_retry_lineage_extend import (
+from tests.unit_tests.repositories.test_casdoor_avatar_retry_lineage_extend import (
     storage_fixture as original_storage_fixture,
 )
 

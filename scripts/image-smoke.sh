@@ -25,7 +25,7 @@ docker image inspect "$image" --format '{{json .Config.Env}}' | python3 -c \
 docker network create "$network" >/dev/null
 # Synthetic CI-only values. No deployed credentials or host volumes are used.
 secret_key=$(python3 -c 'import base64; print(base64.urlsafe_b64encode(bytes(range(32))).decode().rstrip("="))')
-common_env=(-e "DIFY_AGENT_SERVER_SECRET_KEY=$secret_key" -e SECRET_KEY=ci-image-smoke-only -e MIGRATION_ENABLED=false)
+common_env=(-e DEEPEVAL_DISABLE_DOTENV=1 -e DEEPEVAL_TELEMETRY_OPT_OUT=1 -e "DIFY_AGENT_SERVER_SECRET_KEY=$secret_key" -e SECRET_KEY=ci-image-smoke-only -e MIGRATION_ENABLED=false)
 start_redis() {
   containers+=("${test_prefix}-redis")
   docker run -d --name "${test_prefix}-redis" --network "$network" --network-alias redis redis:6-alpine >/dev/null
@@ -64,18 +64,29 @@ PY
 case "$component" in
   api)
     docker run --rm "${common_env[@]}" --entrypoint python "$image" -c '
-import importlib, importlib.metadata as m, pathlib, os
-for module in ("casdoor", "jwt", "cryptography", "gevent", "psycopg2", "dify_agent"):
+import importlib, importlib.metadata as m, pathlib, os, tomllib
+for module in ("casdoor", "jwt", "cryptography", "gevent", "psycopg2", "dify_agent", "dify_trace_sdk"):
     importlib.import_module(module)
-providers = [d for d in m.distributions() if d.metadata["Name"].startswith(("dify-vdb-", "dify-trace-"))]
-assert len(providers) == 38, len(providers)
-entries = list(m.entry_points(group="dify.vector_backends"))
-assert len(entries) == 32, len(entries)
-for entry in entries: entry.load()
+for package in ("deepeval", "ragas"):
+    m.version(package)
+projects = [tomllib.loads(p.read_text())["project"] for p in pathlib.Path("providers").glob("*/*/pyproject.toml")
+            if p.parent.parent.name in ("vdb", "trace")]
+expected = sorted(project["name"] for project in projects)
+providers = sorted({d.metadata["Name"] for d in m.distributions()
+                    if d.metadata["Name"].startswith(("dify-vdb-", "dify-trace-"))})
+assert len(expected) == 40 and providers == expected, (expected, providers)
+for group, count in (("dify.vector_backends", 32), ("dify.trace_providers", 11)):
+    declared = sorted((project["name"], name, target) for project in projects
+                      for name, target in project.get("entry-points", {}).get(group, {}).items())
+    entries = list(m.entry_points(group=group))
+    installed = sorted((entry.dist.name, entry.name, entry.value) for entry in entries)
+    assert len(declared) == count and installed == declared, (declared, installed)
+    for entry in entries:
+        entry.load()
 assert pathlib.Path("migrations/versions").is_dir()
 assert pathlib.Path("migrations_extend/versions").is_dir()
 assert os.environ["COMMIT_SHA"]
-print("API dependencies, 38 providers, 32 vector entrypoints and both migration chains passed")'
+print("API dependencies, 40 providers, 32 vector and 11 trace entrypoints loaded, migration directories present")'
     docker run --rm --entrypoint node "$image" --version
     start_redis
     containers+=("${test_prefix}-postgres")
@@ -93,6 +104,8 @@ print("API dependencies, 38 providers, 32 vector entrypoints and both migration 
       -e OPENDAL_FS_ROOT=/app/api/storage -e VECTOR_STORE=weaviate)
     docker run --rm --network "$network" "${common_env[@]}" "${api_env[@]}" --entrypoint /bin/bash "$image" \
       -ec 'flask db upgrade && flask extend_db upgrade && flask db current && flask extend_db current'
+    test "$(docker exec "${test_prefix}-postgres" psql -U postgres -d dify -Atc 'SELECT version_num FROM alembic_version')" = f4073687493a
+    test "$(docker exec "${test_prefix}-postgres" psql -U postgres -d dify -Atc 'SELECT version_num FROM alembic_version_extend')" = 027_billing_receipt
     containers+=("${test_prefix}-app")
     docker run -d --name "${test_prefix}-app" --network "$network" -p 127.0.0.1::5001 \
       "${common_env[@]}" "${api_env[@]}" -e MODE=api "$image" >/dev/null
@@ -110,27 +123,45 @@ print("API dependencies, 38 providers, 32 vector entrypoints and both migration 
     docker run -d --name "${test_prefix}-app" --network "$network" -p 127.0.0.1::5050 \
       "${common_env[@]}" -e DIFY_AGENT_REDIS_URL=redis://redis:6379/0 \
       -e DIFY_AGENT_LOCAL_SANDBOX_ENDPOINT=http://unused-sandbox:5004 \
-      -e DIFY_AGENT_API_TOKEN=ci-smoke-only "$image" >/dev/null
+      -e DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN=ci-sandbox-only -e DIFY_AGENT_API_TOKEN=ci-smoke-only "$image" >/dev/null
     wait_http "${test_prefix}-app" 5050 /openapi.json
     agent_port=$(docker port "${test_prefix}-app" 5050/tcp | sed 's/.*://')
     python3 - "$agent_port" <<'PY'
-import sys, urllib.error, urllib.request
+import json, sys, urllib.error, urllib.request
 url = f"http://127.0.0.1:{sys.argv[1]}/runs/ci-smoke-missing-run"
-for headers, expected in (({}, 401), ({'Authorization': 'Bearer ci-smoke-only'}, 404)):
+auth = {"Authorization": "Bearer ci-smoke-only", "Content-Type": "application/json"}
+for headers, expected in (({}, 401), ({"Authorization": "Bearer incorrect"}, 401), (auth, 404)):
     try:
         urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=10)
     except urllib.error.HTTPError as error:
         assert error.code == expected, (error.code, expected)
     else:
         raise AssertionError('Agent run boundary unexpectedly accepted request')
-print('Agent authentication and live Redis missing-run read passed')
+# Exercise authenticated v2 admission and Redis idempotency without a model or provider credentials.
+runs = f"http://127.0.0.1:{sys.argv[1]}/runs"
+payload = json.dumps({"idempotency_key": "ci-smoke", "composition": {
+    "schema_version": 2, "layers": [{"name": "prompt", "config": {"user": "hello"}}]
+}}).encode()
+def admit():
+    with urllib.request.urlopen(urllib.request.Request(runs, data=payload, headers=auth), timeout=10) as response:
+        assert response.status == 202
+        return json.load(response)["run_id"]
+run_id = admit()
+assert run_id and admit() == run_id
+with urllib.request.urlopen(urllib.request.Request(f"{runs}/{run_id}", headers=auth), timeout=10) as response:
+    assert response.status == 200 and json.load(response)["run_id"] == run_id
+print("Agent v2 authentication, admission, replay and Redis status read passed")
 PY
     ;;
   agent-local-sandbox)
-    docker run --rm --entrypoint sh "$image" -ec 'node --version; pnpm --version; uv --version; python --version; test -x /usr/local/bin/dify-agent'
+    docker run --rm --entrypoint sh "$image" -ec 'node --version; pnpm --version; uv --version; python --version; test -x /usr/local/bin/dify-agent; test -x /usr/local/libexec/dify-agent/difyctl; test -d /usr/local/share/dify-agent/skills/difyctl'
     containers+=("${test_prefix}-app")
-    docker run -d --name "${test_prefix}-app" --network "$network" -p 127.0.0.1::5004 "$image" >/dev/null
+    docker run -d --name "${test_prefix}-app" --network "$network" -p 127.0.0.1::5004 \
+      -e SHELLCTL_AUTH_TOKEN=ci-sandbox-only "$image" shellctl serve --listen 0.0.0.0:5004 --require-auth-token >/dev/null
     wait_http "${test_prefix}-app" 5004 /healthz
+    sandbox_url="http://$(docker port "${test_prefix}-app" 5004/tcp)/v1/jobs"
+    test "$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "$sandbox_url")" = 401
+    test "$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer ci-sandbox-only' "$sandbox_url")" = 200
     ;;
   *) echo "Unknown component: $component" >&2; exit 1 ;;
 esac

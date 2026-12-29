@@ -1,16 +1,21 @@
 """Application service for checking and accepting account invitations."""
 
+import logging
+from collections.abc import Callable
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import TYPE_CHECKING, Protocol
+from typing import Protocol
 from uuid import UUID
 from weakref import WeakSet
 
-if TYPE_CHECKING:
-    from sqlalchemy.orm import Session
-
-    from models.account import Account
-
+from services.account_errors import (
+    AccountEmailDomainSuspendedError,
+    FrozenAccountError,
+    InvalidInvitationError,
+    InvitationAccountMismatchError,
+    InvitationWorkspaceFullError,
+)
 from services.entities.account_activation_entities import (
     AccountInvitation,
     AccountSetup,
@@ -30,19 +35,37 @@ from services.entities.account_activation_entities import (
     VersionedInvitationObservation,
     VersionedInvitationTokenStore,
 )
+from services.errors.base import PersistenceCommitOutcomeUnknownError
+from services.errors.workspace import WorkspaceInvitationQuotaError
 
 _DEFAULT_ROLE = "normal"
 _NON_OWNER_ROLES = frozenset({"admin", "editor", "normal", "dataset_operator"})
 _PENDING_ACCOUNT_STATUS = "pending"
 
+logger = logging.getLogger(__name__)
+
+
+class ActivationCommitOutcomeUnknownError(PersistenceCommitOutcomeUnknownError):
+    """The activation transaction may have committed before the database connection failed."""
+
 
 class InvitationTokenStore(Protocol):
+    def claim(self, invitation: InvitationLookup, *, require_unused_membership: bool) -> str | None: ...
+
+    def release(self, invitation: InvitationLookup, claim_id: str) -> None: ...
+
+    def complete_activation(self, invitation: InvitationLookup, claim_id: str) -> None: ...
+
+    def complete_membership(self, invitation: InvitationLookup, claim_id: str) -> None: ...
+
+    def is_membership_consumed(self, invitation: InvitationLookup) -> bool: ...
+
     def find(self, invitation: InvitationLookup) -> InvitationToken | None: ...
 
-    def revoke(self, invitation: InvitationLookup) -> None: ...
+    def revoke_subject(self, workspace_id: str, account_id: str) -> None: ...
 
 
-class AccountActivationRepository(Protocol):
+class AccountActivationRepository[AccountT, SessionT](Protocol):
     def resolve(self, invitation: InvitationToken) -> AccountInvitation | None: ...
 
     def observe_invited_account(self, invitation: AccountInvitation) -> InvitedAccountObservation | None: ...
@@ -53,7 +76,22 @@ class AccountActivationRepository(Protocol):
         *,
         role: str,
         setup: AccountSetup | None,
-    ) -> ActivationPersistenceResult | None: ...
+        create_membership: bool = True,
+    ) -> ActivationPersistenceResult | None:
+        """Persist and commit activation.
+
+        Raise ``ActivationCommitOutcomeUnknownError`` only when the commit may
+        have reached the database. Other exceptions guarantee no commit.
+        """
+        ...
+
+    def persist_initialization(
+        self,
+        prepared: "_PreparedBoundInitialization | _PreparedInvitedInitialization",
+        *,
+        account: AccountT,
+        session: SessionT,
+    ) -> None: ...
 
     def persist_activation(
         self,
@@ -61,7 +99,7 @@ class AccountActivationRepository(Protocol):
         *,
         role: str,
         setup: AccountSetup | None,
-        session: "Session",
+        session: SessionT,
     ) -> ActivationPersistenceResult | None: ...
 
 
@@ -69,8 +107,16 @@ class WorkspaceInvitePolicy(Protocol):
     def ensure_allowed(self, workspace_id: str) -> None: ...
 
 
+class WorkspaceInvitationAdmission(Protocol):
+    def acquire(self, workspace_id: str) -> AbstractContextManager[object]: ...
+
+    def check_invitation_quota(self, workspace_id: str) -> None: ...
+
+
 class AccountActivationEligibility(Protocol):
     def get_freeze_type(self, email: str) -> str | None: ...
+
+    def has_account_capacity(self) -> bool: ...
 
 
 class WorkspaceMembershipCache(Protocol):
@@ -81,20 +127,16 @@ class WorkspaceMemberAccessSync(Protocol):
     def sync(self, workspace_id: str, account_id: str) -> None: ...
 
 
-class InvalidInvitationError(Exception):
-    """The invitation is invalid, stale, or missing required activation data."""
+class WorkspaceMemberCapacity(Protocol):
+    def acquire(self, workspace_id: str) -> AbstractContextManager[object]: ...
+
+    def can_join(self, workspace_id: str, account_id: str) -> bool: ...
 
 
-class InvitationAccountMismatchError(Exception):
-    """An authenticated account attempted to consume another account's invitation."""
-
-
-class FrozenAccountError(Exception):
-    """The invited account is temporarily ineligible for activation."""
-
-
-class EmailDomainSuspendedError(Exception):
-    """The invited account uses a suspended email domain."""
+class InvitationWorkspaceProvisioning(Protocol):
+    def provision_first_workspace_after_invitation(self, account_id: str, *, joined_workspace_id: str) -> None:
+        """After acceptance commits, attempt first owned creation without switching workspaces."""
+        ...
 
 
 class InvalidAccountInitializationError(ValueError):
@@ -145,23 +187,29 @@ class _PreparedInvitedInitialization:
 _issued_invited_initializations: WeakSet[_PreparedInvitedInitialization] = WeakSet()
 
 
-class AccountActivationService:
+class AccountActivationService[AccountT, SessionT]:
     def __init__(
         self,
         *,
         tokens: InvitationTokenStore,
-        accounts: AccountActivationRepository,
+        accounts: AccountActivationRepository[AccountT, SessionT],
         workspace_policy: WorkspaceInvitePolicy,
         eligibility: AccountActivationEligibility,
+        invitation_admission: WorkspaceInvitationAdmission,
         membership_cache: WorkspaceMembershipCache,
         member_access_sync: WorkspaceMemberAccessSync,
+        capacity: WorkspaceMemberCapacity,
+        first_workspace_provisioning: InvitationWorkspaceProvisioning | None = None,
     ) -> None:
         self._tokens = tokens
         self._accounts = accounts
         self._workspace_policy = workspace_policy
         self._eligibility = eligibility
+        self._invitation_admission = invitation_admission
         self._membership_cache = membership_cache
         self._member_access_sync = member_access_sync
+        self._capacity = capacity
+        self._first_workspace_provisioning = first_workspace_provisioning
 
     def observe_versioned_invitation(self, token: str) -> InvitationObservationResult:
         """Observe Redis issuance facts without account or business side effects."""
@@ -211,7 +259,9 @@ class AccountActivationService:
             return InvitationConsumptionReadback("unavailable")
         return self._tokens.recover_invitation_consumption(recovery, token=token, trusted_attempt=trusted_attempt)
 
-    def check(self, invitation: InvitationLookup) -> ActivationCheckResult:
+    def check(
+        self, invitation: InvitationLookup, *, authenticated_account_id: str | None = None
+    ) -> ActivationCheckResult:
         resolved = self._resolve(invitation)
         if resolved is None:
             return ActivationCheckResult(is_valid=False)
@@ -225,27 +275,190 @@ class AccountActivationService:
                 email=resolved.account_email,
                 account_status=resolved.account_status,
                 requires_setup=self._requires_setup(resolved),
+                is_current_account=(
+                    authenticated_account_id is not None and authenticated_account_id == resolved.account_id
+                ),
             ),
         )
 
     def activate(self, command: ActivationCommand, *, authenticated_account_id: str | None) -> None:
+        """Accept an invitation, creating the membership when the workspace still has room.
+
+        On success the membership exists and is the account's current workspace, then the link
+        is retired. A failed membership write leaves the link valid for a retry.
+        For a matching signed-in invitee, configured deployments may then provision
+        a first personal workspace. A provisioning failure cannot undo acceptance.
+
+        Raises:
+            InvalidInvitationError: The invitation is missing, stale, or lacks setup data.
+            InvitationAccountMismatchError: The session belongs to another account.
+            AccountEmailDomainSuspendedError: The email domain is suspended.
+            FrozenAccountError: The email is frozen after a recent deletion.
+            InvitationWorkspaceFullError: The workspace reached its member limit; the link stays valid.
+
+        The link is resolved again under the workspace lock, so a link revoked or replaced by a
+        resend after the first read never grants membership.
+        """
         prepared = self.prepare_activation(command, authenticated_account_id=authenticated_account_id)
         invitation = prepared.invitation
-
-        normalized_email = command.invitation.email.lower() if command.invitation.email else None
-        self._tokens.revoke(
-            InvitationLookup(
-                workspace_id=command.invitation.workspace_id,
-                email=normalized_email,
-                token=command.invitation.token,
-            )
-        )
-        result = self._accounts.activate(invitation, role=prepared.role, setup=prepared.setup)
-        if result is None:
+        setup = prepared.setup
+        role = prepared.role
+        lookup = self._normalized_lookup(command.invitation)
+        claim_id = self._tokens.claim(lookup, require_unused_membership=False)
+        if claim_id is None:
             raise InvalidInvitationError
-        if result.membership_created:
-            self._membership_cache.invalidate(invitation.workspace_id)
-        self._member_access_sync.sync(invitation.workspace_id, invitation.account_id)
+
+        persistence_committed = False
+        result: ActivationPersistenceResult | None = None
+        try:
+            with self._capacity.acquire(invitation.workspace_id):
+                current = self._resolve(lookup)
+                if current is None or not self._same_invitation(invitation, current):
+                    raise InvalidInvitationError
+
+                # A membership restored during sign-in must not be granted again after a later removal.
+                membership_consumed = self._tokens.is_membership_consumed(lookup)
+                create_membership = not membership_consumed and not current.membership_exists
+                if create_membership:
+                    if not self._capacity.can_join(current.workspace_id, current.account_id):
+                        raise InvitationWorkspaceFullError
+                    self._invitation_admission.check_invitation_quota(current.workspace_id)
+                if current.account_status == _PENDING_ACCOUNT_STATUS and setup is not None:
+                    if not self._eligibility.has_account_capacity():
+                        raise WorkspaceInvitationQuotaError(seats=True)
+
+                result = self._accounts.activate(
+                    current,
+                    role=role,
+                    setup=setup,
+                    create_membership=create_membership,
+                )
+                if result is None:
+                    raise InvalidInvitationError
+                persistence_committed = True
+                self._finalize_committed_acceptance(
+                    lookup,
+                    claim_id,
+                    complete=lambda: self._tokens.complete_activation(lookup, claim_id),
+                    workspace_id=invitation.workspace_id,
+                    account_id=invitation.account_id,
+                )
+        except ActivationCommitOutcomeUnknownError:
+            raise
+        except BaseException:
+            if not persistence_committed:
+                self._release_claim(lookup, claim_id)
+            raise
+        assert result is not None
+        if self._first_workspace_provisioning is not None and authenticated_account_id is not None:
+            try:
+                self._first_workspace_provisioning.provision_first_workspace_after_invitation(
+                    authenticated_account_id, joined_workspace_id=invitation.workspace_id
+                )
+            except Exception:
+                # Membership and token consumption have already succeeded.
+                logger.exception(
+                    "Could not provision a first workspace for account %s after joining workspace %s",
+                    authenticated_account_id,
+                    invitation.workspace_id,
+                )
+
+    def ensure_membership(self, *, account_id: str, email: str, token: str) -> bool:
+        lookup = InvitationLookup(workspace_id=None, email=email, token=token)
+        invitation = self._resolve(lookup)
+        if invitation is None or invitation.account_id != account_id:
+            return False
+        claim_id = self._tokens.claim(lookup, require_unused_membership=True)
+        if claim_id is None:
+            return False
+
+        persistence_committed = False
+        result: ActivationPersistenceResult | None = None
+        try:
+            with self._capacity.acquire(invitation.workspace_id):
+                current = self._resolve(lookup)
+                if (
+                    current is None
+                    or not self._same_invitation(invitation, current)
+                    or current.account_id != account_id
+                ):
+                    self._release_claim(lookup, claim_id)
+                    return False
+                if not current.membership_exists:
+                    self._invitation_admission.check_invitation_quota(current.workspace_id)
+
+                result = self._accounts.activate(
+                    current,
+                    role=self._membership_role(current.role),
+                    setup=None,
+                    create_membership=not current.membership_exists,
+                )
+                if result is None:
+                    self._release_claim(lookup, claim_id)
+                    return False
+                persistence_committed = True
+                self._finalize_committed_acceptance(
+                    lookup,
+                    claim_id,
+                    complete=lambda: self._tokens.complete_membership(lookup, claim_id),
+                    workspace_id=invitation.workspace_id,
+                    account_id=invitation.account_id,
+                )
+        except ActivationCommitOutcomeUnknownError:
+            raise
+        except BaseException:
+            if not persistence_committed:
+                self._release_claim(lookup, claim_id)
+            raise
+        assert result is not None
+        return True
+
+    def _finalize_committed_acceptance(
+        self,
+        invitation: InvitationLookup,
+        claim_id: str,
+        *,
+        complete: Callable[[], None],
+        workspace_id: str,
+        account_id: str,
+    ) -> None:
+        errors: list[Exception] = []
+        try:
+            self._membership_cache.invalidate(workspace_id)
+        except Exception as error:
+            logger.exception(
+                "Failed to invalidate membership cache after invitation acceptance: workspace_id=%s",
+                workspace_id,
+            )
+            errors.append(error)
+        try:
+            self._member_access_sync.sync(workspace_id, account_id)
+        except Exception as error:
+            logger.exception(
+                "Failed to synchronize member access after invitation acceptance: workspace_id=%s, account_id=%s",
+                workspace_id,
+                account_id,
+            )
+            errors.append(error)
+        if errors:
+            self._release_claim(invitation, claim_id)
+            raise errors[0]
+        try:
+            complete()
+        except Exception:
+            logger.exception(
+                "Failed to finalize committed invitation acceptance: workspace_id=%s, account_id=%s",
+                workspace_id,
+                account_id,
+            )
+            self._release_claim(invitation, claim_id)
+            raise
+
+    def _release_claim(self, invitation: InvitationLookup, claim_id: str) -> None:
+        try:
+            self._tokens.release(invitation, claim_id)
+        except Exception:
+            logger.exception("Failed to release invitation acceptance claim")
 
     def prepare_activation(
         self, command: ActivationCommand, *, authenticated_account_id: str | None
@@ -269,8 +482,7 @@ class AccountActivationService:
         self._ensure_account_eligible(invitation.account_email)
 
         setup = self._resolve_setup(invitation, command)
-        raw_role = invitation.role
-        role = raw_role if raw_role is not None and raw_role in _NON_OWNER_ROLES else _DEFAULT_ROLE
+        role = self._membership_role(invitation.role)
 
         return _PreparedAccountActivation(invitation=invitation, role=role, setup=setup, _owner=self)
 
@@ -317,8 +529,8 @@ class AccountActivationService:
     ) -> None:
         """Shared original initialization validation; bound callers remain strict."""
         from constants.languages import supported_language
-        from libs.helper import email as validate_email
-        from libs.helper import timezone as validate_timezone
+        from libs.account_validation import email as validate_email
+        from libs.account_validation import timezone as validate_timezone
 
         def bounded_text(value: object) -> bool:
             try:
@@ -358,7 +570,7 @@ class AccountActivationService:
             raise InvalidAccountInitializationError from None
 
     def persist_bound_initialization(
-        self, prepared: _PreparedBoundInitialization, *, account: "Account", session: "Session"
+        self, prepared: _PreparedBoundInitialization, *, account: AccountT, session: SessionT
     ) -> None:
         """Apply one preparation to a fresh, locked ORM account in a clean root UoW.
 
@@ -376,68 +588,13 @@ class AccountActivationService:
             raise InvalidAccountInitializationError
         _issued_bound_initializations.discard(prepared)
         object.__setattr__(prepared, "_consumed", True)
-        self._persist_initialization(prepared, account=account, session=session, allow_initialized_active=False)
-
-    @staticmethod
-    def _persist_initialization(
-        prepared: _PreparedBoundInitialization | _PreparedInvitedInitialization,
-        *,
-        account: "Account",
-        session: "Session",
-        allow_initialized_active: bool,
-    ) -> None:
-        """Assignment-only original owner after exact clean-root reconstruction."""
-        from sqlalchemy import inspect
-        from sqlalchemy.orm import Session
-
-        from models.account import Account
-        from repositories.account_activation_repository import SQLAlchemyAccountActivationRepository
-
-        if (
-            not isinstance(session, Session)
-            or not session.is_active
-            or session.get_transaction() is None
-            or not session.get_transaction().is_active
-            or session.in_nested_transaction()
-            or session.new
-            or session.dirty
-            or session.deleted
-            or type(account) is not Account
-        ):
-            raise InvalidAccountInitializationError
-        state = inspect(account)
-        observed = {"id", "email", "status", "initialized_at"}
-        setup_fields = {"name", "interface_language", "timezone", "interface_theme"}
-        if (
-            not state.persistent
-            or state.session is not session
-            or (observed | setup_fields) & (state.unloaded | state.expired_attributes)
-            or account.id != prepared.account_id
-            or account.email != prepared.account_email
-            or account.status != prepared.account_status
-            or account.initialized_at != prepared.initialized_at
-            or account.status not in {"pending", "uninitialized", "active"}
-        ):
-            raise InvalidAccountInitializationError
-        if type(prepared) is _PreparedInvitedInitialization and any(
-            getattr(account, name) != getattr(prepared.observation, name) for name in setup_fields
-        ):
-            raise InvalidAccountInitializationError
-        if prepared.setup is None:
-            if account.initialized_at is None or (account.status == "active" and not allow_initialized_active):
-                raise InvalidAccountInitializationError
-            if account.status != "active":
-                SQLAlchemyAccountActivationRepository.persist_account_active_status(account)
-        else:
-            if account.initialized_at is not None:
-                raise InvalidAccountInitializationError
-            SQLAlchemyAccountActivationRepository.persist_account_setup(account, prepared.setup)
+        self._accounts.persist_initialization(prepared, account=account, session=session)
 
     def _ensure_account_eligible(self, email: str) -> None:
         """Keep the original billing freeze classification in one owner."""
         freeze_type = self._eligibility.get_freeze_type(email)
         if freeze_type == "email_domain_suspended":
-            raise EmailDomainSuspendedError
+            raise AccountEmailDomainSuspendedError
         if freeze_type:
             raise FrozenAccountError
 
@@ -502,7 +659,7 @@ class AccountActivationService:
         return prepared
 
     def persist_invited_initialization(
-        self, prepared: _PreparedInvitedInitialization, *, account: "Account", session: "Session"
+        self, prepared: _PreparedInvitedInitialization, *, account: AccountT, session: SessionT
     ) -> None:
         """Consume a same-owner receipt and assign only in a clean caller root.
 
@@ -520,7 +677,7 @@ class AccountActivationService:
             raise InvalidAccountInitializationError
         _issued_invited_initializations.discard(prepared)
         object.__setattr__(prepared, "_consumed", True)
-        self._persist_initialization(prepared, account=account, session=session, allow_initialized_active=True)
+        self._accounts.persist_initialization(prepared, account=account, session=session)
 
     @staticmethod
     def _validate_invitation_id(value: str) -> None:
@@ -529,7 +686,7 @@ class AccountActivationService:
 
     @staticmethod
     def _validate_invitation_email(value: str) -> None:
-        from libs.helper import email as validate_email
+        from libs.account_validation import email as validate_email
 
         if (
             type(value) is not str
@@ -555,7 +712,7 @@ class AccountActivationService:
         return token
 
     def persist_activation(
-        self, prepared: _PreparedAccountActivation, *, session: "Session"
+        self, prepared: _PreparedAccountActivation, *, session: SessionT
     ) -> ActivationPersistenceResult:
         """Apply one prepared invitation inside the caller-owned transaction.
 
@@ -599,6 +756,24 @@ class AccountActivationService:
         if token is None:
             return None
         return self._accounts.resolve(token)
+
+    @staticmethod
+    def _normalized_lookup(invitation: InvitationLookup) -> InvitationLookup:
+        return InvitationLookup(
+            workspace_id=invitation.workspace_id,
+            email=invitation.email.lower() if invitation.email else None,
+            token=invitation.token,
+        )
+
+    @staticmethod
+    def _same_invitation(expected: AccountInvitation, current: AccountInvitation) -> bool:
+        return current.account_id == expected.account_id and current.workspace_id == expected.workspace_id
+
+    @staticmethod
+    def _membership_role(role: str | None) -> str:
+        if role is not None and role in _NON_OWNER_ROLES:
+            return role
+        return _DEFAULT_ROLE
 
     @staticmethod
     def _requires_setup(invitation: AccountInvitation) -> bool:

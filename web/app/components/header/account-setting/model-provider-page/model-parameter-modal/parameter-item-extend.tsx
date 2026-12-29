@@ -3,6 +3,7 @@ import type { ModelParameterRule } from '../declarations'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Field, FieldItem, FieldLabel } from '@langgenius/dify-ui/field'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
+import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Radio, RadioGroup } from '@langgenius/dify-ui/radio-group' // 上游 base/radio 已删除，改用 dify-ui radio 原语
 import {
   Select,
@@ -13,10 +14,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
-import { Slider } from '@langgenius/dify-ui/slider'
+import {
+  Slider,
+  SliderControl,
+  SliderTrack,
+  SliderIndicator,
+  SliderThumb,
+  SliderLabel,
+} from '@langgenius/dify-ui/slider'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useState } from 'react'
-import { Infotip } from '@/app/components/base/infotip'
 import TagInput from '@/app/components/base/tag-input'
 import { useLanguage } from '../hooks'
 import { isNullOrUndefined } from '../utils'
@@ -133,7 +140,17 @@ const ParameterItem: FC<ParameterItemProps> = ({
             max={parameterRule.max}
             step={step}
             onValueChange={handleSlideChange}
-          />
+          >
+            <SliderLabel className="sr-only">
+              {parameterRule.label[language] || parameterRule.label.en_US}
+            </SliderLabel>
+            <SliderControl>
+              <SliderTrack>
+                <SliderIndicator />
+                <SliderThumb />
+              </SliderTrack>
+            </SliderControl>
+          </Slider>
         )
       )
     }
@@ -245,12 +262,14 @@ const ParameterItem: FC<ParameterItemProps> = ({
           </div>
           {parameterRule.help && (
             <>
-              <Infotip
-                aria-label={parameterRule.help[language] || parameterRule.help.en_US}
-                className="mr-1 shrink-0"
-                popupClassName="w-[200px] whitespace-pre-wrap"
-              >
-                {parameterRule.help[language] || parameterRule.help.en_US}
+              <Infotip>
+                <InfotipTrigger
+                  aria-label={parameterRule.label[language] || parameterRule.label.en_US}
+                  className="me-1 shrink-0"
+                />
+                <InfotipContent className="w-50 whitespace-pre-wrap">
+                  {parameterRule.help[language] || parameterRule.help.en_US}
+                </InfotipContent>
               </Infotip>
               <span className="absolute right-16 bottom-[-3px] text-xs text-orange-600">
                 {renderValue}

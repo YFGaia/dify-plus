@@ -18,7 +18,7 @@ from repositories.casdoor_manual_ownership_repository_extend import (
     CasdoorManualOwnershipConflict,
     CasdoorManualOwnershipRepository,
 )
-from services.errors.account import NoPermissionError
+from services.errors.base import NoPermissionError
 
 
 def _local_manual_mode() -> bool:

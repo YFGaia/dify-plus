@@ -6,6 +6,8 @@ from uuid import UUID
 
 import pytest
 import sqlalchemy as sa
+from sqlalchemy.orm import Session, sessionmaker
+
 from core.casdoor.configuration import RoleRef, WorkspaceRoleMapping
 from core.helper import ssrf_proxy
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin
@@ -18,19 +20,22 @@ from models.casdoor_extend import (
 )
 from models.dataset import Dataset
 from models.model import App
-from services import account_adapters
-from services.account_service import TenantService
-from sqlalchemy.orm import Session
-from test_casdoor_invited_history_http_extend import (
+from repositories.workspace.workspace_repository import WorkspaceRepository
+from services.account import adapters as account_adapters
+from tests.helpers.unit.account_domain import build_account_domain
+from tests.unit_tests.controllers.console.auth.test_casdoor_invited_history_http_extend import (
     ordinary_then_invited as original_case,
 )
-from test_casdoor_invited_history_http_extend import retained
-from test_casdoor_invited_local_recovery_http_extend import finish, new_attempt
-from test_casdoor_local_http_extend import begin, callback
-from test_casdoor_local_http_extend import mounted as original_mounted
-from test_gateway import response
+from tests.unit_tests.controllers.console.auth.test_casdoor_invited_history_http_extend import retained
+from tests.unit_tests.controllers.console.auth.test_casdoor_invited_local_recovery_http_extend import (
+    finish,
+    new_attempt,
+)
+from tests.unit_tests.controllers.console.auth.test_casdoor_local_http_extend import begin, callback
+from tests.unit_tests.controllers.console.auth.test_casdoor_local_http_extend import mounted as original_mounted
+from tests.unit_tests.core.casdoor.test_gateway import response
 
-pytest_plugins = ("test_casdoor_local_http_service_extend",)
+pytest_plugins = ("tests.unit_tests.services.test_casdoor_local_http_service_extend",)
 ordinary_then_invited = original_case
 mounted = original_mounted
 
@@ -73,7 +78,7 @@ def test_actual_signed_withdraw_or_real_prior_withdraw_regrant_then_public_invit
         )
         session.add(owner)
         session.flush()
-        TenantService.persist_tenant_member(session.get(Tenant, str(UUID(int=200))), owner, session, "owner")
+        WorkspaceRepository.persist_tenant_member(str(UUID(int=200)), owner.id, session, "owner")
     transport = ssrf_proxy.make_request_with_deadline
     hit = [False]
 
@@ -194,7 +199,7 @@ def prepare_domain(case, monkeypatch, mode):
         )
         session.add(owner)
         session.flush()
-        TenantService.persist_tenant_member(session.get(Tenant, str(UUID(int=200))), owner, session, "owner")
+        WorkspaceRepository.persist_tenant_member(str(UUID(int=200)), owner.id, session, "owner")
     transport, hit = ssrf_proxy.make_request_with_deadline, [False]
 
     def graph(method, url, **kwargs):
@@ -232,16 +237,11 @@ def test_actual_changed_signed_target_preserves_manual_override_and_owner(
         )
         session.add(operator)
         session.flush()
-        TenantService.persist_tenant_member(tenant, operator, session, "owner")
+        WorkspaceRepository.persist_tenant_member(tenant.id, operator.id, session, "owner")
         operator_id = operator.id
-    with Session(f.local.engine) as session:
-        TenantService.update_member_role(
-            session.get(Tenant, str(UUID(int=200))),
-            session.get(Account, case.account),
-            manual_role,
-            session.get(Account, operator_id),
-            session=session,
-        )
+    build_account_domain(sessionmaker(f.local.engine)).members.update_role(
+        str(UUID(int=200)), case.account, manual_role, operator_id
+    )
     ref = RoleRef(organization="Org", name="operators")
     config = f.local.config.model_copy(
         update={"workspace_mappings": (WorkspaceRoleMapping(workspace_id=UUID(int=200), normal=ref),)}
@@ -491,11 +491,12 @@ def test_actual_finalized_control_audit_rejects_time_and_full_row_drift(
 def test_actual_domain_original_commit_loss_resumes_only_missing_owners(
     ordinary_then_invited, monkeypatch, mode, fault
 ):
+    from sqlalchemy.orm import SessionTransaction
+
     from models.casdoor_extend import CasdoorSyncIntentExtend
     from services.casdoor_invitation_finalization_service_extend import (
         CasdoorInvitationFinalizationService,
     )
-    from sqlalchemy.orm import SessionTransaction
 
     case, lost = ordinary_then_invited, []
     generation = prepare_domain(case, monkeypatch, mode)

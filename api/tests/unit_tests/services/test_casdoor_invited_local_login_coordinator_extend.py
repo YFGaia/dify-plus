@@ -10,12 +10,14 @@ from datetime import datetime
 from decimal import Decimal
 from hashlib import sha256
 from types import SimpleNamespace
-from uuid import UUID, uuid4
 from unittest.mock import Mock
+from uuid import UUID, uuid4
 
-import pytest
 import jwt
+import pytest
 import sqlalchemy as sa
+from sqlalchemy.orm import Session, SessionTransaction
+
 from configs import dify_config
 from core.casdoor.auth_transactions import AuthTransactionError
 from core.casdoor.gateway import CasdoorTokenGateway
@@ -45,20 +47,20 @@ from repositories.casdoor_invitation_operation_repository_extend import (
 from repositories.invitation_authority_repository_extend import (
     InvitationAuthorityRepository,
 )
+from services.account.adapters import RedisInvitationTokenStore
 from services.account_activation_service import AccountActivationService
-from services.account_adapters import RedisInvitationTokenStore
 from services.casdoor_invited_local_login_coordinator_service_extend import (
     CasdoorInvitedLocalLoginCoordinatorService,
 )
-from sqlalchemy.orm import Session, SessionTransaction
-from test_casdoor_local_login_coordinator_service_extend import chain as original_chain
-from test_casdoor_local_login_coordinator_service_extend import (
+from tests.unit_tests.services.test_casdoor_local_login_coordinator_service_extend import chain as original_chain
+from tests.unit_tests.services.test_casdoor_local_login_coordinator_service_extend import (
     local_fixture as local_fixture,
 )
-from test_casdoor_local_login_coordinator_service_extend import login_env as login_env
-from test_casdoor_local_login_coordinator_service_extend import signing as signing
-from test_invitation_token_consumption_extend import TOKEN, FakeRedis as InvitationRedis
-from test_casdoor_local_login_finalization_service_extend import attach_finalizer
+from tests.unit_tests.services.test_casdoor_local_login_coordinator_service_extend import login_env as login_env
+from tests.unit_tests.services.test_casdoor_local_login_coordinator_service_extend import signing as signing
+from tests.unit_tests.services.test_casdoor_local_login_finalization_service_extend import attach_finalizer
+from tests.unit_tests.services.test_invitation_token_consumption_extend import TOKEN
+from tests.unit_tests.services.test_invitation_token_consumption_extend import FakeRedis as InvitationRedis
 
 chain = original_chain
 
@@ -127,6 +129,8 @@ def invited(chain, monkeypatch):
     effects[1].get_freeze_type.return_value = None
     factory = chain.coordinator._session_factory
     activation = AccountActivationService(
+        invitation_admission=Mock(),
+        capacity=Mock(),
         tokens=token_store,
         accounts=SQLAlchemyAccountActivationRepository(factory),
         workspace_policy=effects[0],
@@ -309,7 +313,7 @@ def test_actual_consumed_signed_invite_operation_keeps_session_pending(
     assert all(
         call[0]
         == __import__(
-            "services.account_adapters", fromlist=["_INVITATION_OBSERVE"]
+            "services.account.adapters", fromlist=["_INVITATION_OBSERVE"]
         )._INVITATION_OBSERVE
         for call in case.redis.calls
     )
@@ -1030,7 +1034,7 @@ def test_invited_token_consumption_uncertainty_is_pending_and_never_replayed(
         and error.value.token_outcome == "not_started"
     )
     assert not case.issuer.calls
-    from services.account_adapters import _INVITATION_CONSUME
+    from services.account.adapters import _INVITATION_CONSUME
 
     assert sum(call[0] == _INVITATION_CONSUME for call in case.redis.calls) == 1
     assert case.redis.token_key not in case.redis.entries
@@ -1126,7 +1130,7 @@ def test_invited_full_scope_cannot_expand_after_the_real_operation(
         error.value.local_outcome == "committed"
         and error.value.token_outcome == "not_started"
     )
-    from services.account_adapters import _INVITATION_CONSUME
+    from services.account.adapters import _INVITATION_CONSUME
 
     assert not any(call[0] == _INVITATION_CONSUME for call in case.redis.calls)
     assert not case.issuer.calls
@@ -1154,7 +1158,7 @@ def test_invited_original_consume_is_not_replayed_after_outer_gate_changes(
         error.value.local_outcome == "committed"
         and error.value.token_outcome == "not_started"
     )
-    from services.account_adapters import _INVITATION_CONSUME
+    from services.account.adapters import _INVITATION_CONSUME
 
     assert sum(call[0] == _INVITATION_CONSUME for call in case.redis.calls) == 1
     assert not case.issuer.calls
@@ -1261,8 +1265,8 @@ def test_invited_configured_avatar_creates_original_pending_outbox_and_session(
 def test_invited_existing_original_join_is_preserved_through_real_session(
     invited_session, role
 ):
-    from services.account_service import TenantService
     from extensions.redis_names import serialize_redis_name
+    from repositories.workspace.workspace_repository import WorkspaceRepository
 
     case = invited_session
     token = str(uuid4())
@@ -1271,8 +1275,8 @@ def test_invited_existing_original_join_is_preserved_through_real_session(
         workspace = session.get(
             Tenant, str(case.chain.local.config.default_workspace_id)
         )
-        original_member = TenantService.persist_tenant_member(
-            workspace, account, session, role
+        original_member = WorkspaceRepository.persist_tenant_member(
+            workspace.id, account.id, session, role
         )
         authority = InvitationAuthorityRepository()
         lifecycle = authority.get_lifecycle(

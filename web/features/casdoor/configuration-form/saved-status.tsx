@@ -9,7 +9,7 @@ export function SavedStatus({
   response: CasdoorConfigurationResponse
   onExpire: () => void
 }) {
-  const { t } = useTranslation('extend')
+  const { t } = useTranslation(['extend'])
   return (
     <section className="space-y-1 rounded-lg border border-divider-regular p-3">
       <h3 className="font-medium">{t(($) => $['systemManage.casdoor.status'])}</h3>
@@ -32,7 +32,9 @@ export function SavedStatus({
             id: response.draft_revision_id ?? t(($) => $['systemManage.casdoor.noRevision']),
           })}
         </p>
-        <p>{t(($) => $['systemManage.casdoor.etag'], { etag: response.etag })}</p>
+        {response.etag !== undefined && (
+          <p>{t(($) => $['systemManage.casdoor.etag'], { etag: response.etag })}</p>
+        )}
         <p>
           {response.draft?.secret_configured
             ? t(($) => $['systemManage.casdoor.secretConfigured'])

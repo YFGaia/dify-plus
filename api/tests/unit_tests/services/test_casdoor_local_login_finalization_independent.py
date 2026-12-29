@@ -12,7 +12,7 @@ from models.casdoor_extend import CasdoorManagedMembershipExtend as History
 from models.casdoor_extend import CasdoorSyncIntentExtend
 from sqlalchemy.orm import Session
 
-pytest_plugins = ["test_casdoor_local_login_finalization_service_extend"]
+pytest_plugins = ["tests.unit_tests.services.test_casdoor_local_login_finalization_service_extend"]
 
 
 def test_intent_arriving_during_cache_invalidation_blocks_finalization_and_issue(finalized_chain, monkeypatch):

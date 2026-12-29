@@ -6,7 +6,7 @@ import flask
 import pytest
 from extensions import ext_request_logging
 from flask import Flask, Request, Response
-from tests.unit_tests.config_override import apply_config_overrides
+from tests.helpers.unit.config_override import apply_config_overrides
 
 MANAGEMENT = "/console/api/system-manage-extend/integration/casdoor"
 AUTH = "/console/api/auth/casdoor"

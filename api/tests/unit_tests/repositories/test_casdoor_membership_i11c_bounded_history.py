@@ -17,10 +17,10 @@ from models.casdoor_extend import (
     CasdoorNamespaceExtend as Namespace,
 )
 from repositories.casdoor_membership_repository_extend import CasdoorMembershipConflict
-from services.account_service import TenantService
+from repositories.workspace.workspace_repository import WorkspaceRepository
 from sqlalchemy.dialects import mysql, postgresql
-from test_casdoor_membership_repository_extend import count, inspect, register
-from test_casdoor_membership_repository_extend import storage as storage_fixture
+from tests.unit_tests.repositories.test_casdoor_membership_repository_extend import count, inspect, register
+from tests.unit_tests.repositories.test_casdoor_membership_repository_extend import storage as storage_fixture
 
 storage = storage_fixture
 
@@ -94,7 +94,7 @@ def test_original_valid_decision_matrix_and_exact_current(storage, current, old_
             elif precedence == "tombstone":
                 current_row.tombstone = True
         if precedence == "owner":
-            TenantService.persist_tenant_member(s.workspace, s.account, s.session, "owner")
+            WorkspaceRepository.persist_tenant_member(s.workspace.id, s.account.id, s.session, "owner")
         s.session.flush()
         for number in range(1, old_count + 1):
             old_history(s, number)
@@ -200,7 +200,7 @@ def test_history_malformed_and_noncanonical_associations_stable(storage, field, 
 def test_join_corruption_has_fixed_conflict(storage, field, value):
     s = storage
     with s.session.begin():
-        receipt = TenantService.persist_tenant_member(s.workspace, s.account, s.session)
+        receipt = WorkspaceRepository.persist_tenant_member(s.workspace.id, s.account.id, s.session, "normal")
         s.session.execute(
             sa.update(TenantAccountJoin)
             .where(TenantAccountJoin.id == receipt.join.id)
@@ -298,11 +298,11 @@ def test_actual_false_receipt_rejection_rolls_back_entire_caller_uow(storage):
         workspace = Tenant(name="Other")
         s.session.add(workspace)
         s.session.flush()
-        join = TenantService.persist_tenant_member(workspace, s.account, s.session, "admin").join
+        join = WorkspaceRepository.persist_tenant_member(workspace.id, s.account.id, s.session, "admin").join
         join_id = join.id
     with pytest.raises(CasdoorMembershipConflict), s.session.begin():
         token = s.repo.prepare_new(s.version, s.target, backend=MembershipBackend.LOCAL)
-        receipt = TenantService.persist_tenant_member(workspace, s.account, s.session, "normal")
+        receipt = WorkspaceRepository.persist_tenant_member(workspace.id, s.account.id, s.session, "normal")
         assert receipt.membership_created is False and receipt.join.role is TenantAccountRole.NORMAL
         s.account.name = "Must roll back too"
         s.session.flush()
@@ -317,7 +317,7 @@ def test_registration_existence_recheck_is_scalar_and_all_namespaces(storage):
     s = storage
     with s.session.begin():
         token = s.repo.prepare_new(s.version, s.target, backend=MembershipBackend.LOCAL)
-        receipt = TenantService.persist_tenant_member(s.workspace, s.account, s.session)
+        receipt = WorkspaceRepository.persist_tenant_member(s.workspace.id, s.account.id, s.session, "normal")
         old_history(s, oversized=True)
         statements = capture(s)
         with pytest.raises(CasdoorMembershipConflict):

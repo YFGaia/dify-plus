@@ -1,13 +1,15 @@
 """Shared creation rules and caller-owned writes, without Casdoor admission/session policy."""
 
+from dataclasses import FrozenInstanceError
 from decimal import Decimal
 from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import event, func, inspect, select
+from sqlalchemy import event, func, select
 
 from enums import DeploymentEdition
+from libs.account_validation import timezone as validate_timezone
 from libs.password import compare_password
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin
 from models.account_money_extend import AccountMoneyExtend
@@ -19,63 +21,55 @@ from models.casdoor_extend import (
     CasdoorNamespaceExtend,
     CasdoorSyncIntentExtend,
 )
-from services import account_service
-from services.account_quota_service_extend import ensure_account_quota_extend
-from services.account_service import AccountService
-from services.errors.account import (
+from repositories.account.repository import SQLAlchemyAccountRepository
+from services.account_errors import (
+    AccountEmailDomainSuspendedError,
     AccountNormalizedEmailAlreadyInUseError,
     AccountNotFoundError,
     AccountRegisterError,
-    EmailDomainSuspendedError,
+    InvalidAccountPasswordError,
     SeatsLimitExceededError,
 )
+from services.account_quota_service_extend import ensure_account_quota_extend
 
 
-@pytest.fixture(autouse=True)
-def dependencies(monkeypatch, config_overrides):
+@pytest.fixture
+def dependencies(account_domain, config_overrides):
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, ACCOUNT_TOTAL_QUOTA=Decimal(15))
-    features = MagicMock()
-    features.is_registration_allowed.return_value = True
-    features.get_license.return_value.seats.is_available.return_value = True
-    billing = MagicMock()
-    billing.is_email_in_freeze.return_value = False
-    monkeypatch.setattr(account_service, "SystemFeatureService", features)
-    monkeypatch.setattr(account_service, "BillingService", billing)
-    return features, billing
+    account_domain.policy.validate_timezone.side_effect = validate_timezone
+    return account_domain
 
 
-def _prepare(**kwargs):
-    return AccountService.prepare_account_creation("new@example.test", "New", "en-US", **kwargs)
+def _prepare(dependencies):
+    return dependencies.accounts.prepare_account_creation("new@example.test", "New", "en-US")
 
 
 def _count(session, model):
     return session.scalar(select(func.count()).select_from(model))
 
 
-def _create_using_policy(path, session):
+def _create_using_policy(path, dependencies):
     if path == "prepared":
-        return _prepare()
-    return AccountService.create_account("new@example.test", "New", "en-US", is_setup=path == "setup", session=session)
+        return _prepare(dependencies)
+    return dependencies.accounts.create_account("new@example.test", "New", "en-US", is_setup=path == "setup")
 
 
 def test_closed_public_registration_rejects_before_shared_checks_or_rollback(dependencies, sqlite_session, monkeypatch):
-    features, billing = dependencies
-    features.is_registration_allowed.return_value = False
+    dependencies.policy.is_registration_allowed.return_value = False
     rollback = MagicMock(wraps=sqlite_session.rollback)
     monkeypatch.setattr(sqlite_session, "rollback", rollback)
     with pytest.raises(AccountNotFoundError):
-        AccountService.create_account("new@example.test", "New", "en-US", session=sqlite_session)
-    features.get_license.assert_not_called()
-    billing.is_email_in_freeze.assert_not_called()
+        dependencies.accounts.create_account("new@example.test", "New", "en-US")
+    dependencies.policy.has_account_capacity.assert_not_called()
+    dependencies.policy.get_email_freeze_type.assert_not_called()
     rollback.assert_not_called()
     assert _count(sqlite_session, Account) == _count(sqlite_session, AccountMoneyExtend) == 0
 
 
 def test_setup_retains_legacy_closed_registration_exception(dependencies, sqlite_session_factory):
-    features, _ = dependencies
-    features.is_registration_allowed.return_value = False
+    dependencies.policy.is_registration_allowed.return_value = False
     with sqlite_session_factory() as session:
-        account = AccountService.create_account("setup@example.test", "Setup", "en-US", is_setup=True, session=session)
+        account = dependencies.accounts.create_account("setup@example.test", "Setup", "en-US", is_setup=True)
         account_id = account.id
     with sqlite_session_factory() as session:
         account = session.get(Account, account_id)
@@ -86,51 +80,46 @@ def test_setup_retains_legacy_closed_registration_exception(dependencies, sqlite
 
 
 def test_independently_authorized_preparation_reuses_checks_when_public_registration_closed(dependencies):
-    features, _ = dependencies
-    features.is_registration_allowed.return_value = False
-    prepared = _prepare()
-    assert inspect(prepared.account).transient
-    features.is_registration_allowed.assert_not_called()
-    features.get_license.return_value.seats.is_available.assert_called_once()
+    dependencies.policy.is_registration_allowed.return_value = False
+    prepared = _prepare(dependencies)
+    assert dependencies.repository.get(prepared.id) is None
+    dependencies.policy.is_registration_allowed.assert_not_called()
+    dependencies.policy.has_account_capacity.assert_called_once()
 
 
 @pytest.mark.parametrize("path", ["legacy", "setup", "prepared"])
 def test_shared_seat_limit_blocks_every_creation_policy(path, dependencies, sqlite_session):
-    features, billing = dependencies
-    features.get_license.return_value.seats.is_available.return_value = False
+    dependencies.policy.has_account_capacity.return_value = False
     with pytest.raises(SeatsLimitExceededError):
-        _create_using_policy(path, sqlite_session)
-    billing.is_email_in_freeze.assert_not_called()
+        _create_using_policy(path, dependencies)
+    dependencies.policy.get_email_freeze_type.assert_not_called()
     assert _count(sqlite_session, Account) == _count(sqlite_session, AccountMoneyExtend) == 0
 
 
 @pytest.mark.parametrize("path", ["legacy", "setup", "prepared"])
 @pytest.mark.parametrize(
-    ("freeze_type", "error"), [(None, AccountRegisterError), ("email_domain_suspended", EmailDomainSuspendedError)]
+    ("freeze_type", "error"), [(None, AccountRegisterError), ("email_domain_suspended", AccountEmailDomainSuspendedError)]
 )
 def test_shared_cloud_freeze_blocks_every_creation_policy(
     path, freeze_type, error, dependencies, config_overrides, sqlite_session
 ):
-    _, billing = dependencies
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
-    billing.is_email_in_freeze.return_value = True
-    billing.get_email_freeze_type.return_value = freeze_type
+    dependencies.policy.get_email_freeze_type.return_value = freeze_type or "other-freeze"
     with pytest.raises(error):
-        _create_using_policy(path, sqlite_session)
-    billing.is_email_in_freeze.assert_called_once_with("new@example.test")
+        _create_using_policy(path, dependencies)
+    dependencies.policy.get_email_freeze_type.assert_called_once_with("new@example.test")
     assert _count(sqlite_session, Account) == _count(sqlite_session, AccountMoneyExtend) == 0
 
 
 def test_legacy_normalized_email_guard_stays_before_seat_check(dependencies, sqlite_session):
-    features, _ = dependencies
-    AccountService.create_account("n.e.w@gmail.com", "Original", "en-US", session=sqlite_session)
-    features.get_license.reset_mock()
-    features.get_license.return_value.seats.is_available.return_value = False
+    dependencies.accounts.create_account("n.e.w@gmail.com", "Original", "en-US")
+    dependencies.policy.has_account_capacity.reset_mock()
+    dependencies.policy.has_account_capacity.return_value = False
     with pytest.raises(AccountNormalizedEmailAlreadyInUseError):
-        AccountService.create_account(
-            "new+alias@googlemail.com", "Duplicate", "en-US", check_normalized_email=True, session=sqlite_session
+        dependencies.accounts.create_account(
+            "new+alias@googlemail.com", "Duplicate", "en-US", check_normalized_email=True
         )
-    features.get_license.assert_not_called()
+    dependencies.policy.has_account_capacity.assert_not_called()
     assert _count(sqlite_session, Account) == _count(sqlite_session, AccountMoneyExtend) == 1
 
 
@@ -138,17 +127,17 @@ def test_legacy_normalized_email_guard_stays_before_seat_check(dependencies, sql
     ("kwargs", "message"),
     [({"password": "weak"}, "Password must contain"), ({"timezone": "Invalid/Timezone"}, "not a valid timezone")],
 )
-def test_field_validation_rejects_before_legacy_rollback(kwargs, message, sqlite_session, monkeypatch):
+def test_field_validation_rejects_before_legacy_rollback(kwargs, message, sqlite_session, monkeypatch, dependencies):
     rollback = MagicMock(wraps=sqlite_session.rollback)
     monkeypatch.setattr(sqlite_session, "rollback", rollback)
-    with pytest.raises(ValueError, match=message):
-        AccountService.create_account("new@example.test", "New", "en-US", session=sqlite_session, **kwargs)
+    with pytest.raises(InvalidAccountPasswordError if "password" in kwargs else ValueError, match=message):
+        dependencies.accounts.create_account("new@example.test", "New", "en-US", **kwargs)
     rollback.assert_not_called()
     assert _count(sqlite_session, Account) == 0
 
 
-def test_prepared_fields_use_real_password_timezone_and_email_owners():
-    prepared = AccountService.prepare_account_creation(
+def test_prepared_fields_use_real_password_timezone_and_email_owners(dependencies, sqlite_session):
+    prepared = dependencies.accounts.prepare_account_creation(
         "n.e.w+alias@googlemail.com",
         "New",
         "en-US",
@@ -157,28 +146,26 @@ def test_prepared_fields_use_real_password_timezone_and_email_owners():
         interface_theme="dark",
         ip_address="127.0.0.1",
     )
-    account = prepared.account
+    account = SQLAlchemyAccountRepository.add(prepared, session=sqlite_session)
     assert account.email == "n.e.w+alias@googlemail.com"
     assert account.normalized_email == "new@gmail.com"
     assert account.timezone == "Asia/Shanghai"
     assert account.interface_theme == "dark"
     assert account.last_login_ip == "127.0.0.1"
     assert compare_password("password123", account.password, account.password_salt)
-    assert _prepare().account.timezone == "America/New_York"
-    assert _prepare().account.password is None
+    assert _prepare(dependencies).timezone == "America/New_York"
+    assert _prepare(dependencies).password is None
 
 
 def test_persist_leaves_commit_and_quota_balance_to_caller(sqlite_session_factory, monkeypatch, dependencies):
-    prepared = _prepare()
-    features, billing = dependencies
-    features.reset_mock()
-    billing.reset_mock()
+    prepared = _prepare(dependencies)
+    dependencies.policy.reset_mock()
     with sqlite_session_factory() as session:
         commit = MagicMock(wraps=session.commit)
         rollback = MagicMock(wraps=session.rollback)
         monkeypatch.setattr(session, "commit", commit)
         monkeypatch.setattr(session, "rollback", rollback)
-        account = AccountService.persist_account_creation(prepared, session=session)
+        account = SQLAlchemyAccountRepository.add(prepared, session=session)
         ensure_account_quota_extend(account.id, session=session)
         quota = session.scalar(select(AccountMoneyExtend).where(AccountMoneyExtend.account_id == account.id))
         quota.total_quota, quota.used_quota = Decimal(81), Decimal(7)
@@ -191,8 +178,8 @@ def test_persist_leaves_commit_and_quota_balance_to_caller(sqlite_session_factor
         assert account.initialized_at is None
         commit.assert_not_called()
         rollback.assert_not_called()
-        features.get_license.assert_not_called()
-        billing.is_email_in_freeze.assert_not_called()
+        dependencies.policy.has_account_capacity.assert_not_called()
+        dependencies.policy.get_email_freeze_type.assert_not_called()
         session.commit()
     with sqlite_session_factory() as session:
         assert session.get(Account, account.id) is not None
@@ -200,33 +187,20 @@ def test_persist_leaves_commit_and_quota_balance_to_caller(sqlite_session_factor
 
 
 @pytest.mark.parametrize("field", ["id", "email", "normalized_email"])
-def test_persist_rejects_changed_preparation_identity(field, sqlite_session):
-    prepared = _prepare()
-    setattr(prepared.account, field, str(uuid4()) if field == "id" else "changed@example.test")
-    with pytest.raises(ValueError, match="unchanged fresh preparation"):
-        AccountService.persist_account_creation(prepared, session=sqlite_session)
-    assert _count(sqlite_session, Account) == _count(sqlite_session, AccountMoneyExtend) == 0
-
-
-def test_persist_rejects_raw_account_pending_object_and_receipt_replay(sqlite_session):
-    prepared = _prepare()
-    with pytest.raises(TypeError, match="internal prepared receipt"):
-        AccountService.persist_account_creation(prepared.account, session=sqlite_session)
-    sqlite_session.add(prepared.account)
-    with pytest.raises(ValueError, match="unchanged fresh preparation"):
-        AccountService.persist_account_creation(prepared, session=sqlite_session)
-    sqlite_session.expunge(prepared.account)
-    AccountService.persist_account_creation(prepared, session=sqlite_session)
-    sqlite_session.rollback()
-    assert inspect(prepared.account).transient
-    with pytest.raises(ValueError, match="unchanged fresh preparation"):
-        AccountService.persist_account_creation(prepared, session=sqlite_session)
+def test_persist_rejects_changed_preparation_identity(field, sqlite_session, dependencies):
+    prepared = _prepare(dependencies)
+    if field == "normalized_email":
+        # Only the persistence adapter derives this field, never the caller.
+        assert not hasattr(prepared, field)
+    else:
+        with pytest.raises(FrozenInstanceError):
+            setattr(prepared, field, str(uuid4()) if field == "id" else "changed@example.test")
     assert _count(sqlite_session, Account) == _count(sqlite_session, AccountMoneyExtend) == 0
 
 
 @pytest.mark.parametrize("path", ["legacy", "prepared"])
-def test_quota_flush_failure_rollback_is_owned_by_public_method_or_caller(path, sqlite_session, monkeypatch):
-    prepared = _prepare() if path == "prepared" else None
+def test_quota_flush_failure_rollback_is_owned_by_public_method_or_caller(path, sqlite_session, monkeypatch, dependencies):
+    prepared = _prepare(dependencies) if path == "prepared" else None
     rollback = MagicMock(wraps=sqlite_session.rollback)
     commit = MagicMock(wraps=sqlite_session.commit)
     monkeypatch.setattr(sqlite_session, "rollback", rollback)
@@ -237,9 +211,9 @@ def test_quota_flush_failure_rollback_is_owned_by_public_method_or_caller(path, 
 
     def create_and_flush():
         if path == "legacy":
-            AccountService.create_account("new@example.test", "New", "en-US", session=sqlite_session)
+            dependencies.accounts.create_account("new@example.test", "New", "en-US")
         else:
-            AccountService.persist_account_creation(prepared, session=sqlite_session)
+            SQLAlchemyAccountRepository.add(prepared, session=sqlite_session)
             sqlite_session.flush()
 
     event.listen(AccountMoneyExtend, "before_insert", fail_quota)
@@ -250,15 +224,18 @@ def test_quota_flush_failure_rollback_is_owned_by_public_method_or_caller(path, 
             rollback.assert_not_called()
             commit.assert_not_called()
             sqlite_session.rollback()
+            rollback.assert_called_once()
         else:
-            commit.assert_called_once()
-        rollback.assert_called_once()
+            # Public creation owns a separate transaction. Its failed write
+            # must not commit or roll back this caller's session.
+            commit.assert_not_called()
+            rollback.assert_not_called()
     finally:
         event.remove(AccountMoneyExtend, "before_insert", fail_quota)
     assert _count(sqlite_session, Account) == _count(sqlite_session, AccountMoneyExtend) == 0
 
 
-def test_account_quota_identity_and_intent_roll_back_together(sqlite_session):
+def test_account_quota_identity_and_intent_roll_back_together(sqlite_session, dependencies):
     integration = CasdoorIntegrationExtend()
     sqlite_session.add(integration)
     sqlite_session.flush()
@@ -291,11 +268,11 @@ def test_account_quota_identity_and_intent_roll_back_together(sqlite_session):
     )
     sqlite_session.add(revision)
     sqlite_session.commit()
-    prepared = _prepare()
+    prepared = _prepare(dependencies)
 
     def provision_then_fail():
         with sqlite_session.begin():
-            account = AccountService.persist_account_creation(prepared, session=sqlite_session)
+            account = SQLAlchemyAccountRepository.add(prepared, session=sqlite_session)
             identity = CasdoorIdentityExtend(
                 namespace_id=namespace.id,
                 account_id=account.id,

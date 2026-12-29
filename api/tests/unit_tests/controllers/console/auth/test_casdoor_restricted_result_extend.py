@@ -26,11 +26,11 @@ from models.casdoor_extend import CasdoorFinalizationState, CasdoorIdentityExten
 from pydantic import ValidationError
 from services import casdoor_local_http_service_extend as service_module
 from sqlalchemy.orm import Session
-from test_casdoor_local_http_extend import HOST, PREFIX, assert_fixed, begin, callback, cookie, old_cookies, send
-from test_casdoor_local_http_service_extend import counts, mutate_active
-from test_casdoor_restricted_result_service_extend import result_calls, role_wire
+from tests.unit_tests.controllers.console.auth.test_casdoor_local_http_extend import HOST, PREFIX, assert_fixed, begin, callback, cookie, old_cookies, send
+from tests.unit_tests.services.test_casdoor_local_http_service_extend import counts, mutate_active
+from tests.unit_tests.services.test_casdoor_restricted_result_service_extend import result_calls, role_wire
 
-pytest_plugins = ("test_casdoor_local_http_extend",)
+pytest_plugins = ("tests.unit_tests.controllers.console.auth.test_casdoor_local_http_extend",)
 
 
 @pytest.fixture

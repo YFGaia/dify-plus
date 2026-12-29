@@ -9,13 +9,13 @@ import { AvatarRetry } from '..'
 const { transport } = vi.hoisted(() => ({ transport: vi.fn() }))
 vi.mock('@/service/base', () => ({ request: transport }))
 vi.mock('@/utils/client', () => ({ isClient: true, isServer: false }))
-vi.mock('@/config', () => ({ API_PREFIX: 'https://console.example.test/console/api' }))
-vi.mock('@/env', () => ({
-  env: { NEXT_PUBLIC_API_PREFIX: 'https://console.example.test/console/api' },
+vi.mock('@/config', async (original) => ({
+  ...(await original<typeof import('@/config')>()),
+  API_PREFIX: 'https://console.example.test/console/api',
 }))
 vi.mock('react-i18next', async () => {
   const { createReactI18nextMock } = await import('@/test/i18n-mock')
-  return createReactI18nextMock((await import('@/i18n/en-US/extend.json')).default)
+  return createReactI18nextMock((await import('@/i18n/locales/en-US/extend.json')).default)
 })
 const account = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const identity = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
@@ -93,7 +93,7 @@ describe('explicit avatar retry through the official generated manager API', () 
       await screen.findByText(
         'Retry submission is unconfirmed. Current targets do not prove its outcome.',
       )
-      await user.click(screen.getByRole('button', { name: 'Refresh server state' }))
+      await user.click(screen.getByRole('button', { name: 'Reload configuration' }))
       await waitFor(() => expect(writes()).toHaveLength(1))
       expect(
         screen.queryByText(
@@ -105,8 +105,8 @@ describe('explicit avatar retry through the official generated manager API', () 
           screen.getByRole('combobox', { name: 'Account and avatar operation' }),
           intent,
         )
-        expect(screen.queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument()
       }
+      expect(screen.queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument()
     },
   )
   it.each(['completed', 'wrong-intent'] as const)(
@@ -116,7 +116,7 @@ describe('explicit avatar retry through the official generated manager API', () 
       const user = userEvent.setup()
       await choose(user)
       const selfKey = consoleQuery.account.casdoorIdentity.get.key()
-      client.setQueryData<unknown>(selfKey, { synthetic: true })
+      client.setQueryData(selfKey, { synthetic: true })
       post = async () =>
         json({
           status: kind === 'completed' ? 'completed' : 'pending',

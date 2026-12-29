@@ -4,15 +4,15 @@ import json
 from uuid import uuid4
 
 import sqlalchemy as sa
-from test_casdoor_avatar_attachment_extend import avatar_fixture, storage_fixture  # noqa: F401
-from test_casdoor_avatar_io_authority_extend import (
+from tests.unit_tests.repositories.test_casdoor_avatar_attachment_extend import avatar_fixture, storage_fixture  # noqa: F401
+from tests.unit_tests.repositories.test_casdoor_avatar_io_authority_extend import (
     attach,
     configured_attachment,  # noqa: F401, F811
     owner,
     readonly,
     snapshot,
 )
-from test_casdoor_profile_repository_extend import NOW
+from tests.unit_tests.repositories.test_casdoor_profile_repository_extend import NOW
 
 from models.account import Account
 from models.casdoor_extend import CasdoorSyncIntentExtend as Intent

@@ -1,17 +1,18 @@
 import type { ReactNode } from 'react'
-import { QueryClient } from '@tanstack/react-query'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { QueryClient, useMutation } from '@tanstack/react-query'
+import { act, render as renderWithoutRouter, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import SystemManageLayout from '@/app/(commonLayout)/system-manage-extend/layout'
-import SystemIntegrationPage from '@/app/(commonLayout)/system-manage-extend/system-integration/page'
+import SystemManageLayout from '@/app/(console)/system-manage-extend/layout'
+import SystemIntegrationPage from '@/app/(console)/system-manage-extend/system-integration/page'
 import SystemManageNavExtend from '@/app/components/main-nav/components/system-manage-nav-extend'
+import { logoutMutationOptions } from '@/service/common-queries'
 import { consoleQuery } from '@/service/console'
-import { useLogout } from '@/service/use-common'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import { seedCurrentWorkspaceQuery } from '@/test/console/current-workspace'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 
 const { transport, route } = vi.hoisted(() => ({
   transport: vi.fn(),
@@ -19,26 +20,15 @@ const { transport, route } = vi.hoisted(() => ({
 }))
 vi.mock('@/service/base', () => ({ request: transport }))
 vi.mock('@/utils/client', () => ({ isClient: true, isServer: false }))
-vi.mock('@/config', () => ({ API_PREFIX: 'https://console.example.test/console/api' }))
-vi.mock('@/env', () => ({
-  env: { NEXT_PUBLIC_API_PREFIX: 'https://console.example.test/console/api' },
+vi.mock('@/config', async (original) => ({
+  ...(await original<typeof import('@/config')>()),
+  API_PREFIX: 'https://console.example.test/console/api',
 }))
-vi.mock('@/next/navigation', async (original) => ({
-  ...(await original<typeof import('@/next/navigation')>()),
-  usePathname: () => route.pathname,
-  useSelectedLayoutSegment: () => route.pathname.split('/')[2] ?? null,
-}))
-vi.mock('@/app/(commonLayout)/system-manage-extend/system-integration/dingtalk-config', () => ({
+vi.mock('@/app/(console)/system-manage-extend/system-integration/dingtalk-config', () => ({
   default: () => <div>DingTalk boundary</div>,
 }))
-vi.mock('@/app/(commonLayout)/system-manage-extend/system-integration/oauth2-config', () => ({
+vi.mock('@/app/(console)/system-manage-extend/system-integration/oauth2-config', () => ({
   default: () => <div>OAuth2 boundary</div>,
-}))
-vi.mock('@/app/(commonLayout)/system-manage-extend/system-integration/email-api-config', () => ({
-  default: () => <div>Email API boundary</div>,
-}))
-vi.mock('@/app/(commonLayout)/system-manage-extend/system-integration/forward-token-list', () => ({
-  default: () => <div>Forward Token boundary</div>,
 }))
 
 const workspaceId = '11111111-1111-4111-8111-111111111111'
@@ -103,7 +93,7 @@ beforeEach(() => {
   )
 })
 function LogoutButton() {
-  const logout = useLogout()
+  const logout = useMutation(logoutMutationOptions())
   return (
     <button type="button" onClick={() => logout.mutate()}>
       Log out synthetic account
@@ -147,6 +137,10 @@ function mount({
         {logout && <LogoutButton />}
       </NuqsTestingAdapter>
     </QueryClientTestProvider>
+  )
+  const render = createRouterTestRenderer(
+    renderWithoutRouter,
+    createTestNavigation({ url: route.pathname }),
   )
   const view = render(tree(search))
   return { client, onUrlUpdate, ...view, navigate: (next: string) => view.rerender(tree(next)) }
@@ -226,8 +220,11 @@ describe('global system management through composed owners and generated transpo
         permission = { ...grant(), account_id: '33333333-3333-4333-8333-333333333333' }
       const { client } = mount({ search: '?tab=casdoor' })
       await waitFor(() => expect(requests).toHaveLength(1))
-      if (!pending)
-        await waitFor(() => expect(client.getQueryState(permissionKey())?.fetchStatus).toBe('idle'))
+      await waitFor(() =>
+        expect(client.getQueryState(permissionKey())?.fetchStatus).toBe(
+          pending ? 'fetching' : 'idle',
+        ),
+      )
       expect(primary().queryByRole('link')).not.toBeInTheDocument()
       noPanels()
       expect(requests).toHaveLength(1)
@@ -296,6 +293,7 @@ describe('global system management through composed owners and generated transpo
     },
   )
   it('logout clears grants so a subsequent account cannot inherit global management', async () => {
+    vi.spyOn(window.location, 'replace').mockImplementation(() => {})
     const view = mount({ search: '?tab=casdoor', logout: true })
     await ready()
     expect(view.client.getQueryData(permissionKey())).toEqual(grant())

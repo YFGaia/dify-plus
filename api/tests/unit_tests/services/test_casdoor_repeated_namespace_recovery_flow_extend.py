@@ -5,16 +5,16 @@ import traceback
 import pytest
 import sqlalchemy as sa
 
-from test_casdoor_cross_namespace_adoption_flow_extend import create_adoption, native_source, operator, ordinary, self_status
-from test_casdoor_diagnostic_flow_extend import begin as diagnostic_begin
-from test_casdoor_diagnostic_flow_extend import complete as diagnostic_complete
-from test_casdoor_identity_action_flow_extend import begin, complete, enable_unlink, reviewed_reauth
-from test_casdoor_local_lifecycle_flow_extend import review, send
-from test_casdoor_namespace_reset_flow_extend import ROOT, RESET, reset_review, rows
+from tests.unit_tests.services.test_casdoor_cross_namespace_adoption_flow_extend import create_adoption, native_source, operator, ordinary, self_status
+from tests.unit_tests.services.test_casdoor_diagnostic_flow_extend import begin as diagnostic_begin
+from tests.unit_tests.services.test_casdoor_diagnostic_flow_extend import complete as diagnostic_complete
+from tests.unit_tests.services.test_casdoor_identity_action_flow_extend import begin, complete, enable_unlink, reviewed_reauth
+from tests.unit_tests.services.test_casdoor_local_lifecycle_flow_extend import review, send
+from tests.unit_tests.services.test_casdoor_namespace_reset_flow_extend import ROOT, RESET, reset_review, rows
 from models.casdoor_extend import CasdoorIdentityExtend as Identity
 from models.casdoor_extend import CasdoorManagedMembershipExtend as History
 
-pytest_plugins = ("test_casdoor_local_lifecycle_flow_extend",)
+pytest_plugins = ("tests.unit_tests.services.test_casdoor_local_lifecycle_flow_extend",)
 
 
 @pytest.fixture(autouse=True)
@@ -31,7 +31,7 @@ def observed_failure(monkeypatch):
 
 
 def current_target(d):
-    snapshot = d.services.casdoor_configuration.get(d.actor)
+    snapshot = d.services.casdoor_configuration.get(d.management_actor)
     with d.f.service._session_factory() as session:
         history = session.scalar(sa.select(History).where(
             History.account_id == d.actor.id,
@@ -50,7 +50,7 @@ def release_current(d, target):
 def repeat_reset(d):
     native_source(d)
     target = current_target(d)
-    snapshot = d.services.casdoor_configuration.get(d.actor)
+    snapshot = d.services.casdoor_configuration.get(d.management_actor)
     disabled = send(d, ROOT + "/disable", method="POST", json={"etag": snapshot.etag})
     assert disabled.status_code == 200, disabled.json
     release_current(d, target)
@@ -68,13 +68,15 @@ def repeat_reset(d):
 
 def reconnect_adopt(d):
     current = send(d, ROOT).json
+    current["draft"]["configuration"].pop("certificates", None)
+    current["draft"]["configuration"].pop("signing_key_mode", None)
     saved = send(d, ROOT, method="PUT", json={
         "etag": current["etag"], "configuration": current["draft"]["configuration"],
     })
     assert saved.status_code == 200, saved.json
-    reviewed_reauth(d)
-    snapshot, state = diagnostic_begin(d)
-    assert diagnostic_complete(d, state).status_code == 302
+    reviewed_reauth(d.management)
+    snapshot, state = diagnostic_begin(d.management)
+    assert diagnostic_complete(d.management, state).status_code == 302
     activated = send(d, ROOT + "/activate", method="POST", json={
         "etag": snapshot.etag, "revision_id": str(snapshot.draft_revision_id),
     })
@@ -110,7 +112,7 @@ def test_actual_second_reset_after_adopt_and_ordinary(lifecycle, monkeypatch):
 
 
 def test_second_reset_after_actual_current_role_withdraw_regrant(lifecycle, monkeypatch):
-    from test_casdoor_cross_namespace_adoption_flow_extend import (
+    from tests.unit_tests.services.test_casdoor_cross_namespace_adoption_flow_extend import (
         test_current_generation_withdraw_regrant_retains_old_release,
     )
 
@@ -142,30 +144,23 @@ def test_actual_third_reset_and_explicit_adopt_ordinary(lifecycle, monkeypatch):
     assert all(row in after[History] for row in old[History])
     assert all(row in after[Identity] for row in old[Identity])
     assert len(after[Identity]) == 4
-    snapshot = d.services.casdoor_configuration.get(d.actor)
+    snapshot = d.services.casdoor_configuration.get(d.management_actor)
     response = self_status(d, monkeypatch)
     current = [r for r in response["memberships"] if r["namespace_id"] == str(snapshot.active.namespace_id)]
     ancestors = [r for r in response["memberships"] if r["namespace_id"] != str(snapshot.active.namespace_id)]
     assert len(current) == 1 and current[0]["state"] == "recorded_managed", current
     assert len(ancestors) == 4 and all(r["consistency"] == "historical" for r in ancestors), ancestors
-    from models.account import Account, Tenant
-    from services.account_service import TenantService
     from uuid import UUID
+
     owner_id = operator(d)
-    with d.f.service._session_factory() as session:
-        session.expire_on_commit = False
-        TenantService.update_member_role(
-            session.get(Tenant, str(UUID(int=200))), session.get(Account, d.actor.id), "editor",
-            session.get(Account, owner_id), session=session,
-        )
-        session.flush()
+    d.services.workspaces.members.update_role(str(UUID(int=200)), d.actor.id, "editor", owner_id)
     final = rows(d, (History, Identity))
     assert all(row in final[History] for row in old[History])
     assert final[Identity] == after[Identity]
 
 
 def test_reset_without_intermediate_binding_then_explicit_adopt(lifecycle, monkeypatch):
-    from test_casdoor_namespace_reset_flow_extend import prepare
+    from tests.unit_tests.services.test_casdoor_namespace_reset_flow_extend import prepare
 
     d = prepare(lifecycle, monkeypatch)
     d.completed = []
@@ -183,6 +178,8 @@ def test_reset_without_intermediate_binding_then_explicit_adopt(lifecycle, monke
     # The newly created namespace remains disabled, and no identity is linked.
     # Native disable fences that exact draft namespace before the next reset.
     current = send(d, ROOT).json
+    current["draft"]["configuration"].pop("certificates", None)
+    current["draft"]["configuration"].pop("signing_key_mode", None)
     disabled = send(d, ROOT + "/disable", method="POST", json={"etag": current["etag"]})
     assert disabled.status_code == 200, disabled.json
     d.reset_input = {
@@ -207,7 +204,7 @@ def test_current_recent_auth_unlink_after_actual_archive_release(lifecycle, monk
     ordinary(d, 1)
     native_source(d)
     target = current_target(d)
-    enable_unlink(d, monkeypatch)
+    enable_unlink(d.management, monkeypatch)
     release_current(d, target)
     before = rows(d, (History, Identity))
     state, _ = begin(d, "reauthenticate")

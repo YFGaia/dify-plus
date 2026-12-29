@@ -7,9 +7,9 @@ from models.account import AccountIntegrate
 from models.account_money_extend import AccountMoneyExtend
 from models.casdoor_extend import CasdoorAuditExtend
 from services.casdoor_invitation_finalization_service_extend import CasdoorInvitationFinalizationService
-from test_casdoor_invited_local_recovery_http_extend import adapters, durable, finish, new_attempt, no_pair
+from tests.unit_tests.controllers.console.auth.test_casdoor_invited_local_recovery_http_extend import adapters, durable, finish, new_attempt, no_pair
 
-pytest_plugins = ("test_casdoor_invited_local_resume_http_extend",)
+pytest_plugins = ("tests.unit_tests.controllers.console.auth.test_casdoor_invited_local_resume_http_extend",)
 
 
 def test_committed_b3_trigger_delta_denies_pair_without_same_authorization_retry(

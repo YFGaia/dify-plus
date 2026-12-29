@@ -20,9 +20,9 @@ from models.casdoor_extend import (
 from models.casdoor_extend import (
     CasdoorSyncIntentExtend as Intent,
 )
-from test_casdoor_namespace_reset_flow_extend import MODELS, RESET, rows, send
+from tests.unit_tests.services.test_casdoor_namespace_reset_flow_extend import MODELS, RESET, rows, send
 
-pytest_plugins = ("test_casdoor_namespace_reset_flow_extend",)
+pytest_plugins = ("tests.unit_tests.services.test_casdoor_namespace_reset_flow_extend",)
 
 
 def test_cross_namespace_pointer_fails_closed_before_review(resettable):

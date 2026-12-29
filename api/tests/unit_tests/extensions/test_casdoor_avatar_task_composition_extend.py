@@ -13,11 +13,11 @@ from celery import _state
 from flask import Flask, current_app, has_app_context
 from graphon.file import helpers as file_helpers
 from sqlalchemy.orm import Session
-from test_casdoor_avatar_consumer_extend import consumer as original_consumer
-from test_casdoor_avatar_consumer_extend import row, unknown
-from test_casdoor_avatar_intent_extend import URL
-from test_casdoor_avatar_intent_extend import avatar as original_avatar
-from test_casdoor_profile_repository_extend import storage as original_storage
+from tests.unit_tests.services.test_casdoor_avatar_consumer_extend import consumer as original_consumer
+from tests.unit_tests.services.test_casdoor_avatar_consumer_extend import row, unknown
+from tests.unit_tests.repositories.test_casdoor_avatar_intent_extend import URL
+from tests.unit_tests.repositories.test_casdoor_avatar_intent_extend import avatar as original_avatar
+from tests.unit_tests.repositories.test_casdoor_profile_repository_extend import storage as original_storage
 
 from core.casdoor.configuration import CasdoorConfiguration
 from core.casdoor.crypto import CasdoorCrypto
@@ -31,9 +31,11 @@ from models.model import UploadFile
 from repositories.casdoor_configuration_repository_extend import (
     CasdoorConfigurationRepository,
 )
-from services.account_avatar_file_gateway import SQLAlchemyAccountAvatarFileGateway
+from services.account_avatar_service import AccountAvatarService
+from machinery.context import RequestContext
+from repositories.account.repository import SQLAlchemyAccountRepository
 from services.casdoor_avatar_consumer_service_extend import CasdoorAvatarConsumerService
-from tests.unit_tests.config_override import apply_config_overrides
+from tests.helpers.unit.config_override import apply_config_overrides
 
 TASK = "tasks.casdoor_avatar_initial_task_extend.consume_casdoor_avatar_initial_task"
 INTENT = "01234567-89ab-4cde-8fab-0123456789ab"
@@ -151,8 +153,8 @@ def test_actual_factory_consumer_complete_and_duplicate(composed, monkeypatch):
         "get_signed_file_url",
         lambda **kw: "signed:" + kw["upload_file_id"],
     )
-    gateway = SQLAlchemyAccountAvatarFileGateway(session_factory=s.maker)
-    assert gateway.get_owned_signed_url(account_id=s.account.id, upload_file_id=result["file_id"]) == (
+    gateway = AccountAvatarService(avatars=SQLAlchemyAccountRepository(s.maker),sign_file_url=lambda file_id: file_helpers.get_signed_file_url(upload_file_id=file_id),console_api_url="")
+    assert gateway.resolve(RequestContext("avatar",None,s.account.id,""), result["file_id"]) == (
         "signed:" + result["file_id"]
     )
     before = s.calls.copy()

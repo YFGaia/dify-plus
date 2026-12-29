@@ -41,7 +41,7 @@ export function DiagnosticStatus({
     )
     return () => window.clearTimeout(timer)
   }, [nextExpiry, now, onExpire])
-  const { t } = useTranslation('extend')
+  const { t } = useTranslation(['extend'])
   const statuses: Record<CasdoorValidationSummaryResponse['status'], string> = {
     passed: t(($) => $['systemManage.casdoor.diagnosticPassed']),
     failed: t(($) => $['systemManage.casdoor.diagnosticFailed']),

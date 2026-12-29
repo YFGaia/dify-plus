@@ -8,7 +8,7 @@ import { casdoorSessionQueryOptions } from './client'
 
 export function CasdoorSessionNotice() {
   const client = useQueryClient()
-  const { t } = useTranslation('extend')
+  const { t } = useTranslation(['extend'])
   // Subscribe to the existing profile cache without adding a second fetch owner.
   const { data: profileAccountId } = useQuery({
     ...userProfileQueryOptions(),

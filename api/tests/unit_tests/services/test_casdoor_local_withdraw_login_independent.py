@@ -12,9 +12,9 @@ from models.account_money_extend import AccountMoneyExtend as Quota
 from models.casdoor_extend import CasdoorFinalizationState as Finalization
 from models.casdoor_extend import CasdoorIdentityExtend as Identity
 from models.casdoor_extend import CasdoorManagedMembershipExtend as History
-from services.account_adapters import BillingWorkspaceMembershipCache
+from services.account.adapters import BillingWorkspaceMembershipCache
 from sqlalchemy.orm import Session
-from test_casdoor_local_withdraw_login_extend import (
+from tests.unit_tests.services.test_casdoor_local_withdraw_login_extend import (
     SPACE,
     history,
     login,
@@ -22,7 +22,7 @@ from test_casdoor_local_withdraw_login_extend import (
     withdrawal_chain,
 )
 
-pytest_plugins = ["test_casdoor_local_login_coordinator_service_extend"]
+pytest_plugins = ["tests.unit_tests.services.test_casdoor_local_login_coordinator_service_extend"]
 withdrawal_fixture = withdrawal_chain
 
 

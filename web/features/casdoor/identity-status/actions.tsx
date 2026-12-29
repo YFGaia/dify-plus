@@ -1,6 +1,6 @@
 'use client'
 
-import type extend from '@/i18n/en-US/extend.json'
+import type extend from '@/i18n/locales/en-US/extend.json'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   hashKey,
@@ -11,8 +11,8 @@ import {
 } from '@tanstack/react-query'
 import { useId, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useSearchParams } from 'react-router'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { useSearchParams } from '@/next/navigation'
 import { parseIdentityNavigation } from '../identity-navigation'
 import {
   identityActionsQueryOptions,
@@ -23,13 +23,14 @@ import {
 
 type CopyKey = Extract<keyof typeof extend, `casdoorIdentity.${string}`>
 export function IdentityActions({ enabled }: { enabled: boolean }) {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['extend'])
   const client = useQueryClient()
   const id = useId()
   const [confirmed, setConfirmed] = useState(false)
   const [failed, setFailed] = useState(false)
   const [unlinked, setUnlinked] = useState(false)
-  const returned = useSearchParams().get('casdoor_identity')
+  const [params] = useSearchParams()
+  const returned = params.get('casdoor_identity')
   const options = identityActionsQueryOptions(client)
   const [sourceAtMount] = useState(() => identitySourceGuard(client).anchor)
   const profileHash = hashKey(userProfileQueryOptions().queryKey)

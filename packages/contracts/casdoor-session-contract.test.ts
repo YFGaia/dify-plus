@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { zCasdoorSessionResponse } from './generated/api/console/auth/zod.gen'
-import { contractLoaders } from './generated/api/console/orpc.gen'
+import { zCasdoorSessionResponse } from './generated/api/console/auth/zod.gen.ts'
+import { contractLoaders } from './generated/api/console/orpc.gen.ts'
 
 describe('generated private Casdoor session contract', () => {
   it('mounts the native read-only session GET without public source inputs', async () => {

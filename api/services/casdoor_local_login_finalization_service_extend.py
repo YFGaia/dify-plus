@@ -13,6 +13,8 @@ from ipaddress import ip_address as parse_ip_address
 from uuid import UUID
 
 import sqlalchemy as sa
+from sqlalchemy.orm import Session
+
 from configs import dify_config
 from core.casdoor.admission import AdmissionAction
 from core.casdoor.auth_transactions import AuthMode
@@ -38,14 +40,11 @@ from models.casdoor_extend import CasdoorMembershipOwnership, CasdoorMembershipS
 from repositories.casdoor_generation_repository_extend import GenerationPlanVersion
 from repositories.casdoor_login_scope_repository_extend import CasdoorLoginScopeConflict, CasdoorLoginScopeRepository
 from repositories.casdoor_membership_repository_extend import CasdoorMembershipRepository
-from sqlalchemy.orm import Session
-
-from services.account_adapters import BillingWorkspaceMembershipCache
-from services.account_login_adapters import RedisAccountSessionGateway
-from services.account_service import AccountService
+from services.account.adapters import BillingWorkspaceMembershipCache
+from services.account.login_adapters import RedisAccountSessionGateway
 from services.casdoor_local_membership_service_extend import LocalMembershipPersistence, RequiredIntentBarrier
 from services.casdoor_login_account_service_extend import _check_deadline, _complete, _PreparedLoginAccount
-from services.entities.account_login_entities import AuthTokenPair
+from services.entities.account_entities import AccountSessionTokens
 
 
 class CasdoorLocalLoginFinalizationService:
@@ -312,13 +311,14 @@ class CasdoorLocalLoginFinalizationService:
         account.set_current_tenant_with_session(tenant, session=session)
         if account.current_tenant_id != current.tenant_id or account.role != current.role:
             raise CasdoorLoginScopeConflict()
-        AccountService.persist_login_info(account, ip_address=ip_address)
+        account.last_login_at = naive_utc_now()
+        account.last_login_ip = ip_address
         # Build expected metadata from actual assignments before flush/triggers.
         return current.id
 
     def _finalize_local_login(
         self, *, prepared, persisted, roles, leases, configuration, ip_address, _ordinary_attempt=None
-    ) -> AuthTokenPair:
+    ) -> AccountSessionTokens:
         """One cache pass, one write root and one final read, never replay C1.
 
         Exception facts distinguish attempted commit and token I/O; neither

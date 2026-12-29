@@ -6,17 +6,17 @@ from uuid import uuid4
 import pytest
 import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
-from test_casdoor_avatar_attempt_extend import claim
-from test_casdoor_avatar_attempt_extend import worker as original_worker
-from test_casdoor_avatar_intent_extend import avatar as original_avatar_fixture
-from test_casdoor_profile_repository_extend import storage as original_storage_fixture
+from tests.unit_tests.repositories.test_casdoor_avatar_attempt_extend import claim
+from tests.unit_tests.repositories.test_casdoor_avatar_attempt_extend import worker as original_worker
+from tests.unit_tests.repositories.test_casdoor_avatar_intent_extend import avatar as original_avatar_fixture
+from tests.unit_tests.repositories.test_casdoor_profile_repository_extend import storage as original_storage_fixture
 
 from machinery.context import RequestContext
 from models.account import Account
 from models.casdoor_avatar_file_guard_extend import CasdoorAvatarFileGuardExtend as Guard
 from models.casdoor_extend import CasdoorAuditExtend as Audit
 from models.casdoor_extend import CasdoorSyncIntentExtend as Intent
-from repositories.account_repository import SQLAlchemyAccountRepository
+from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.casdoor_audit_repository_extend import CasdoorAuditRepository
 from services.account_errors import AvatarFileNotFoundError
 from services.account_profile_service import AccountProfileService

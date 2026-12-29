@@ -1,8 +1,9 @@
 """Noncommit invitation/setup owner and unchanged legacy finalization boundaries."""
 
+from contextlib import nullcontext
 from dataclasses import FrozenInstanceError, replace
 from decimal import Decimal
-from unittest.mock import MagicMock, Mock
+from unittest.mock import Mock
 
 import pytest
 from sqlalchemy import event, func, select
@@ -19,16 +20,15 @@ from models.casdoor_extend import (
     CasdoorNamespaceExtend,
     CasdoorSyncIntentExtend,
 )
+from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.account_activation_repository import SQLAlchemyAccountActivationRepository
-from services import account_service
 from services.account_activation_service import (
     AccountActivationService,
-    EmailDomainSuspendedError,
     FrozenAccountError,
     InvalidInvitationError,
     InvitationAccountMismatchError,
 )
-from services.account_service import AccountService
+from services.account_errors import AccountEmailDomainSuspendedError
 from services.entities.account_activation_entities import (
     AccountInvitation,
     AccountSetup,
@@ -57,7 +57,7 @@ def _invitation(tenant, account, *, requires_setup=True, role="admin"):
     return AccountInvitation(
         account_id=account.id,
         account_email=account.email,
-        account_status=account.status.value,
+        account_status=account.status.value, membership_exists=False,
         workspace_id=tenant.id,
         workspace_name=tenant.name,
         role=role,
@@ -85,7 +85,14 @@ def _service(repository, tenant, account, *, role="admin", requires_setup=True):
     )
     policy, eligibility, cache, sync = Mock(), Mock(), Mock(), Mock()
     eligibility.get_freeze_type.return_value = None
+    tokens.is_membership_consumed.return_value = False
+    tokens.claim.return_value = "claim-id"
+    capacity = Mock()
+    capacity.acquire.return_value = nullcontext()
+    capacity.can_join.return_value = True
     service = AccountActivationService(
+        invitation_admission=Mock(),
+        capacity=capacity,
         tokens=tokens,
         accounts=repository,
         workspace_policy=policy,
@@ -97,7 +104,8 @@ def _service(repository, tenant, account, *, role="admin", requires_setup=True):
 
 
 def _assert_no_effects(tokens, cache, sync):
-    tokens.revoke.assert_not_called()
+    tokens.claim.assert_not_called()
+    tokens.complete_activation.assert_not_called()
     cache.invalidate.assert_not_called()
     sync.sync.assert_not_called()
 
@@ -154,7 +162,7 @@ def test_preparation_reuses_legacy_invitation_role_owner(role, expected, sqlite_
 
 
 @pytest.mark.parametrize(
-    ("freeze", "error"), [("freeze", FrozenAccountError), ("email_domain_suspended", EmailDomainSuspendedError)]
+    ("freeze", "error"), [("freeze", FrozenAccountError), ("email_domain_suspended", AccountEmailDomainSuspendedError)]
 )
 def test_preparation_keeps_freeze_owner_and_exception_before_setup(
     freeze, error, sqlite_session, sqlite_session_factory
@@ -389,7 +397,7 @@ def test_preparation_does_not_claim_provider_status_admission_or_change_legacy_p
 
 
 @pytest.mark.parametrize("existing_role", [None, TenantAccountRole.EDITOR])
-def test_public_activation_still_revokes_then_commits_then_cache_if_new_and_access_sync(
+def test_public_activation_claims_revalidates_commits_and_completes_after_sync(
     existing_role, sqlite_session, sqlite_session_factory, monkeypatch
 ):
     tenant, account = _seed(sqlite_session, existing_role=existing_role)
@@ -403,17 +411,19 @@ def test_public_activation_still_revokes_then_commits_then_cache_if_new_and_acce
     eligibility.get_freeze_type.side_effect = lambda email: (sequence.append("freeze"), None)[1]
     resolve_setup = service._resolve_setup
     monkeypatch.setattr(service, "_resolve_setup", lambda *args: (sequence.append("setup"), resolve_setup(*args))[1])
-    tokens.revoke.side_effect = lambda lookup: sequence.append("revoke")
+    tokens.claim.side_effect = lambda *_args, **_kwargs: sequence.append("claim") or "claim-id"
+    tokens.complete_activation.side_effect = lambda *_args: sequence.append("complete")
+    tokens.release.side_effect = lambda *_args: sequence.append("release")
 
     def committed(session):
         with sqlite_session_factory() as observer:
             assert observer.get(Account, account.id).initialized_at is not None
-            assert observer.scalar(select(TenantAccountJoin)).current
+            assert observer.scalar(select(TenantAccountJoin)).account_id == account.id
         sequence.append("commit")
 
     def effect(name):
         def run(*args):
-            assert sequence[-1] == ("cache" if name == "sync" and existing_role is None else "commit")
+            assert sequence[-1] == ("cache" if name == "sync" else "commit")
             with sqlite_session_factory() as observer:
                 assert _count(observer, TenantAccountJoin) == 1
             sequence.append(name)
@@ -427,29 +437,29 @@ def test_public_activation_still_revokes_then_commits_then_cache_if_new_and_acce
         assert service.activate(_command(tenant), authenticated_account_id=None) is None
     finally:
         event.remove(sqlite_session_factory.class_, "after_commit", committed)
-    assert sequence == ["find", "resolve", "freeze", "setup", "revoke", "commit"] + (
-        ["cache", "sync"] if existing_role is None else ["sync"]
-    )
-    tokens.revoke.assert_called_once_with(replace(_command(tenant).invitation, email=account.email))
+    assert sequence == ["find", "resolve", "freeze", "setup", "claim", "find", "resolve", "commit", "cache", "sync", "complete"]
+    tokens.complete_activation.assert_called_once_with(replace(_command(tenant).invitation, email=account.email), "claim-id")
     sync.sync.assert_called_once_with(tenant.id, account.id)
     policy.ensure_allowed.assert_not_called()
 
 
-def test_public_none_result_preserves_original_revoke_before_rejection(sqlite_session, sqlite_session_factory):
+def test_public_none_result_releases_uncommitted_claim(sqlite_session, sqlite_session_factory):
     tenant, account = _seed(sqlite_session)
     repository = Mock(wraps=SQLAlchemyAccountActivationRepository(sqlite_session_factory))
     service, tokens, _, _, cache, sync = _service(repository, tenant, account)
     sequence = []
-    tokens.revoke.side_effect = lambda lookup: sequence.append("revoke")
+    tokens.claim.side_effect = lambda *_args, **_kwargs: sequence.append("claim") or "claim-id"
+    tokens.complete_activation.side_effect = lambda *_args: sequence.append("complete")
+    tokens.release.side_effect = lambda *_args: sequence.append("release")
     repository.activate.side_effect = lambda *args, **kwargs: (sequence.append("persist"), None)[1]
     with pytest.raises(InvalidInvitationError):
         service.activate(_command(tenant), authenticated_account_id=None)
-    assert sequence == ["revoke", "persist"]
+    assert sequence == ["claim", "persist", "release"]
     cache.invalidate.assert_not_called()
     sync.sync.assert_not_called()
 
 
-def test_public_commit_failure_keeps_revoked_token_but_has_no_cache_or_task(sqlite_session, sqlite_session_factory):
+def test_public_commit_failure_releases_claim_without_cache_or_task(sqlite_session, sqlite_session_factory):
     tenant, account = _seed(sqlite_session)
     service, tokens, _, _, cache, sync = _service(
         SQLAlchemyAccountActivationRepository(sqlite_session_factory), tenant, account
@@ -464,7 +474,8 @@ def test_public_commit_failure_keeps_revoked_token_but_has_no_cache_or_task(sqli
             service.activate(_command(tenant), authenticated_account_id=None)
     finally:
         event.remove(sqlite_session_factory.class_, "before_commit", fail_commit)
-    tokens.revoke.assert_called_once()
+    tokens.release.assert_called_once()
+    tokens.complete_activation.assert_not_called()
     cache.invalidate.assert_not_called()
     sync.sync.assert_not_called()
     with sqlite_session_factory() as observer:
@@ -485,23 +496,20 @@ def test_public_postcommit_failure_does_not_roll_back_completed_activation(
     ).side_effect = RuntimeError("postcommit effect failure")
     with pytest.raises(RuntimeError, match="postcommit effect failure"):
         service.activate(_command(tenant), authenticated_account_id=None)
-    tokens.revoke.assert_called_once()
-    if effect == "cache":
-        sync.sync.assert_not_called()
+    tokens.release.assert_called_once()
+    tokens.complete_activation.assert_not_called()
+    sync.sync.assert_called_once_with(tenant.id, account.id)
     with sqlite_session_factory() as observer:
         assert observer.get(Account, account.id).initialized_at is not None
         assert _count(observer, TenantAccountJoin) == 1
 
 
 def test_minimal_setup_reuses_original_fields_without_authorizing_or_committing_new_account(
-    sqlite_session, sqlite_session_factory, monkeypatch, config_overrides
+    sqlite_session, sqlite_session_factory, monkeypatch, config_overrides, account_domain
 ):
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, ACCOUNT_TOTAL_QUOTA=Decimal(15))
-    features = MagicMock()
-    features.get_license.return_value.seats.is_available.return_value = True
-    monkeypatch.setattr(account_service, "SystemFeatureService", features)
-    prepared = AccountService.prepare_account_creation("new@example.test", "New", "en-US")
-    account = AccountService.persist_account_creation(prepared, session=sqlite_session)
+    prepared = account_domain.accounts.prepare_account_creation("new@example.test", "New", "en-US")
+    account = SQLAlchemyAccountRepository.add(prepared, session=sqlite_session)
     quota = sqlite_session.scalar(select(AccountMoneyExtend).where(AccountMoneyExtend.account_id == account.id))
     quota.used_quota = Decimal(3)
     assert account.status == AccountStatus.ACTIVE
@@ -637,16 +645,13 @@ def _casdoor_context(sqlite_session, tenant):
 
 
 def test_new_account_setup_quota_join_identity_and_intent_share_caller_rollback(
-    sqlite_session, sqlite_session_factory, monkeypatch, config_overrides
+    sqlite_session, sqlite_session_factory, monkeypatch, config_overrides, account_domain
 ):
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, ACCOUNT_TOTAL_QUOTA=Decimal(15))
-    features = MagicMock()
-    features.get_license.return_value.seats.is_available.return_value = True
-    monkeypatch.setattr(account_service, "SystemFeatureService", features)
     tenant = Tenant(name="Existing workspace")
     sqlite_session.add(tenant)
     namespace, revision = _casdoor_context(sqlite_session, tenant)
-    prepared = AccountService.prepare_account_creation("new-org@example.test", "New", "en-US")
+    prepared = account_domain.accounts.prepare_account_creation("new-org@example.test", "New", "en-US")
     repository = SQLAlchemyAccountActivationRepository(sqlite_session_factory)
     commit = Mock(wraps=sqlite_session.commit)
     monkeypatch.setattr(sqlite_session, "commit", commit)
@@ -654,7 +659,7 @@ def test_new_account_setup_quota_join_identity_and_intent_share_caller_rollback(
 
     def provision_then_fail():
         with sqlite_session.begin():
-            account = AccountService.persist_account_creation(prepared, session=sqlite_session)
+            account = SQLAlchemyAccountRepository.add(prepared, session=sqlite_session)
             assert account.initialized_at is None
             repository.persist_account_setup(account, _setup())
             assert account.initialized_at is not None
@@ -716,7 +721,7 @@ def test_new_account_setup_quota_join_identity_and_intent_share_caller_rollback(
 def test_public_real_sync_adapter_dispatches_original_task_only_after_commit_and_optional_cache(
     rbac_enabled, existing_role, sqlite_session, sqlite_session_factory, monkeypatch
 ):
-    from services.account_adapters import RBACWorkspaceMemberAccessSync
+    from services.account.adapters import RBACWorkspaceMemberAccessSync
     from tasks.initialize_created_app_rbac_access_task import sync_joined_workspace_member_rbac_access_task
 
     tenant, account = _seed(sqlite_session, existing_role=existing_role)
@@ -729,7 +734,7 @@ def test_public_real_sync_adapter_dispatches_original_task_only_after_commit_and
         with sqlite_session_factory() as observer:
             assert observer.get(Account, account.id).initialized_at is not None
             assert _count(observer, TenantAccountJoin) == 1
-        assert cache.invalidate.call_count == (1 if existing_role is None else 0)
+        cache.invalidate.assert_called_once_with(tenant.id)
 
     delay = Mock(side_effect=dispatched)
     monkeypatch.setattr(sync_joined_workspace_member_rbac_access_task, "delay", delay)

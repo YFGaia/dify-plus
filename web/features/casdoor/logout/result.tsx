@@ -3,15 +3,15 @@
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { QueryClient, useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
+import { useSearchParams } from 'react-router'
 import { useTranslation } from '#i18n'
-import { useSearchParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { basePath } from '@/utils/var'
 import { parseRPLogoutContinuation } from './navigation'
 
 export function CasdoorLogoutResult() {
-  const { t } = useTranslation('extend')
-  const search = useSearchParams()
+  const { t } = useTranslation(['extend'])
+  const [search] = useSearchParams()
   const returned = search.get('status') === 'returned'
   const [client] = useState(() => new QueryClient())
   const [unavailable, setUnavailable] = useState(false)
@@ -57,7 +57,7 @@ export function CasdoorLogoutResult() {
       )}
       {unavailable && <p role="alert">{t(($) => $['casdoorLogout.retryUnavailable'])}</p>}
       <a
-        className={buttonVariants({ variant: 'secondary', size: 'large' })}
+        className={buttonVariants({ variant: 'secondary', size: 'lg' })}
         href={`${basePath}/signin`}
       >
         {t(($) => $['casdoorSigninResult.freshSignin'])}

@@ -5,6 +5,7 @@ export type ClientOptions = {
 }
 
 export type LoginConfigResponse = {
+  agent_tracing_api_collection_enabled: boolean
   branding: BrandingModel
   deployment_edition: DeploymentEdition
   ding_talk: boolean
@@ -12,7 +13,6 @@ export type LoginConfigResponse = {
   ding_talk_corp_id: string
   enable_app_deploy: boolean
   enable_change_email: boolean
-  enable_collaboration_mode: boolean
   enable_creators_platform: boolean
   enable_email_code_login: boolean
   enable_email_password_login: boolean
@@ -25,7 +25,6 @@ export type LoginConfigResponse = {
   is_custom_auth2: boolean
   is_custom_auth2_logout: string
   is_email_setup: boolean
-  knowledge_fs_enabled: boolean
   license: LicenseStatusModel
   plugin_installation_permission: PluginInstallationPermissionModel
   rbac_enabled: boolean
@@ -33,6 +32,16 @@ export type LoginConfigResponse = {
   sso_enforced_for_signin: boolean
   sso_enforced_for_signin_protocol: SsoProtocol | null
   webapp_auth: WebAppAuthModel
+}
+
+export type ErrorResponse = {
+  code: string
+  details?: {
+    [key: string]: unknown
+  }
+  message: string
+  params?: string
+  status: number
 }
 
 export type BrandingModel = {
@@ -85,8 +94,11 @@ export type GetLoginConfigData = {
 }
 
 export type GetLoginConfigErrors = {
-  403: unknown
+  403: ErrorResponse
+  default: ErrorResponse
 }
+
+export type GetLoginConfigError = GetLoginConfigErrors[keyof GetLoginConfigErrors]
 
 export type GetLoginConfigResponses = {
   200: LoginConfigResponse

@@ -14,6 +14,7 @@ from uuid import UUID, uuid4
 
 import pytest
 import sqlalchemy as sa
+
 from core.casdoor.errors import CasdoorDecisionReason
 from core.casdoor.leases import CasdoorLeases, CasdoorLeaseScope, WorkspaceMemberScope
 from core.casdoor.local_roles import LocalRoleOutcome
@@ -76,11 +77,10 @@ from repositories.casdoor_generation_repository_extend import GenerationPlanVers
 from repositories.casdoor_membership_repository_extend import (
     CasdoorMembershipRepository,
 )
-from services.account_service import TenantService
+from repositories.workspace.workspace_repository import WorkspaceMemberRemovalRepository, WorkspaceRepository
 from services.casdoor_local_membership_service_extend import (
     CasdoorLocalMembershipService,
 )
-
 from tests.unit_tests.core.casdoor.test_leases import Clock, FakeRedisLua
 
 
@@ -419,20 +419,20 @@ def test_second_effect_failure_rolls_back_all_caller_and_business_writes(state, 
                 )
             )
     else:
-        original = TenantService.persist_tenant_member
+        original = WorkspaceRepository.persist_tenant_member
 
-        def raced(tenant, account, session, role):
-            if tenant.id == s.spaces[2].id:
+        def raced(workspace_id, account_id, session, role):
+            if workspace_id == s.spaces[2].id:
                 session.add(
-                    TenantAccountJoin(tenant_id=tenant.id, account_id=account.id, role=TenantAccountRole.NORMAL)
+                    TenantAccountJoin(tenant_id=workspace_id, account_id=account_id, role=TenantAccountRole.NORMAL)
                 )
                 session.flush()
-            result = original(tenant, account, session, role)
-            if tenant.id == s.spaces[2].id:
+            result = original(workspace_id, account_id, session, role)
+            if workspace_id == s.spaces[2].id:
                 assert result.membership_created is False and result.join.role is TenantAccountRole.ADMIN
             return result
 
-        monkeypatch.setattr(TenantService, "persist_tenant_member", raced)
+        monkeypatch.setattr(WorkspaceRepository, "persist_tenant_member", raced)
     with pytest.raises((ValueError, sa.exc.IntegrityError)), caller(s):
         s.session.execute(sa.update(Account).where(Account.id == s.account.id).values(name="Earlier profile"))
         s.session.execute(sa.update(Quota).where(Quota.account_id == s.account.id).values(total_quota=99))
@@ -709,9 +709,9 @@ def test_avatar_only_exclusion_and_no_external_effects(state, monkeypatch, phase
                 termination_state=CasdoorTerminationState.CONFIRMED,
             )
         )
-    import services.account_service as owner
     import services.enterprise.account_deletion_sync as deletion
     import tasks.initialize_created_app_rbac_access_task as tasks
+    from services.workspace import gateways as owner
 
     def forbidden(*args, **kwargs):
         raise AssertionError("No external effect in B3 root")
@@ -770,7 +770,9 @@ def test_post_helper_full_state_recheck_rolls_back_drift(state, monkeypatch, fie
             withdrawal(s)
     before = snapshot(s)
     original = (
-        TenantService._persist_member_removal_effect if phase == "withdraw" else TenantService.persist_tenant_member
+        WorkspaceMemberRemovalRepository.persist_member_removal_effect
+        if phase == "withdraw"
+        else WorkspaceRepository.persist_tenant_member
     )
 
     def drift(*args, **kwargs):
@@ -789,7 +791,8 @@ def test_post_helper_full_state_recheck_rolls_back_drift(state, monkeypatch, fie
         return result
 
     monkeypatch.setattr(
-        TenantService, "_persist_member_removal_effect" if phase == "withdraw" else "persist_tenant_member", drift
+        WorkspaceMemberRemovalRepository if phase == "withdraw" else WorkspaceRepository,
+        "persist_member_removal_effect" if phase == "withdraw" else "persist_tenant_member", drift
     )
     with pytest.raises(ValueError), caller(s):
         if phase == "withdraw":
@@ -815,7 +818,7 @@ def test_old_new_preparation_never_accepts_controlled_history_or_forged_receipt(
         from repositories.casdoor_membership_repository_extend import (
             NewMembershipPreparation,
         )
-        from services.account_service import _PersistedTenantMember
+        from repositories.workspace.workspace_repository import _PersistedTenantMember
 
         token = NewMembershipPreparation(
             version, s.plan.targets[1], MembershipBackend.LOCAL, UNKNOWN_MEMBER_ROLES, s.session.get_transaction()
@@ -910,11 +913,11 @@ def test_actual_regrant_receipt_mutations_rollback(state, monkeypatch, kind):
     with caller(s):
         withdrawal(s)
     before = snapshot(s)
-    original = TenantService.persist_tenant_member
+    original = WorkspaceRepository.persist_tenant_member
 
-    def wrong_receipt(tenant, account, session, role):
-        result = original(tenant, account, session, role)
-        if tenant.id == s.spaces[1].id:
+    def wrong_receipt(workspace_id, account_id, session, role):
+        result = original(workspace_id, account_id, session, role)
+        if workspace_id == s.spaces[1].id:
             assert result.membership_created is True
             if kind == "inviter":
                 result.join.invited_by = s.owner.id
@@ -926,7 +929,7 @@ def test_actual_regrant_receipt_mutations_rollback(state, monkeypatch, kind):
             if kind == "detached":
                 session.expunge(result.join)
             if kind == "wrong_join":
-                from services.account_service import _PersistedTenantMember
+                from repositories.workspace.workspace_repository import _PersistedTenantMember
 
                 other = session.scalar(
                     sa.select(TenantAccountJoin).where(TenantAccountJoin.tenant_id == s.spaces[0].id)
@@ -934,7 +937,7 @@ def test_actual_regrant_receipt_mutations_rollback(state, monkeypatch, kind):
                 return _PersistedTenantMember(other, True)
         return result
 
-    monkeypatch.setattr(TenantService, "persist_tenant_member", wrong_receipt)
+    monkeypatch.setattr(WorkspaceRepository, "persist_tenant_member", wrong_receipt)
     with pytest.raises(ValueError), caller(s):
         invoke(s, generation=2)
     assert snapshot(s) == before
@@ -955,13 +958,15 @@ def test_original_private_preparation_is_single_use_and_same_root(state, phase):
             with pytest.raises(ValueError):
                 repo.register_local_withdrawal(replace(token))
             join = s.session.get(TenantAccountJoin, history(s).join_id)
-            TenantService._persist_member_removal_effect(s.spaces[1], s.account.id, join, s.owner.id, session=s.session)
+            WorkspaceMemberRemovalRepository.persist_member_removal_effect(
+                s.spaces[1].id, s.account.id, join, s.owner.id, session=s.session, actor_account_id=s.account.id
+            )
             s.session.flush()
             repo.register_local_withdrawal(token)
             repo.register_local_withdrawal(token)
         else:
             token = repo.prepare_local_regrant(version, s.plan.targets[1])
-            receipt = TenantService.persist_tenant_member(s.spaces[1], s.account, s.session, "editor")
+            receipt = WorkspaceRepository.persist_tenant_member(s.spaces[1].id, s.account.id, s.session, "editor")
             with pytest.raises(ValueError):
                 repo.register_local_regrant(replace(token), receipt)
             repo.register_local_regrant(token, receipt)
@@ -987,11 +992,13 @@ def test_preparation_from_earlier_root_cannot_register_actual_effect(state, phas
     with pytest.raises(ValueError), caller(s):
         if phase == "withdraw":
             join = s.session.get(TenantAccountJoin, history(s).join_id)
-            TenantService._persist_member_removal_effect(s.spaces[1], s.account.id, join, s.owner.id, session=s.session)
+            WorkspaceMemberRemovalRepository.persist_member_removal_effect(
+                s.spaces[1].id, s.account.id, join, s.owner.id, session=s.session, actor_account_id=s.account.id
+            )
             s.session.flush()
             repo.register_local_withdrawal(token)
         else:
-            receipt = TenantService.persist_tenant_member(s.spaces[1], s.account, s.session, "editor")
+            receipt = WorkspaceRepository.persist_tenant_member(s.spaces[1].id, s.account.id, s.session, "editor")
             repo.register_local_regrant(token, receipt)
     assert snapshot(s) == before
 
@@ -1004,7 +1011,9 @@ def test_late_confirmed_linked_intent_after_helper_rolls_back_actual_effect(stat
             withdrawal(s)
     before = snapshot(s)
     original = (
-        TenantService._persist_member_removal_effect if phase == "withdraw" else TenantService.persist_tenant_member
+        WorkspaceMemberRemovalRepository.persist_member_removal_effect
+        if phase == "withdraw"
+        else WorkspaceRepository.persist_tenant_member
     )
 
     def late_intent(*args, **kwargs):
@@ -1035,7 +1044,8 @@ def test_late_confirmed_linked_intent_after_helper_rolls_back_actual_effect(stat
         return result
 
     monkeypatch.setattr(
-        TenantService, "_persist_member_removal_effect" if phase == "withdraw" else "persist_tenant_member", late_intent
+        WorkspaceMemberRemovalRepository if phase == "withdraw" else WorkspaceRepository,
+        "persist_member_removal_effect" if phase == "withdraw" else "persist_tenant_member", late_intent
     )
     with pytest.raises(ValueError), caller(s):
         if phase == "withdraw":

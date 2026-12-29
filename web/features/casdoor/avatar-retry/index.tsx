@@ -8,7 +8,7 @@ import { captureManagerSource, useManagerSourceKey } from '../manager-source'
 import { avatarRetryOptions, avatarRetryTargetsOptions } from './client'
 
 function RetrySession() {
-  const { t } = useTranslation('extend')
+  const { t } = useTranslation(['extend'])
   const client = useQueryClient()
   const source = captureManagerSource(client)
   const id = useId()

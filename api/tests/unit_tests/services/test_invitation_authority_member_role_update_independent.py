@@ -13,7 +13,7 @@ from repositories.invitation_authority_repository_extend import (
     MAX_LIFECYCLE_EPOCH,
     InvitationAuthorityRepository,
 )
-from services.account_service import TenantService
+from repositories.workspace.workspace_repository import WorkspaceRepository
 
 
 @pytest.fixture(autouse=True)
@@ -58,7 +58,7 @@ def test_role_change_advances_only_its_workspace_marker_and_retains_withdrawal_h
         original_join = member_join(session, state)
         outer = session.get_transaction()
 
-        persisted = TenantService.persist_tenant_member(state.workspace, state.member, session, "admin")
+        persisted = WorkspaceRepository.persist_tenant_member(state.workspace.id, state.member.id, session, "admin")
 
         after = lifecycle(session, state)
         assert persisted.join is original_join and not persisted.membership_created
@@ -82,7 +82,7 @@ def test_changed_role_with_missing_marker_creates_active_epoch_one(sqlite_sessio
     with sqlite_session_factory() as session:
         state = workspace_member(session)
         assert lifecycle(session, state) is None
-        TenantService.persist_tenant_member(state.workspace, state.member, session, "editor")
+        WorkspaceRepository.persist_tenant_member(state.workspace.id, state.member.id, session, "editor")
         marker = lifecycle(session, state)
         assert marker.state == "active" and marker.epoch == 1
         assert member_join(session, state).role is TenantAccountRole.EDITOR
@@ -102,7 +102,7 @@ def test_same_role_at_epoch_ceiling_is_inert(sqlite_session_factory, monkeypatch
             lambda *_args, **_kwargs: pytest.fail("same-role persistence emitted role-change event"),
         )
 
-        result = TenantService.persist_tenant_member(state.workspace, state.member, session, "admin")
+        result = WorkspaceRepository.persist_tenant_member(state.workspace.id, state.member.id, session, "admin")
 
         assert not result.membership_created and result.join.role is TenantAccountRole.ADMIN
         assert lifecycle(session, state) == before

@@ -47,7 +47,7 @@ from models.invitation_authority_extend import InvitationAuthorityLifecycleExten
 from repositories.casdoor_account_preflight_repository_extend import _validate as validate_attempt_context
 from repositories.casdoor_identity_repository_extend import VerifiedIdentityKey
 from repositories.invitation_authority_repository_extend import _payload as parse_issuance_payload
-from services.account_adapters import RedisInvitationTokenStore
+from services.account.adapters import RedisInvitationTokenStore
 from services.entities.account_activation_entities import VersionedInvitationObservation
 
 _IDEMPOTENCY_DOMAIN = b"casdoor:invitation-finalize:operation:v1:"

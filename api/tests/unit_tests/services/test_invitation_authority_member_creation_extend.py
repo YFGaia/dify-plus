@@ -21,8 +21,8 @@ from repositories.invitation_authority_repository_extend import (
     InvitationAuthorityConflict,
     InvitationAuthorityRepository,
 )
-from services import account_service
-from services.account_service import TenantService
+from repositories.workspace.workspace_repository import WorkspaceRepository
+from services.workspace import gateways
 from tests.unit_tests.services.test_casdoor_local_withdraw_regrant_extend import caller, invoke, withdrawal
 from tests.unit_tests.services.test_casdoor_local_withdraw_regrant_extend import state as casdoor_state_fixture
 
@@ -109,7 +109,7 @@ def test_new_join_advances_exact_scope_after_flush_in_caller_transaction(
         with monkeypatch.context() as guard:
             for name in ("commit", "rollback", "begin", "begin_nested", "close"):
                 guard.setattr(session, name, Mock(side_effect=AssertionError(name)))
-            result = TenantService.persist_tenant_member(state.tenant, state.account, session)
+            result = WorkspaceRepository.persist_tenant_member(state.tenant.id, state.account.id, session, "normal")
             after = lifecycle(session, state)
             assert calls == [1] and result.membership_created
             assert result.join.id and result.join.role == TenantAccountRole.NORMAL
@@ -141,7 +141,7 @@ def test_existing_join_same_role_noop_never_advances(sqlite_session_factory, mon
         old_join = joins(session, state)[0]
         event = Mock(side_effect=AssertionError("existing Join must not emit creation"))
         monkeypatch.setattr(InvitationAuthorityRepository, "record_membership_creation", event)
-        result = TenantService.persist_tenant_member(state.tenant, state.account, session, role)
+        result = WorkspaceRepository.persist_tenant_member(state.tenant.id, state.account.id, session, role)
         assert result.join is old_join and not result.membership_created
         assert result.join.role == TenantAccountRole(role)
         session.commit()
@@ -175,7 +175,7 @@ def test_lifecycle_failure_after_join_flush_rolls_back_entire_creation(sqlite_se
         before = lifecycle(session, state)
         session.rollback()
         writes, commits = [], []
-        sa.event.listen(session, "after_commit", lambda _: commits.append(1))
+        sa.event.listen(sqlite_session_factory, "after_commit", lambda _: commits.append(1))
 
         def observe(_connection, _cursor, statement, _parameters, _context, _many):
             if statement.startswith(
@@ -196,7 +196,7 @@ def test_lifecycle_failure_after_join_flush_rolls_back_entire_creation(sqlite_se
         )
         try:
             with pytest.raises(expected) as error:
-                TenantService.persist_tenant_member(state.tenant, state.account, session)
+                WorkspaceRepository.persist_tenant_member(state.tenant.id, state.account.id, session, "normal")
             if failure.startswith("epoch"):
                 assert str(error.value) == "invitation_lifecycle_epoch_exhausted"
             assert writes[0].startswith("INSERT INTO tenant_account_joins")
@@ -222,7 +222,7 @@ def test_join_flush_failure_does_not_call_creation_event(sqlite_session_factory,
         with monkeypatch.context() as guard:
             guard.setattr(session, "flush", Mock(side_effect=RuntimeError("join_flush_failed")))
             with pytest.raises(RuntimeError, match="join_flush_failed"):
-                TenantService.persist_tenant_member(state.tenant, state.account, session)
+                WorkspaceRepository.persist_tenant_member(state.tenant.id, state.account.id, session, "normal")
         session.rollback()
         event.assert_not_called()
         assert joins(session, state) == [] and lifecycle(session, state) is None
@@ -267,7 +267,7 @@ def test_new_join_fences_old_issuance_and_consumption_replay(sqlite_session_fact
         if consumed:
             issued = repository.record_consumption(session, receipt_json=receipt)
         session.commit()
-        TenantService.persist_tenant_member(state.tenant, state.account, session)
+        WorkspaceRepository.persist_tenant_member(state.tenant.id, state.account.id, session, "normal")
         session.commit()
         with pytest.raises(InvitationAuthorityConflict, match="invitation_lifecycle_conflict"):
             repository.record_consumption(session, receipt_json=receipt)
@@ -279,7 +279,7 @@ def test_new_join_fences_old_issuance_and_consumption_replay(sqlite_session_fact
 
 @pytest.mark.parametrize("status", [AccountStatus.ACTIVE, AccountStatus.PENDING])
 def test_public_creation_commits_both_before_existing_effects(
-    sqlite_session_factory, monkeypatch, config_overrides, status
+    application_service_graph, sqlite_session_factory, monkeypatch, config_overrides, status
 ):
     import tasks.initialize_created_app_rbac_access_task as tasks
 
@@ -287,7 +287,7 @@ def test_public_creation_commits_both_before_existing_effects(
     with sqlite_session_factory() as session:
         state = seed(session, status=status)
         calls = []
-        sa.event.listen(session, "after_commit", lambda _: calls.append("commit"))
+        sa.event.listen(sqlite_session_factory, "after_commit", lambda _: calls.append("commit"))
 
         def observed(label):
             def effect(*_args, **_kwargs):
@@ -301,12 +301,16 @@ def test_public_creation_commits_both_before_existing_effects(
 
         billing = Mock(side_effect=observed("billing"))
         delay = Mock(side_effect=observed("task"))
-        monkeypatch.setattr(account_service.BillingService, "clean_billing_info_cache", billing)
+        monkeypatch.setattr(gateways.BillingService, "clean_billing_info_cache", billing)
         monkeypatch.setattr(tasks.sync_joined_workspace_member_rbac_access_task, "delay", delay)
-        result = TenantService.create_tenant_member(
-            state.tenant, state.account, session, operator_account_id=state.account.id
+        result = application_service_graph.workspaces.members.join_member(
+            workspace_id=state.tenant.id,
+            account_id=state.account.id,
+            email=state.account.email,
+            role=TenantAccountRole.NORMAL,
+            operator_account_id=state.account.id,
         )
-        assert result.id == joins(session, state)[0].id
+        assert result.account_id == joins(session, state)[0].account_id
         assert calls == (["commit", "billing", "task"] if status == AccountStatus.ACTIVE else ["commit", "billing"])
         if status == AccountStatus.ACTIVE:
             delay.assert_called_once_with(state.tenant.id, state.account.id, operator_account_id=state.account.id)

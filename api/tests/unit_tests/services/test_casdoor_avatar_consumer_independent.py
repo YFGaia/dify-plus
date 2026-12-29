@@ -3,10 +3,10 @@
 from uuid import UUID
 
 import pytest
-from test_casdoor_avatar_consumer_extend import consumer as original_consumer
-from test_casdoor_avatar_consumer_extend import row, run, unknown
-from test_casdoor_avatar_intent_extend import avatar as original_avatar
-from test_casdoor_profile_repository_extend import storage as original_storage
+from tests.unit_tests.services.test_casdoor_avatar_consumer_extend import consumer as original_consumer
+from tests.unit_tests.services.test_casdoor_avatar_consumer_extend import row, run, unknown
+from tests.unit_tests.repositories.test_casdoor_avatar_intent_extend import avatar as original_avatar
+from tests.unit_tests.repositories.test_casdoor_profile_repository_extend import storage as original_storage
 
 storage = original_storage
 consumer = original_consumer

@@ -4,7 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 from repositories.casdoor_invitation_operation_repository_extend import InvitationOperationConflict
-from services import account_adapters as adapters
+from services.account import adapters
 
 from tests.unit_tests.repositories.test_casdoor_invitation_finalization_repository_extend import (
     TOKEN,

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { zCasdoorLogoutResponse } from './generated/api/console/auth/zod.gen'
-import { zPostLogoutResponse } from './generated/api/console/logout/zod.gen'
-import { contractLoaders } from './generated/api/console/orpc.gen'
-import { zCasdoorRpLogoutDiagnosticResponse } from './generated/api/console/system-manage-extend/zod.gen'
+import { zCasdoorLogoutResponse } from './generated/api/console/auth/zod.gen.ts'
+import { zPostLogoutResponse } from './generated/api/console/logout/zod.gen.ts'
+import { contractLoaders } from './generated/api/console/orpc.gen.ts'
+import { zCasdoorRpLogoutDiagnosticResponse } from './generated/api/console/system-manage-extend/zod.gen.ts'
 
 const id = '11111111-1111-4111-8111-111111111111'
 

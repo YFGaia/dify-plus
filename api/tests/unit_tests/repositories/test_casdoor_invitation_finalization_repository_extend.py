@@ -16,7 +16,7 @@ from models.invitation_authority_extend import InvitationAuthorityIssuanceExtend
 from models.invitation_authority_extend import InvitationAuthorityLifecycleExtend as Lifecycle
 from repositories.casdoor_invitation_finalization_repository_extend import CasdoorInvitationFinalizationRepository
 from repositories.casdoor_invitation_operation_repository_extend import InvitationOperationConflict
-from services.account_service import TenantService
+from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.casdoor_invitation_finalization_service_extend import CasdoorInvitationFinalizationService
 from tests.unit_tests.repositories.test_casdoor_invitation_operation_repository_extend import (
     TOKEN,
@@ -105,7 +105,7 @@ def test_actual_sql_atomic_completion_and_readonly_replay(finalizer_case, absent
             assert protected(case, session) == case.protected
     frozen = state(case)
     monkeypatch.setattr(case.store, "observe_versioned_invitation", Mock(side_effect=AssertionError("SQL only")))
-    monkeypatch.setattr(TenantService, "persist_tenant_member", Mock(side_effect=AssertionError("no helper replay")))
+    monkeypatch.setattr(WorkspaceRepository, "persist_tenant_member", Mock(side_effect=AssertionError("no helper replay")))
     assert case.finalizer.finalize(case.attempt) == completed
     assert state(case) == frozen
     assert all(not s.in_transaction() for s in case.sessions)
@@ -236,7 +236,7 @@ def test_completed_proof_and_current_self_change_strict(finalizer_case, mutation
 def test_every_helper_or_sql_failure_rolls_back_whole_root(finalizer_case, monkeypatch, fault):
     case = finalizer_case(absent=True)
     before = state(case)
-    original = TenantService.persist_tenant_member
+    original = WorkspaceRepository.persist_tenant_member
 
     def helper(tenant, account, session, role):
         result = original(tenant, account, session, role)
@@ -252,7 +252,7 @@ def test_every_helper_or_sql_failure_rolls_back_whole_root(finalizer_case, monke
             raise RuntimeError("injected")
         return result
 
-    monkeypatch.setattr(TenantService, "persist_tenant_member", helper)
+    monkeypatch.setattr(WorkspaceRepository, "persist_tenant_member", helper)
     if fault in ("receipt_flush", "marker_flush"):
         from sqlalchemy.orm import Session
 

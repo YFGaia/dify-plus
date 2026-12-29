@@ -2,7 +2,7 @@
 
 import pytest
 import sqlalchemy as sa
-from test_casdoor_local_lifecycle_flow_extend import managed, review, send
+from tests.unit_tests.services.test_casdoor_local_lifecycle_flow_extend import managed, review, send
 
 from configs import dify_config
 from core.casdoor.crypto import CryptoError
@@ -34,7 +34,7 @@ from models.casdoor_extend import (
 from repositories.casdoor_configuration_repository_extend import CasdoorConfigurationRepository
 from services.account_password_hasher import DefaultAccountPasswordHasher
 
-pytest_plugins = ("test_casdoor_local_lifecycle_flow_extend",)
+pytest_plugins = ("tests.unit_tests.services.test_casdoor_local_lifecycle_flow_extend",)
 ROOT = "/console/api/system-manage-extend/integration/casdoor"
 RESET = ROOT + "/reset-namespace"
 MODELS = (Account, TenantAccountJoin, Identity, History, Revision, Validation, Audit, Namespace, Integration)
@@ -61,7 +61,7 @@ def prepare(d, monkeypatch, *, history=True, late_action=False):
         proof = review(d, target, "adopt")
         assert send(d, ROOT + "/local-membership/adopt", method="POST", json=proof).status_code == 200
     if late_action:
-        from test_casdoor_identity_action_flow_extend import begin
+        from tests.unit_tests.services.test_casdoor_identity_action_flow_extend import begin
 
         d.late_state = begin(d)[0]
     snapshot = d.services.casdoor_configuration.get(d.actor)
@@ -247,7 +247,7 @@ def test_whole_root_rollback_after_archive_and_draft(resettable, monkeypatch, fa
             elif failure == "lease_lost":
                 d.f.lease.data.clear()
             elif failure == "late_intent":
-                from test_casdoor_namespace_reset_repository_extend import insert_intent
+                from tests.unit_tests.repositories.test_casdoor_namespace_reset_repository_extend import insert_intent
 
                 insert_intent(owner.session, d)
             return result
@@ -262,7 +262,7 @@ def test_whole_root_rollback_after_archive_and_draft(resettable, monkeypatch, fa
 
 
 def test_old_actual_source_callback_after_archive_cannot_write(lifecycle, monkeypatch):
-    from test_casdoor_identity_action_flow_extend import complete
+    from tests.unit_tests.services.test_casdoor_identity_action_flow_extend import complete
 
     d = prepare(lifecycle, monkeypatch, late_action=True)
     assert send(d, RESET, method="POST", json=reset_review(d)).status_code == 200

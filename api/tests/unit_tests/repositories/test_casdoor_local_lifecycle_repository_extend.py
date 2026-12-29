@@ -16,8 +16,8 @@ from models.casdoor_extend import (
 )
 from models.invitation_authority_extend import InvitationAuthorityLifecycleExtend
 from repositories.casdoor_local_lifecycle_repository_extend import CasdoorLocalLifecycleRepository
-from test_casdoor_manual_ownership_repository_extend import add_intent
-from test_casdoor_manual_ownership_repository_extend import storage as storage
+from tests.unit_tests.repositories.test_casdoor_manual_ownership_repository_extend import add_intent
+from tests.unit_tests.repositories.test_casdoor_manual_ownership_repository_extend import storage as storage
 
 
 @pytest.fixture

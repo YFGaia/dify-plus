@@ -1,5 +1,3 @@
-'use client'
-
 import { atom } from 'jotai'
 import { atomWithQuery } from 'jotai-tanstack-query'
 import { consoleQuery } from '@/service/console'
@@ -43,4 +41,9 @@ export const isCurrentWorkspaceDatasetOperatorAtom = atom((get) => {
 
 export const currentWorkspaceLoadingAtom = atom((get) => {
   return get(currentWorkspaceQueryAtom).isPending
+})
+
+export const currentWorkspaceLoadErrorAtom = atom((get) => {
+  const query = get(currentWorkspaceQueryAtom)
+  return query.data === undefined ? query.error : null
 })

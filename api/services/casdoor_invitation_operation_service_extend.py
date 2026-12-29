@@ -21,7 +21,7 @@ from repositories.casdoor_invitation_operation_repository_extend import (
     InvitationOperationSnapshot,
     _require,
 )
-from services.account_adapters import RedisInvitationTokenStore
+from services.account.adapters import RedisInvitationTokenStore
 from services.casdoor_invited_login_account_service_extend import (
     CasdoorInvitedLoginAccountService,
     _PreparedInvitedLoginAccount,

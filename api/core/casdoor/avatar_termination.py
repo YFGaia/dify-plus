@@ -12,7 +12,7 @@ from uuid import uuid4
 from weakref import WeakKeyDictionary, ref
 
 import httpx
-from services.file_service import AvatarNormalization, FileService
+from services.casdoor_avatar_file_service_extend import AvatarNormalization, FileService
 
 from core.file import remote_fetcher
 

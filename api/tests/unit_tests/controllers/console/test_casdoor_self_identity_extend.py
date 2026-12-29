@@ -48,11 +48,13 @@ from models.casdoor_extend import (
 )
 from models.casdoor_extend import CasdoorSyncIntentExtend
 from models.model import UploadFile
+from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.casdoor_self_identity_repository_extend import (
     CasdoorSelfIdentityRepository,
     CasdoorSelfReadConflict,
 )
-from services.account_service import AccountService, TenantService
+from repositories.workspace.workspace_repository import WorkspaceMemberRemovalRepository, WorkspaceRepository
+from services.account.adapters import AccountIdentityGateway
 from services.casdoor_self_identity_service_extend import CasdoorSelfIdentityService
 from services.entities.feature_entities import LicenseStatus
 from services.system_feature_service import SystemFeatureService
@@ -263,9 +265,10 @@ def test_actual_reader_select_only_and_private_projection(storage, monkeypatch):
     for method in ("load", "save", "download", "delete"):
         monkeypatch.setattr(Storage, method, forbidden)
     monkeypatch.setattr(account_quota_service_extend, "ensure_account_quota_extend", forbidden)
-    monkeypatch.setattr(AccountService, "load_user", forbidden)
-    for method in ("persist_tenant_member", "_persist_member_removal_effect", "update_member_role"):
-        monkeypatch.setattr(TenantService, method, forbidden)
+    monkeypatch.setattr(AccountIdentityGateway, "load_user", forbidden)
+    monkeypatch.setattr(WorkspaceMemberRemovalRepository, "persist_member_removal_effect", forbidden)
+    for method in ("persist_tenant_member", "update_member_role"):
+        monkeypatch.setattr(WorkspaceRepository, method, forbidden)
     sessions = []
 
     def transaction(session, _transaction):
@@ -700,20 +703,28 @@ def test_inherited_native_loader_bookkeeping_is_not_new_reader_zero_write(storag
     # guards: it commits current-join repair and last-active bookkeeping.
     change(storage, TenantAccountJoin, current=False)
     change(storage, Account, last_active_at=NOW.replace(tzinfo=None) - timedelta(days=20))
-    from services import account_service
+    from services.account import adapters
 
     calls = []
-    monkeypatch.setattr(account_service, "naive_utc_now", lambda: NOW.replace(tzinfo=None))
-    monkeypatch.setattr(
-        account_service,
-        "redis_client",
-        SimpleNamespace(set=lambda *args, **kwargs: calls.append((args, kwargs)) or True),
+    monkeypatch.setattr(adapters, "naive_utc_now", lambda: NOW.replace(tzinfo=None))
+    gateway = AccountIdentityGateway(
+        accounts=SQLAlchemyAccountRepository(storage.factory),
+        redis=SimpleNamespace(set=lambda *args, **kwargs: calls.append((args, kwargs)) or True),
     )
     commits = []
-    with storage.factory() as session:
-        sa.event.listen(session, "after_commit", lambda _session: commits.append(True))
-        account = AccountService.load_user(uid(1), session)
+
+    def committed(_session):
+        commits.append(True)
+
+    sa.event.listen(storage.factory, "after_commit", committed)
+    try:
+        account = gateway.load_user(uid(1))
         assert account.current_tenant_id == uid(2)
+    finally:
+        sa.event.remove(storage.factory, "after_commit", committed)
+    with storage.factory() as observer:
+        assert observer.get(Account, uid(1)).last_active_at == NOW.replace(tzinfo=None)
+        assert observer.scalar(sa.select(TenantAccountJoin.current)) is True
     assert len(calls) == 1 and len(commits) == 2
     assert uid(1) in calls[0][0][0]
     assert calls[0][1]["nx"] is True

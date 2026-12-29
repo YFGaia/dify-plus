@@ -4,9 +4,9 @@ import sqlalchemy as sa
 from models.account import TenantAccountJoin as Join
 from models.invitation_authority_extend import InvitationAuthorityIssuanceExtend, InvitationAuthorityLifecycleExtend
 from sqlalchemy.orm import Session
-from test_casdoor_local_login_service_extend import ready, run
+from tests.unit_tests.services.test_casdoor_local_login_service_extend import ready, run
 
-pytest_plugins = ("test_casdoor_local_login_service_extend",)
+pytest_plugins = ("tests.unit_tests.services.test_casdoor_local_login_service_extend",)
 
 
 def test_local_fixture_provisions_and_persists_lifecycle_rows(local):

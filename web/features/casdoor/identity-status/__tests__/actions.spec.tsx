@@ -1,20 +1,30 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  cleanup,
+  render as renderWithoutRouter,
+  screen,
+  waitFor,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { Request as NativeRequest } from 'next/dist/compiled/@edge-runtime/primitives/fetch'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { CSRF_COOKIE_NAME } from '@/config'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
+import { TestRequest } from '@/test/request'
 import { IdentityActions } from '../actions'
+const render = createRouterTestRenderer(
+  renderWithoutRouter,
+  createTestNavigation({ url: '/account' }),
+)
 
 vi.mock('@/config', async (original) => ({
   ...(await original<typeof import('@/config')>()),
   API_PREFIX: 'http://localhost:3000/console/api',
 }))
-vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams() }))
 vi.mock('react-i18next', async () => {
   const { createReactI18nextMock } = await import('@/test/i18n-mock')
-  const { default: extend } = await import('@/i18n/en-US/extend.json')
+  const { default: extend } = await import('@/i18n/locales/en-US/extend.json')
   return createReactI18nextMock(extend)
 })
 const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
@@ -28,7 +38,7 @@ let reply: (request: Request) => Promise<Response>
 let navigation: ReturnType<typeof vi.spyOn>
 let log: ReturnType<typeof vi.spyOn>
 beforeEach(() => {
-  vi.stubGlobal('Request', NativeRequest)
+  vi.stubGlobal('Request', TestRequest)
   client = new QueryClient()
   seedAccountProfileQuery(client, { id })
   requests = []

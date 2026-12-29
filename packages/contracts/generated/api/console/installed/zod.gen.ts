@@ -3,6 +3,59 @@
 import * as z from 'zod'
 
 /**
- * Success
+ * ErrorResponse
+ *
+ * Documented non-2xx body emitted by ``register_external_error_handlers``.
+ *
+ * ``params`` and ``details`` appear only on the errors that set them. The schema
+ * stays open because ``HTTPException.data`` may carry extra keys.
  */
-export const zGetInstalledAppsResponse = z.record(z.string(), z.unknown())
+export const zErrorResponse = z.object({
+  code: z.string(),
+  details: z.record(z.string(), z.unknown()).optional(),
+  message: z.string(),
+  params: z.string().optional(),
+  status: z.int(),
+})
+
+/**
+ * InstalledSyncAppCard
+ */
+export const zInstalledSyncAppCard = z.object({
+  icon: z.string().nullable(),
+  icon_background: z.string().nullable(),
+  icon_type: z.string().nullable(),
+  icon_url: z.string().nullish(),
+  id: z.string(),
+  mode: z.string(),
+  name: z.string(),
+})
+
+/**
+ * InstalledSyncAppItem
+ */
+export const zInstalledSyncAppItem = z.object({
+  app: zInstalledSyncAppCard,
+  app_id: z.string(),
+  category: z.string(),
+  copyright: z.string(),
+  custom_disclaimer: z.string(),
+  description: z.string().nullable(),
+  installed_id: z.string(),
+  is_listed: z.boolean(),
+  position: z.int(),
+  privacy_policy: z.string(),
+})
+
+/**
+ * InstalledSyncAppListResponse
+ */
+export const zInstalledSyncAppListResponse = z.object({
+  categories: z.array(z.string()),
+  recommended_apps: z.array(zInstalledSyncAppItem),
+})
+
+/**
+ * Installed app cards
+ */
+export const zGetInstalledAppsResponse = zInstalledSyncAppListResponse

@@ -17,6 +17,8 @@ from typing import TYPE_CHECKING
 from uuid import UUID
 
 import sqlalchemy as sa
+from sqlalchemy.orm import Session, SessionTransaction
+
 from configs import dify_config
 from core.casdoor.errors import CasdoorDecisionReason, CasdoorErrorCode
 from core.casdoor.local_roles import LOCAL_ROLES, resolve_local_target
@@ -60,8 +62,6 @@ from models.casdoor_extend import (
     CasdoorNamespaceExtend,
     CasdoorNamespaceLifecycle,
 )
-from sqlalchemy.orm import Session, SessionTransaction
-
 from repositories.casdoor_generation_repository_extend import (
     MAX_GENERATION,
     GenerationPlanVersion,
@@ -76,7 +76,7 @@ MAX_NAMESPACES = 2000
 _LocalHistoryState = namedtuple("_LocalHistoryState", CasdoorManagedMembershipExtend.__table__.columns.keys())
 
 if TYPE_CHECKING:
-    from services.account_service import _PersistedTenantMember
+    from repositories.workspace.workspace_repository import _PersistedTenantMember
 
 
 class CasdoorMembershipConflict(ValueError):
@@ -220,7 +220,7 @@ class CasdoorMembershipRepository:
         helper can update an existing join before returning a False receipt.
         Catching this rejection and committing that helper write is unsafe.
         """
-        from services.account_service import _PersistedTenantMember
+        from repositories.workspace.workspace_repository import _PersistedTenantMember
 
         self._require_clean_transaction()
         if not isinstance(token, NewMembershipPreparation) or self._preparations.pop(id(token), None) is not token:
@@ -642,7 +642,7 @@ class CasdoorMembershipRepository:
 
     def register_local_regrant(self, token, receipt: "_PersistedTenantMember"):
         """Consume the original helper's actual same-Session created receipt."""
-        from services.account_service import _PersistedTenantMember
+        from repositories.workspace.workspace_repository import _PersistedTenantMember
 
         row, join = self._consume_local(token, withdrawal=False)
         target = token.target

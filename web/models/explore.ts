@@ -12,17 +12,14 @@ type AppBasicInfo = {
   use_icon_as_answer_icon: boolean
 }
 
-export type AppCategory = string // 上游 1.14.2 起分类为自由字符串（fork 的「未分类」兼容）
-
 export type App = {
   app: AppBasicInfo
-  installed_id?: string // 二开部分 新增 installed_id（仅应用中心 /installed/apps 响应携带）
   app_id: string
   description: string
   copyright: string
   privacy_policy: string | null
   custom_disclaimer: string | null
-  categories: AppCategory[]
+  categories: string[]
   position: number
   is_listed: boolean
   install_count: number

@@ -12,7 +12,9 @@ Dify-Plus 的应用使用、应用开发和系统管理共用 Dify Web 与 Flask
 
 | 能力 | 当前源码入口 |
 | --- | --- |
-| 应用中心页面 | `web/app/(commonLayout)/explore/apps-center-extend/page.tsx` |
+| 应用路由与深链 | `web/app/router.tsx` |
+| 应用个人统计页 | `web/app/(console)/app/[appId]/user_overview_extend/page.tsx` |
+| 应用中心页面 | `web/app/(console)/explore/apps-center-extend/page.tsx` |
 | 分类、标签、关键词筛选 | `web/app/components/explore/app-list-center-extend/index.tsx` |
 | 应用卡片、新建对话 | `web/app/components/explore/app-card-extend/index.tsx` |
 | 已安装应用查询与排序保留 | `web/service/use-explore.ts`、`web/service/explore.ts` |
@@ -32,7 +34,7 @@ Casdoor SSO 配置支持工作区角色映射，让通过企业认证的用户�
 
 | 能力 | 当前源码入口 |
 | --- | --- |
-| 普通登录入口 | `web/app/signin/normal-form.tsx`、`web/features/casdoor/signin/entry.tsx` |
+| 普通登录入口 | `web/app/(auth)/signin/normal-form.tsx`、`web/features/casdoor/signin/entry.tsx` |
 | SSO 授权与回调 | `api/controllers/console/auth/casdoor_extend.py` |
 | 登录结果 | `web/features/casdoor/signin-result/index.tsx` |
 | 工作区角色映射 | `web/features/casdoor/configuration-form/workspace-mappings.tsx` |
@@ -43,7 +45,7 @@ Casdoor SSO 配置支持工作区角色映射，让通过企业认证的用户�
 
 开启时，访问遵循平台账号和应用访问权限要求；关闭可允许匿名访问，但仍需满足 Web App 已发布、可运行等条件。组织成员、指定成员组与外部成员 SSO 采用对应的 Web App 登录流程。登录回跳目标经过校验后才用于导航。
 
-源码：`web/app/components/app/access-point/built-in-access-points/web-app-card.tsx`、`web/service/webapp-auth.ts`、`web/app/(shareLayout)/webapp-signin/page.tsx`。
+源码：`web/app/components/app/access-point/built-in-access-points/web-app-card.tsx`、`web/service/webapp-auth.ts`、`web/app/(webapp)/webapp-signin/page.tsx`。
 
 ## 个人余额与应用 API Key 限额
 
@@ -60,7 +62,7 @@ Casdoor SSO 配置支持工作区角色映射，让通过企业认证的用户�
 
 日、月限额接受非负数，`-1` 表示不限额；`0` 是零额度限制。累计用量 `accumulated_quota` 仅作统计，不是终身消费上限。日、月限额表单适用于应用密钥，不应套用到知识库或环境密钥。
 
-源码：`web/app/components/main-nav/components/account-money-extend.tsx`、`web/app/components/api-key/api-key-modal.tsx`、`web/app/components/api-key/api-key-table.tsx`、`web/app/components/base/param-item/day-limit-item-extend.tsx`、`web/app/components/base/param-item/month-limit-item-extend.tsx`。
+源码：`web/app/components/main-nav/components/account-money-extend.tsx`、`web/app/components/api-key/app-quota-form.tsx`、`web/app/components/api-key/api-key-table.tsx`、`web/app/components/base/param-item/day-limit-item-extend.tsx`、`web/app/components/base/param-item/month-limit-item-extend.tsx`。
 
 ## 会话上下文控制
 
@@ -74,7 +76,7 @@ Casdoor SSO 配置支持工作区角色映射，让通过企业认证的用户�
 
 系统管理位于 `/system-manage-extend`，默认进入系统集成页。系统管理权限由服务端认定：当前工作区必须是数据库固定关联的初始化工作区，且当前用户在该工作区的实际角色是 `owner` 或 `admin`。其他工作区的 owner/admin 不自动获得全局管理权限。导航、页面布局和后端接口共同检查权限；Casdoor 配置还需要服务端授予 `can_manage_casdoor`。
 
-权限源码：`web/features/system-management/access.ts`、`web/features/casdoor/management-access/use-casdoor-management-access.ts`、`web/app/(commonLayout)/system-manage-extend/layout.tsx`、`api/controllers/console/system_manage_extend.py`、`api/services/system_management_access_service_extend.py`。
+权限源码：`web/features/system-management/access.ts`、`web/features/casdoor/management-access/use-casdoor-management-access.ts`、`web/app/(console)/system-manage-extend/layout.tsx`、`api/controllers/console/system_manage_extend.py`、`api/services/system_management_access_service_extend.py`。
 
 ### 系统集成
 
@@ -83,9 +85,9 @@ Casdoor SSO 配置支持工作区角色映射，让通过企业认证的用户�
 | 集成 | 配置与交互 | 当前源码入口 |
 | --- | --- | --- |
 | Casdoor | 浏览器访问地址、组织、应用、Client ID、Secret；高级后端地址与 issuer；工作区角色映射；保存、测试登录和启用/停用 | `web/features/casdoor/configuration-form/` |
-| 钉钉 | 扫码创建或授权、手动凭证两个入口；连接测试、真实登录诊断、显式账号绑定与验证后启用 | `web/app/(commonLayout)/system-manage-extend/system-integration/dingtalk-config.tsx` |
+| 钉钉 | 扫码创建或授权、手动凭证两个入口；连接测试、真实登录诊断、显式账号绑定与验证后启用 | `web/app/(console)/system-manage-extend/system-integration/dingtalk-config.tsx` |
 | 钉钉邮箱查询 | 可选查询 URL、GET/POST、用户 ID 参数名、结果路径、认证方式、请求头与请求体；使用指定测试用户 ID 测试邮箱查询 | 同上 |
-| OAuth2 | 启用状态、Client ID/Secret、服务器/授权/Token/用户信息/退出地址、scope、按钮名称和回调地址；保存与连接测试 | `web/app/(commonLayout)/system-manage-extend/system-integration/oauth2-config.tsx` |
+| OAuth2 | 启用状态、Client ID/Secret、服务器/授权/Token/用户信息/退出地址、scope、按钮名称和回调地址；保存与连接测试 | `web/app/(console)/system-manage-extend/system-integration/oauth2-config.tsx` |
 
 Casdoor 配置区分草稿和生效版本。保存草稿后可测试登录；启用需要服务端确认指定版本的验证与测试结果。并发修改、保存结果无法确认或读取失败时，页面要求刷新重新核对。Secret 输入为空表示保留既有 Secret，已保存 Secret 不回填到表单。
 
@@ -97,7 +99,7 @@ SSO 回调地址由配置区提供，需与 Casdoor 应用登记的回调地址�
 
 管理员可修改用户总额度为非负数，提交成功后刷新列表。额度管理面向账号个人余额，不能理解为工作区订阅计划管理。
 
-源码：`web/app/(commonLayout)/system-manage-extend/quota-management/page.tsx`、`web/service/system-manage-extend.ts`。
+源码：`web/app/(console)/system-manage-extend/quota-management/page.tsx`、`web/service/console/policies/system-manage-extend.ts`。
 
 ### 代码执行控制
 
@@ -105,7 +107,7 @@ SSO 回调地址由配置区提供，需与 Casdoor 应用登记的回调地址�
 
 此功能依赖部署中实际配置完整执行环境，添加名单本身不会部署或启动 `sandbox-full`。
 
-源码：`web/app/(commonLayout)/system-manage-extend/code-execution-control/page.tsx`、`web/contract/console/system-manage.ts`、`api/core/workflow/nodes/code/control_extend.py`。
+源码：`web/app/(console)/system-manage-extend/code-execution-control/page.tsx`、`web/service/console/policies/system-manage-extend.ts`、`api/core/workflow/nodes/code/control_extend.py`。
 
 ## 功能截图与维护
 

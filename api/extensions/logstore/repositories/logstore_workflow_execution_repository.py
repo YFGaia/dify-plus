@@ -7,18 +7,22 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
 
 from configs import dify_config
-from core.repositories.factory import WorkflowExecutionRepository
 from core.repositories.sqlalchemy_workflow_execution_repository import SQLAlchemyWorkflowExecutionRepository
+from enums.creator import CreatorUserRole
 from extensions.logstore.aliyun_logstore import AliyunLogStore
 from extensions.logstore.sql_escape import escape_logstore_query_value
 from graphon.entities import WorkflowExecution
+from graphon.enums import WorkflowExecutionStatus
 from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
 from models import (
     Account,
-    CreatorUserRole,
     EndUser,
 )
 from models.enums import WorkflowRunTriggeredFrom
+from repositories.entities.workflow_execution import WorkflowExecution as TimedWorkflowExecution
+from repositories.entities.workflow_execution import serialize_connection_context
+from repositories.workflow_run_control import get_stopped_workflow_run
+from services.workflow.persistence import WorkflowExecutionRepository
 
 logger = logging.getLogger(__name__)
 
@@ -70,6 +74,7 @@ class LogstoreWorkflowExecutionRepository(WorkflowExecutionRepository):
         app_id: str | None,
         triggered_from: WorkflowRunTriggeredFrom | None,
         from_account_id: str | None = None,
+        app_token_id: str | None = None,
     ):
         """
         Initialize the repository with a SQLAlchemy sessionmaker or engine and context information.
@@ -81,6 +86,7 @@ class LogstoreWorkflowExecutionRepository(WorkflowExecutionRepository):
             app_id: App ID for filtering by application (can be None)
             triggered_from: Source of the execution trigger (DEBUGGING or APP_RUN)
             from_account_id: Validated WebApp Console actor; ignored for already persisted ownership
+            app_token_id: Admitted application key to associate with a new run only
         """
         logger.debug(
             "LogstoreWorkflowExecutionRepository.__init__: app_id=%s, triggered_from=%s", app_id, triggered_from
@@ -113,16 +119,20 @@ class LogstoreWorkflowExecutionRepository(WorkflowExecutionRepository):
             app_id=app_id,
             triggered_from=triggered_from,
             from_account_id=from_account_id,
+            app_token_id=app_token_id,
         )
 
         self._enable_dual_write = dify_config.LOGSTORE_DUAL_WRITE_ENABLED
+        self._session_factory = (
+            sessionmaker(bind=session_factory) if isinstance(session_factory, Engine) else session_factory
+        )
 
         # Control flag for whether to write the `graph` field to LogStore.
         # If LOGSTORE_ENABLE_PUT_GRAPH_FIELD is "true", write the full `graph` field;
         # otherwise write an empty {} instead. Defaults to writing the `graph` field.
         self._enable_put_graph_field = dify_config.LOGSTORE_ENABLE_PUT_GRAPH_FIELD
 
-    def _to_logstore_model(self, domain_model: WorkflowExecution) -> list[tuple[str, str]]:
+    def _to_logstore_model(self, domain_model: WorkflowExecution, *, log_version: int) -> list[tuple[str, str]]:
         """
         Convert a domain model to a logstore model (List[Tuple[str, str]]).
 
@@ -146,15 +156,14 @@ class LogstoreWorkflowExecutionRepository(WorkflowExecutionRepository):
         if not self._creator_user_role:
             raise ValueError("created_by_role is required in repository constructor")
 
-        # Generate log_version as nanosecond timestamp for record versioning
-        log_version = str(time.time_ns())
+        version = str(log_version)
 
         # Use WorkflowRuntimeTypeConverter to handle complex types (Segment, File, etc.)
         json_converter = WorkflowRuntimeTypeConverter()
 
         logstore_model = [
             ("id", domain_model.id_),
-            ("log_version", log_version),  # Add log_version field for append-only writes
+            ("log_version", version),  # Add log_version field for append-only writes
             ("tenant_id", self._tenant_id),
             ("app_id", self._app_id or ""),
             ("workflow_id", domain_model.workflow_id),
@@ -187,6 +196,7 @@ class LogstoreWorkflowExecutionRepository(WorkflowExecutionRepository):
             ("total_tokens", str(domain_model.total_tokens)),
             ("total_steps", str(domain_model.total_steps)),
             ("exceptions_count", str(domain_model.exceptions_count)),
+            ("elapsed_time", str(domain_model.elapsed_time)),
             (
                 "created_by_role",
                 self._creator_user_role.value
@@ -199,7 +209,40 @@ class LogstoreWorkflowExecutionRepository(WorkflowExecutionRepository):
             ("finished_at", domain_model.finished_at.isoformat() if domain_model.finished_at else ""),
         ]
 
+        if isinstance(domain_model, TimedWorkflowExecution) and domain_model.connection_context is not None:
+            context = serialize_connection_context(
+                domain_model.connection_context,
+                tenant_id=self._tenant_id,
+                app_id=self._app_id,
+                workflow_id=domain_model.workflow_id,
+                end_user_id=self._creator_user_id if self._creator_user_role == CreatorUserRole.END_USER else None,
+                account_id=self._creator_user_id if self._creator_user_role == CreatorUserRole.ACCOUNT else None,
+            )
+            assert context is not None
+            logstore_model.append(("connection_context", context))
         return logstore_model
+
+    def _resolve_account_actor(self, execution_id: str) -> None:
+        """Validate scope and reuse the earliest actor before either SQL or Logstore receives a run."""
+        if self._enable_dual_write:
+            self.sql_repository.validate_scope(execution_id)
+        if execution_id not in self._account_actors:
+            exists, actor = get_logstore_account_actor(
+                self.logstore_client,
+                execution_id=execution_id,
+                tenant_id=self._tenant_id,
+                app_id=self._app_id,
+            )
+            self._account_actors[execution_id] = actor if exists else self._from_account_id
+        self.sql_repository._from_account_id = self._account_actors[execution_id]
+
+    @override
+    def save_synchronously(self, execution: WorkflowExecution) -> None:
+        self._resolve_account_actor(execution.id_)
+        # Cancellation and pause/resume need a durable SQL owner even when
+        # optional SQL history dual-write is disabled. Never swallow this write.
+        self.sql_repository.save(execution)
+        self.save(execution)
 
     @override
     def save(self, execution: WorkflowExecution) -> None:
@@ -218,20 +261,25 @@ class LogstoreWorkflowExecutionRepository(WorkflowExecutionRepository):
         logger.debug(
             "save: id=%s, workflow_id=%s, status=%s", execution.id_, execution.workflow_id, execution.status.value
         )
-        try:
-            if self._enable_dual_write:
-                # Scope validation must succeed before appending a Logstore
-                # version. Only the subsequent SQL backup write is best-effort.
-                self.sql_repository.validate_scope(execution.id_)
-            if execution.id_ not in self._account_actors:
-                exists, actor = get_logstore_account_actor(
-                    self.logstore_client,
-                    execution_id=execution.id_,
-                    tenant_id=self._tenant_id,
-                    app_id=self._app_id,
+        # Capture ordering before reading control state. A concurrent stop's
+        # terminal record sorts after this snapshot even if its upload finishes first.
+        version = time.time_ns()
+        with self._session_factory() as session:
+            stopped = get_stopped_workflow_run(session, tenant_id=self._tenant_id, workflow_run_id=execution.id_)
+            if stopped is not None:
+                execution = TimedWorkflowExecution.model_validate(
+                    {
+                        **execution.model_dump(),
+                        "status": WorkflowExecutionStatus.STOPPED,
+                        "error_message": stopped.error,
+                        "outputs": stopped.outputs_dict,
+                        "finished_at": stopped.finished_at,
+                        "accumulated_elapsed_time": stopped.elapsed_time,
+                    }
                 )
-                self._account_actors[execution.id_] = actor if exists else self._from_account_id
-            logstore_model = self._to_logstore_model(execution)
+        try:
+            self._resolve_account_actor(execution.id_)
+            logstore_model = self._to_logstore_model(execution, log_version=version)
             self.logstore_client.put_log(AliyunLogStore.workflow_execution_logstore, logstore_model)
 
             logger.debug("Saved workflow execution to logstore: id=%s", execution.id_)
@@ -242,9 +290,6 @@ class LogstoreWorkflowExecutionRepository(WorkflowExecutionRepository):
         # Dual-write to SQL database if enabled (for safe migration)
         if self._enable_dual_write:
             try:
-                # A SQL copy first created after Logstore recovery uses that run's
-                # original actor, including NULL for historical Logstore records.
-                self.sql_repository._from_account_id = self._account_actors[execution.id_]
                 self.sql_repository.save(execution)
                 logger.debug("Dual-write: saved workflow execution to SQL database: id=%s", execution.id_)
             except ValueError:

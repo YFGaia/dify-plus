@@ -1,6 +1,6 @@
 import { focusManager, MutationObserver, onlineManager, QueryClient } from '@tanstack/react-query'
-import { Request as NativeRequest } from 'next/dist/compiled/@edge-runtime/primitives/fetch'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { TestRequest } from '@/test/request'
 
 const handoff = 'A'.repeat(43)
 const restrictedResult = {
@@ -10,12 +10,8 @@ const restrictedResult = {
 }
 const jsonResponse = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
-const deferred = () => Promise.withResolvers<void>()
 
-async function loadClient(
-  apiPrefix: string | (() => string) = '/console/api',
-  delay?: { entered: ReturnType<typeof deferred>; release: ReturnType<typeof deferred> },
-) {
+async function loadClient(apiPrefix: string | (() => string) = '/console/api') {
   vi.resetModules()
   vi.doMock('@/config', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@/config')>()),
@@ -24,28 +20,11 @@ async function loadClient(
     },
   }))
   vi.doMock('@/utils/client', () => ({ isClient: true, isServer: false }))
-  vi.doMock('@langgenius/dify-ui/toast', () => ({ toast: { error: vi.fn() } }))
   const refresh = vi.fn().mockResolvedValue(undefined)
-  vi.doMock('../refresh-token', () => ({ refreshAccessTokenOrReLogin: refresh }))
-  if (delay) {
-    vi.doMock('@dify/contracts/api/console/orpc.gen', async (importOriginal) => {
-      const actual = await importOriginal<typeof import('@dify/contracts/api/console/orpc.gen')>()
-      return {
-        ...actual,
-        contractLoaders: {
-          ...actual.contractLoaders,
-          auth: async () => {
-            delay.entered.resolve()
-            await delay.release.promise
-            return actual.contractLoaders.auth()
-          },
-        },
-      }
-    })
-  }
+  vi.doMock('@/service/refresh-token', () => ({ refreshAccessTokenOrReLogin: refresh }))
   // Keep the base and its ky/401 recovery implementation real; observe delegation only.
   // oxlint-disable-next-line no-restricted-imports -- This regression spies on the real legacy adapter to prove bypass and preserve ordinary 401 recovery.
-  const base = await import('../base')
+  const base = await import('@/service/base')
   const baseRequest = vi.spyOn(base, 'request')
   const client = await import('./index')
   return { ...client, baseRequest, refresh }
@@ -59,9 +38,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.doUnmock('@/config')
   vi.doUnmock('@/utils/client')
-  vi.doUnmock('@langgenius/dify-ui/toast')
-  vi.doUnmock('../refresh-token')
-  vi.doUnmock('@dify/contracts/api/console/orpc.gen')
+  vi.doUnmock('@/service/refresh-token')
   focusManager.setFocused(undefined)
   onlineManager.setOnline(true)
 })
@@ -75,8 +52,7 @@ describe('native public Casdoor transport', () => {
   ])(
     'preserves generated GET serialization, raw payloads and dispatch options at %s',
     async (prefix) => {
-      // Next bundles the native Undici Request: happy-dom omits cache and keepalive.
-      vi.stubGlobal('Request', NativeRequest)
+      vi.stubGlobal('Request', TestRequest)
       const requests: Request[] = []
       const payload = { ...restrictedResult, private_extra: 'synthetic-raw-sentinel' }
       const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
@@ -150,14 +126,13 @@ describe('native public Casdoor transport', () => {
     },
   )
 
-  it('waits for the real auth loader, then calls the owner and fetch in one stack', async () => {
-    const delay = { entered: deferred(), release: deferred() }
+  it('calls the owner and fetch in one stack after the request begins', async () => {
     const events: string[] = []
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
       events.push('fetch')
       return jsonResponse(restrictedResult)
     })
-    const { consoleClient } = await loadClient('/console/api', delay)
+    const { consoleClient } = await loadClient()
     const beforeRequest = vi.fn(() => {
       events.push('owner')
       queueMicrotask(() => events.push('microtask'))
@@ -168,10 +143,8 @@ describe('native public Casdoor transport', () => {
         context: { beforeCasdoorResultRequest: beforeRequest },
       },
     )
-    await delay.entered.promise
     expect(beforeRequest).not.toHaveBeenCalled()
     expect(fetch).not.toHaveBeenCalled()
-    delay.release.resolve()
     await expect(pending).resolves.toEqual(restrictedResult)
     expect(events).toEqual(['owner', 'fetch', 'microtask'])
     expect(beforeRequest).toHaveBeenCalledTimes(1)
@@ -206,11 +179,10 @@ describe('native public Casdoor transport', () => {
     'lets a delayed owner reject %s before dispatch',
     async (transition) => {
       // Transport callback simulation only: actual mounted UI acceptance belongs to its owner.
-      const delay = { entered: deferred(), release: deferred() }
       const owner = { alive: true, handoff }
       const fetch = vi.spyOn(globalThis, 'fetch')
       const log = vi.spyOn(console, 'error').mockImplementation(() => {})
-      const { consoleClient } = await loadClient('/console/api', delay)
+      const { consoleClient } = await loadClient()
       const pending = consoleClient.auth.casdoor.result.get(
         { query: { handoff } },
         {
@@ -221,23 +193,19 @@ describe('native public Casdoor transport', () => {
           },
         },
       )
-      const rejected = expect(pending).rejects.toThrow('Unavailable.')
-      await delay.entered.promise
       if (transition === 'inactive') owner.alive = false
       else owner.handoff = 'B'.repeat(43)
-      delay.release.resolve()
-      await rejected
+      await expect(pending).rejects.toThrow('Unavailable.')
       expect(fetch).not.toHaveBeenCalled()
       expect(log).not.toHaveBeenCalled()
     },
   )
 
   it('allows overlapping delayed owners to remove a shared command only once', async () => {
-    const delay = { entered: deferred(), release: deferred() }
     let commandPresent = true
     const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(restrictedResult))
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    const { consoleClient } = await loadClient('/console/api', delay)
+    const { consoleClient } = await loadClient()
     const beforeRequest = () => {
       if (!commandPresent) throw new Error('Unavailable.')
       commandPresent = false
@@ -251,9 +219,7 @@ describe('native public Casdoor transport', () => {
       ),
     )
     const pending = Promise.allSettled(calls)
-    await delay.entered.promise
     expect(fetch).not.toHaveBeenCalled()
-    delay.release.resolve()
     const results = await pending
     expect(results.map((result) => result.status)).toEqual(['fulfilled', 'rejected'])
     expect(fetch).toHaveBeenCalledTimes(1)

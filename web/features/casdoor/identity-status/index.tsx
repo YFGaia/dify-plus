@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   CasdoorSelfCurrentMembershipResponse,
   CasdoorSelfIdentityResponse,
@@ -8,7 +6,7 @@ import type {
   GetAccountCasdoorIdentityData,
   GetAccountCasdoorIdentityResponse,
 } from '@dify/contracts/api/console/account/types.gen'
-import type extend from '@/i18n/en-US/extend.json'
+import type extend from '@/i18n/locales/en-US/extend.json'
 import { Button } from '@langgenius/dify-ui/button'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useId, useState, useSyncExternalStore } from 'react'
@@ -113,8 +111,21 @@ const roleCopy = {
   keyof typeof extend
 >
 
+function IdentityFields({ rows }: { rows: [string, string][] }) {
+  return (
+    <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
+      {rows.map(([label, value]) => (
+        <div key={label} className="min-w-0">
+          <dt className="text-text-tertiary">{label}</dt>
+          <dd className="wrap-break-word text-text-secondary">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
 export default function EnterpriseIdentityPanel() {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['extend', 'common', 'accountSettings'])
   const id = useId()
   const client = useQueryClient()
   const profileId = client.getQueryData(userProfileQueryOptions().queryKey)?.profile?.id
@@ -155,16 +166,6 @@ export default function EnterpriseIdentityPanel() {
     value === null ? unknown : t(($) => $[roleCopy[value]], { ns: 'extend' })
   const unavailable = !options.enabled || !canReadProfile || result.isError
   const data = unavailable || !result.isSuccess || result.isFetching ? undefined : result.data
-  const fields = (rows: [string, string][]) => (
-    <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
-      {rows.map(([label, value]) => (
-        <div key={label} className="min-w-0">
-          <dt className="text-text-tertiary">{label}</dt>
-          <dd className="wrap-break-word text-text-secondary">{value}</dd>
-        </div>
-      ))}
-    </dl>
-  )
   const pages = [
     {
       key: 'identities',
@@ -232,75 +233,81 @@ export default function EnterpriseIdentityPanel() {
                       key={identity.id ?? index}
                       className="space-y-3 rounded-lg border border-divider-subtle p-3"
                     >
-                      {fields([
-                        [copy('casdoorIdentity.organization'), identity.organization ?? unknown],
-                        [copy('casdoorIdentity.identifier'), identity.masked_identifier],
-                        [copy('casdoorIdentity.activity'), copy(activityCopy[identity.activity])],
-                        [
-                          copy('casdoorIdentity.lifecycle'),
-                          copy(lifecycleCopy[identity.lifecycle]),
-                        ],
-                        [
-                          copy('casdoorIdentity.consistency'),
-                          copy(consistencyCopy[identity.profile_consistency]),
-                        ],
-                        [
-                          copy('casdoorIdentity.avatarOperation'),
-                          copy(avatarCopy[identity.avatar_status]),
-                        ],
-                        [
-                          copy(
-                            identity.avatar_current_local_differs_from_last_applied === null
-                              ? 'casdoorIdentity.avatarTime'
-                              : 'casdoorIdentity.avatarAttachmentTime',
-                          ),
-                          identity.avatar_recorded_at ?? unknown,
-                        ],
-                        [
-                          copy('casdoorIdentity.avatarReason'),
-                          identity.avatar_last_reason === null
-                            ? unknown
-                            : copy(avatarReasonCopy[identity.avatar_last_reason]),
-                        ],
-                        [
-                          copy('casdoorIdentity.avatarConsistency'),
-                          copy(avatarConsistencyCopy[identity.avatar_consistency]),
-                        ],
-                        [
-                          copy('casdoorIdentity.avatarLocalDiff'),
-                          boolean(identity.avatar_current_local_differs_from_last_applied),
-                        ],
-                      ])}
+                      <IdentityFields
+                        rows={[
+                          [copy('casdoorIdentity.organization'), identity.organization ?? unknown],
+                          [copy('casdoorIdentity.identifier'), identity.masked_identifier],
+                          [copy('casdoorIdentity.activity'), copy(activityCopy[identity.activity])],
+                          [
+                            copy('casdoorIdentity.lifecycle'),
+                            copy(lifecycleCopy[identity.lifecycle]),
+                          ],
+                          [
+                            copy('casdoorIdentity.consistency'),
+                            copy(consistencyCopy[identity.profile_consistency]),
+                          ],
+                          [
+                            copy('casdoorIdentity.avatarOperation'),
+                            copy(avatarCopy[identity.avatar_status]),
+                          ],
+                          [
+                            copy(
+                              identity.avatar_current_local_differs_from_last_applied === null
+                                ? 'casdoorIdentity.avatarTime'
+                                : 'casdoorIdentity.avatarAttachmentTime',
+                            ),
+                            identity.avatar_recorded_at ?? unknown,
+                          ],
+                          [
+                            copy('casdoorIdentity.avatarReason'),
+                            identity.avatar_last_reason === null
+                              ? unknown
+                              : copy(avatarReasonCopy[identity.avatar_last_reason]),
+                          ],
+                          [
+                            copy('casdoorIdentity.avatarConsistency'),
+                            copy(avatarConsistencyCopy[identity.avatar_consistency]),
+                          ],
+                          [
+                            copy('casdoorIdentity.avatarLocalDiff'),
+                            boolean(identity.avatar_current_local_differs_from_last_applied),
+                          ],
+                        ]}
+                      />
                       <h4 className="system-xs-semibold text-text-secondary">
-                        {t(($) => $['account.name'], { ns: 'common' })}
+                        {t(($) => $['account.name'], { ns: 'accountSettings' })}
                       </h4>
-                      {fields([
-                        [
-                          copy('casdoorIdentity.nameStatus'),
-                          identity.name.last_status === null
-                            ? unknown
-                            : copy(nameCopy[identity.name.last_status]),
-                        ],
-                        [copy('casdoorIdentity.nameTime'), identity.name.last_sync_at ?? unknown],
-                        [
-                          copy('casdoorIdentity.nameDiff'),
-                          boolean(identity.name.current_local_differs_from_last_applied),
-                        ],
-                      ])}
+                      <IdentityFields
+                        rows={[
+                          [
+                            copy('casdoorIdentity.nameStatus'),
+                            identity.name.last_status === null
+                              ? unknown
+                              : copy(nameCopy[identity.name.last_status]),
+                          ],
+                          [copy('casdoorIdentity.nameTime'), identity.name.last_sync_at ?? unknown],
+                          [
+                            copy('casdoorIdentity.nameDiff'),
+                            boolean(identity.name.current_local_differs_from_last_applied),
+                          ],
+                        ]}
+                      />
                       <h4 className="system-xs-semibold text-text-secondary">
-                        {t(($) => $['account.email'], { ns: 'common' })}
+                        {t(($) => $['account.email'], { ns: 'accountSettings' })}
                       </h4>
-                      {fields([
-                        [
-                          copy('casdoorIdentity.emailDiff'),
-                          boolean(identity.email.current_differs),
-                        ],
-                        [
-                          copy('casdoorIdentity.emailLastDiff'),
-                          boolean(identity.email.last_differs),
-                        ],
-                        [copy('casdoorIdentity.emailVerified'), boolean(identity.email.verified)],
-                      ])}
+                      <IdentityFields
+                        rows={[
+                          [
+                            copy('casdoorIdentity.emailDiff'),
+                            boolean(identity.email.current_differs),
+                          ],
+                          [
+                            copy('casdoorIdentity.emailLastDiff'),
+                            boolean(identity.email.last_differs),
+                          ],
+                          [copy('casdoorIdentity.emailVerified'), boolean(identity.email.verified)],
+                        ]}
+                      />
                     </div>
                   ))
                 ) : (
@@ -313,29 +320,31 @@ export default function EnterpriseIdentityPanel() {
                       key={membership.id ?? index}
                       className="rounded-lg border border-divider-subtle p-3"
                     >
-                      {fields([
-                        [copy('casdoorIdentity.workspace'), membership.workspace_id ?? unknown],
-                        [copy('casdoorIdentity.localRole'), role(membership.local_role)],
-                        [
-                          copy('casdoorIdentity.ownership'),
-                          membership.recorded_ownership === null
-                            ? unknown
-                            : copy(ownershipCopy[membership.recorded_ownership]),
-                        ],
-                        [
-                          copy('casdoorIdentity.membershipState'),
-                          copy(historyCopy[membership.state]),
-                        ],
-                        [
-                          copy('casdoorIdentity.consistency'),
-                          copy(consistencyCopy[membership.consistency]),
-                        ],
-                        [
-                          copy('casdoorIdentity.presence'),
-                          copy(presenceCopy[membership.join_presence]),
-                        ],
-                        [copy('casdoorIdentity.remote'), unknown],
-                      ])}
+                      <IdentityFields
+                        rows={[
+                          [copy('casdoorIdentity.workspace'), membership.workspace_id ?? unknown],
+                          [copy('casdoorIdentity.localRole'), role(membership.local_role)],
+                          [
+                            copy('casdoorIdentity.ownership'),
+                            membership.recorded_ownership === null
+                              ? unknown
+                              : copy(ownershipCopy[membership.recorded_ownership]),
+                          ],
+                          [
+                            copy('casdoorIdentity.membershipState'),
+                            copy(historyCopy[membership.state]),
+                          ],
+                          [
+                            copy('casdoorIdentity.consistency'),
+                            copy(consistencyCopy[membership.consistency]),
+                          ],
+                          [
+                            copy('casdoorIdentity.presence'),
+                            copy(presenceCopy[membership.join_presence]),
+                          ],
+                          [copy('casdoorIdentity.remote'), unknown],
+                        ]}
+                      />
                     </div>
                   ))
                 ) : (
@@ -348,19 +357,21 @@ export default function EnterpriseIdentityPanel() {
                       key={membership.id ?? index}
                       className="rounded-lg border border-divider-subtle p-3"
                     >
-                      {fields([
-                        [copy('casdoorIdentity.workspace'), membership.workspace_id ?? unknown],
-                        [copy('casdoorIdentity.localRole'), role(membership.local_role)],
-                        [
-                          copy('casdoorIdentity.membershipState'),
-                          copy(currentCopy[membership.state]),
-                        ],
-                        [
-                          copy('casdoorIdentity.presence'),
-                          copy(presenceCopy[membership.join_presence]),
-                        ],
-                        [copy('casdoorIdentity.remote'), unknown],
-                      ])}
+                      <IdentityFields
+                        rows={[
+                          [copy('casdoorIdentity.workspace'), membership.workspace_id ?? unknown],
+                          [copy('casdoorIdentity.localRole'), role(membership.local_role)],
+                          [
+                            copy('casdoorIdentity.membershipState'),
+                            copy(currentCopy[membership.state]),
+                          ],
+                          [
+                            copy('casdoorIdentity.presence'),
+                            copy(presenceCopy[membership.join_presence]),
+                          ],
+                          [copy('casdoorIdentity.remote'), unknown],
+                        ]}
+                      />
                     </div>
                   ))
                 ) : (

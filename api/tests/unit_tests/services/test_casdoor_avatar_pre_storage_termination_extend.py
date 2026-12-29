@@ -28,17 +28,17 @@ from services.casdoor_avatar_consumer_service_extend import (
     _Invocation,
     _RootResult,
 )
-from services.file_service import AvatarNormalization, FileService
+from services.casdoor_avatar_file_service_extend import AvatarNormalization, FileService
 from sqlalchemy.orm import Session
-from test_casdoor_avatar_attempt_extend import snapshot
-from test_casdoor_avatar_consumer_extend import (
+from tests.unit_tests.repositories.test_casdoor_avatar_attempt_extend import snapshot
+from tests.unit_tests.services.test_casdoor_avatar_consumer_extend import (
     avatar_fixture,
     row,
     run,
     storage_fixture,
 )
-from test_casdoor_avatar_consumer_extend import consumer as original_consumer
-from test_casdoor_profile_repository_extend import NOW
+from tests.unit_tests.services.test_casdoor_avatar_consumer_extend import consumer as original_consumer
+from tests.unit_tests.repositories.test_casdoor_profile_repository_extend import NOW
 
 avatar_fixture = avatar_fixture
 storage_fixture = storage_fixture

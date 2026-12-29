@@ -14,12 +14,15 @@ from uuid import UUID
 from weakref import WeakSet
 
 import sqlalchemy as sa
+from sqlalchemy.orm import Session
+
 from constants.languages import supported_language
 from core.casdoor.admission import AdmissionAction, AdmissionContext, AdmissionPlan, SharedOwnerRequirement
 from core.casdoor.auth_transactions import AuthMode
 from libs.helper import email as validate_email
 from libs.helper import timezone as validate_timezone
 from models.account import Account, AccountStatus
+from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.account_activation_repository import SQLAlchemyAccountActivationRepository
 from repositories.casdoor_account_preflight_repository_extend import (
     AccountPreflightConflict,
@@ -28,10 +31,9 @@ from repositories.casdoor_account_preflight_repository_extend import (
     CollisionKnowledge,
 )
 from repositories.casdoor_identity_repository_extend import CasdoorIdentityRepository, VerifiedIdentityKey
-from sqlalchemy.orm import Session
-
+from services.account.contracts import AccountCreation
+from services.account.service import AccountService
 from services.account_activation_service import AccountActivationService
-from services.account_service import AccountService
 from services.entities.account_activation_entities import AccountSetup
 
 
@@ -170,7 +172,8 @@ def _check_consistency(plan: AdmissionPlan, snapshot: AccountPreflightSnapshot) 
 
 
 class CasdoorLoginAccountService:
-    def __init__(self, *, activation: AccountActivationService) -> None:
+    def __init__(self, *, activation: AccountActivationService, lifecycle: AccountService) -> None:
+        self._lifecycle = lifecycle
         self._activation = activation
         self._issued: WeakSet[_PreparedLoginAccount] = WeakSet()
 
@@ -199,13 +202,13 @@ class CasdoorLoginAccountService:
         shared = None
         account_id = plan.account_id
         if plan.action is AdmissionAction.CREATE_INITIALIZED:
-            shared = AccountService.prepare_account_creation(
+            shared = self._lifecycle.prepare_account_creation(
                 email=plan.creation_email,
                 name=plan.setup.name,
                 interface_language=plan.setup.interface_language,
                 timezone=plan.setup.timezone,
             )
-            account_id = UUID(shared.account_id)
+            account_id = UUID(shared.id)
             if preflight.candidate_account_id not in (None, account_id):
                 raise AccountPreflightConflict()
         elif plan.action in (AdmissionAction.INITIALIZE_BOUND, AdmissionAction.ACTIVATE_BOUND):
@@ -274,18 +277,20 @@ class CasdoorLoginAccountService:
         if plan.action is AdmissionAction.CREATE_INITIALIZED:
             if current.candidate_absent is not True:
                 raise AccountPreflightConflict()
-            original = prepared._shared.account
+            original = prepared._shared
             if (
-                original.id != str(prepared.account_id)
+                type(original) is not AccountCreation
+                or original.id != str(prepared.account_id)
                 or original.email != plan.creation_email
                 or (original.name, original.interface_language, original.timezone, original.interface_theme)
                 != (plan.setup.name, plan.setup.interface_language, plan.setup.timezone, "light")
                 or original.password is not None
-                or original.password_salt is not None
+                or original.status != "active"
+                or original.initialized_at is not None
             ):
                 raise AccountPreflightConflict()
             _check_deadline(prepared.deadline)
-            account = AccountService.persist_account_creation(prepared._shared, session=session)
+            account = SQLAlchemyAccountRepository.add(original, session=session)
             SQLAlchemyAccountActivationRepository.persist_account_setup(account, plan.setup)
         else:
             with session.no_autoflush:

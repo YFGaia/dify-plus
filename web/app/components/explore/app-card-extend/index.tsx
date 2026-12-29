@@ -1,22 +1,19 @@
-'use client'
-import type { App } from '@/models/explore'
-import { PlusIcon } from '@heroicons/react/20/solid'
+import type { InstalledApp } from '@/service/explore'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'
+import { AppTypeIcon } from '@/app/components/app/type-selector'
 import AppIcon from '@/app/components/base/app-icon'
-import { AppModeEnum } from '@/types/app'
-import { AppTypeIcon } from '../../app/type-selector'
 
 export type AppCardProps = {
-  app: App
+  app: InstalledApp
   canCreate: boolean
   onCreate: () => void
   isExplore: boolean
 }
 
 const AppCard = ({ app, canCreate, onCreate, isExplore }: AppCardProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['app', 'extend'])
   const { app: appBasicInfo } = app
   return (
     <div
@@ -26,15 +23,9 @@ const AppCard = ({ app, canCreate, onCreate, isExplore }: AppCardProps) => {
     >
       <div className="flex h-[66px] shrink-0 grow-0 items-center gap-3 px-[14px] pt-[14px] pb-3">
         <div className="relative shrink-0">
-          <AppIcon
-            size="large"
-            iconType={appBasicInfo.icon_type}
-            icon={appBasicInfo.icon}
-            background={appBasicInfo.icon_background}
-            imageUrl={appBasicInfo.icon_url}
-          />
+          <AppIcon size="large" icon={appBasicInfo} />
           <AppTypeIcon
-            wrapperClassName="absolute -bottom-0.5 -right-0.5 w-4 h-4 shadow-sm"
+            wrapperClassName="absolute -bottom-0.5 -inset-e-0.5 w-4 h-4 shadow-sm"
             className="h-3 w-3"
             type={appBasicInfo.mode}
           />
@@ -46,27 +37,27 @@ const AppCard = ({ app, canCreate, onCreate, isExplore }: AppCardProps) => {
             </div>
           </div>
           <div className="flex items-center text-[10px] leading-[18px] font-medium text-text-tertiary">
-            {appBasicInfo.mode === AppModeEnum.ADVANCED_CHAT && (
+            {appBasicInfo.mode === 'advanced-chat' && (
               <div className="truncate">
                 {t(($) => $['types.advanced'], { ns: 'app' }).toUpperCase()}
               </div>
             )}
-            {appBasicInfo.mode === AppModeEnum.CHAT && (
+            {appBasicInfo.mode === 'chat' && (
               <div className="truncate">
                 {t(($) => $['types.chatbot'], { ns: 'app' }).toUpperCase()}
               </div>
             )}
-            {appBasicInfo.mode === AppModeEnum.AGENT_CHAT && (
+            {appBasicInfo.mode === 'agent-chat' && (
               <div className="truncate">
                 {t(($) => $['types.agent'], { ns: 'app' }).toUpperCase()}
               </div>
             )}
-            {appBasicInfo.mode === AppModeEnum.WORKFLOW && (
+            {appBasicInfo.mode === 'workflow' && (
               <div className="truncate">
                 {t(($) => $['types.workflow'], { ns: 'app' }).toUpperCase()}
               </div>
             )}
-            {appBasicInfo.mode === AppModeEnum.COMPLETION && (
+            {appBasicInfo.mode === 'completion' && (
               <div className="truncate">
                 {t(($) => $['types.completion'], { ns: 'app' }).toUpperCase()}
               </div>
@@ -80,12 +71,12 @@ const AppCard = ({ app, canCreate, onCreate, isExplore }: AppCardProps) => {
       {isExplore && canCreate && (
         <div
           className={cn(
-            'absolute right-0 bottom-0 left-0 hidden bg-gradient-to-t from-components-panel-gradient-2 from-[60.27%] to-transparent p-4 pt-8 group-hover:flex',
+            'absolute inset-s-0 inset-e-0 bottom-0 flex bg-linear-to-t from-components-panel-gradient-2 from-[60.27%] to-transparent p-4 pt-8 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100',
           )}
         >
           <div className={cn('flex h-8 w-full items-center space-x-2')}>
-            <Button variant="primary" className="h-7 grow" onClick={() => onCreate()}>
-              <PlusIcon className="mr-1 h-4 w-4" />
+            <Button variant="primary" size="sm" className="grow" onClick={onCreate}>
+              <span aria-hidden className="me-1 i-ri-add-line size-4" />
               {/* Create new conversation button for installed app */}
               <span className="text-xs">
                 {t(($) => $['appCard.newConversation'], { ns: 'extend' })}

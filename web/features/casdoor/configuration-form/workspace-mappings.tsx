@@ -4,6 +4,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Input } from '@langgenius/dify-ui/input'
+import { v4 as uuid4 } from 'uuid'
 import { useTranslation } from '#i18n'
 import { targetRoles } from './configuration-draft'
 import { WorkspaceSelector } from './workspace-selector'
@@ -21,7 +22,7 @@ export function WorkspaceMappings({
   onChange: (mappings: WorkspaceRoleMapping[], rowIds: string[]) => void
   errors: DraftErrors
 }) {
-  const { t } = useTranslation('extend')
+  const { t } = useTranslation(['extend'])
   const labels = {
     admin: t(($) => $['systemManage.casdoor.admin']),
     editor: t(($) => $['systemManage.casdoor.editor']),
@@ -112,7 +113,7 @@ export function WorkspaceMappings({
         onClick={() =>
           onChange(
             [...mappings, { workspace_id: '', admin: null, editor: null, normal: null }],
-            [...rowIds, crypto.randomUUID()],
+            [...rowIds, uuid4()],
           )
         }
       >

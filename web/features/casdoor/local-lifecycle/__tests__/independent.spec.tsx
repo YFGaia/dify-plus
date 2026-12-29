@@ -1,10 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { Request as NativeRequest } from 'next/dist/compiled/@edge-runtime/primitives/fetch'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { CSRF_COOKIE_NAME } from '@/config'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
+import { TestRequest } from '@/test/request'
 import { LocalLifecycle } from '..'
 import { localInspectionOptions } from '../client'
 
@@ -14,7 +14,7 @@ vi.mock('@/config', async (original) => ({
 }))
 vi.mock('react-i18next', async () => {
   const { createReactI18nextMock } = await import('@/test/i18n-mock')
-  const { default: extend } = await import('@/i18n/en-US/extend.json')
+  const { default: extend } = await import('@/i18n/locales/en-US/extend.json')
   return createReactI18nextMock(extend)
 })
 const account = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
@@ -24,7 +24,7 @@ const prefix = '/console/api/system-manage-extend/integration/casdoor/local-memb
 let client: QueryClient
 let requests: Request[]
 beforeEach(() => {
-  vi.stubGlobal('Request', NativeRequest)
+  vi.stubGlobal('Request', TestRequest)
   client = new QueryClient()
   seedAccountProfileQuery(client, { id: account })
   requests = []
@@ -33,7 +33,7 @@ beforeEach(() => {
     'fetch',
     vi.fn<typeof fetch>(async (input, init) => {
       const request = new Request(input, init)
-      requests.push(request.clone())
+      requests.push(request)
       const path = new URL(request.url).pathname
       if (path.endsWith('/targets'))
         return Response.json({

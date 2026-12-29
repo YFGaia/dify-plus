@@ -20,10 +20,10 @@ from graphon.file import helpers as file_helpers
 from opentelemetry.instrumentation.httpx import AsyncOpenTelemetryTransport
 from opentelemetry.instrumentation.utils import is_http_instrumentation_enabled
 from sqlalchemy.orm import Session
-from test_casdoor_avatar_file_extend import picture
-from test_casdoor_avatar_intent_extend import URL, pending, storage_fixture
-from test_casdoor_avatar_intent_extend import avatar as original_avatar
-from test_casdoor_profile_repository_extend import NOW
+from tests.unit_tests.services.test_casdoor_avatar_file_extend import picture
+from tests.unit_tests.repositories.test_casdoor_avatar_intent_extend import URL, pending, storage_fixture
+from tests.unit_tests.repositories.test_casdoor_avatar_intent_extend import avatar as original_avatar
+from tests.unit_tests.repositories.test_casdoor_profile_repository_extend import NOW
 
 import core.db.session_factory as factory
 from core.casdoor.crypto import CasdoorCrypto
@@ -36,7 +36,9 @@ from models.casdoor_extend import CasdoorIdentityExtend as Identity
 from models.casdoor_extend import CasdoorIntegrationExtend as Integration
 from models.casdoor_extend import CasdoorSyncIntentExtend as Intent
 from models.model import UploadFile
-from services.account_avatar_file_gateway import SQLAlchemyAccountAvatarFileGateway
+from services.account_avatar_service import AccountAvatarService
+from machinery.context import RequestContext
+from repositories.account.repository import SQLAlchemyAccountRepository
 from services.casdoor_avatar_consumer_service_extend import CasdoorAvatarConsumerService
 from services.casdoor_configuration_service_extend import CasdoorConfigurationService
 from tests.unit_tests.core.file.test_remote_fetcher_sensitive_extend import (
@@ -244,8 +246,8 @@ def test_actual_complete_flow_fresh_gateway_and_strict_replay(consumer, monkeypa
         assert reader.get(Account, s.account.id).avatar == file.id
         assert reader.scalar(sa.select(sa.func.count()).select_from(Audit).where(Audit.action == "avatar_attach")) == 1
     monkeypatch.setattr(file_helpers, "get_signed_file_url", lambda **kw: "signed:" + kw["upload_file_id"])
-    gateway = SQLAlchemyAccountAvatarFileGateway(session_factory=s.maker)
-    assert gateway.get_owned_signed_url(account_id=s.account.id, upload_file_id=str(result.file_id)) == (
+    gateway = AccountAvatarService(avatars=SQLAlchemyAccountRepository(s.maker),sign_file_url=lambda file_id: file_helpers.get_signed_file_url(upload_file_id=file_id),console_api_url="")
+    assert gateway.resolve(RequestContext("avatar",None,s.account.id,""), str(result.file_id)) == (
         "signed:" + str(result.file_id)
     )
     drift(s, "config")

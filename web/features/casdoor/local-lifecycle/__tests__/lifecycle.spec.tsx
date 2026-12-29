@@ -1,10 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { Request as NativeRequest } from 'next/dist/compiled/@edge-runtime/primitives/fetch'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { CSRF_COOKIE_NAME } from '@/config'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
+import { TestRequest } from '@/test/request'
 import { LocalLifecycle } from '..'
 
 vi.mock('@/config', async (original) => ({
@@ -13,7 +13,7 @@ vi.mock('@/config', async (original) => ({
 }))
 vi.mock('react-i18next', async () => {
   const { createReactI18nextMock } = await import('@/test/i18n-mock')
-  const { default: extend } = await import('@/i18n/en-US/extend.json')
+  const { default: extend } = await import('@/i18n/locales/en-US/extend.json')
   return createReactI18nextMock(extend)
 })
 const account = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
@@ -33,7 +33,7 @@ let role: 'normal' | 'editor'
 let reply: (request: Request) => Promise<Response>
 let log: ReturnType<typeof vi.spyOn>
 beforeEach(() => {
-  vi.stubGlobal('Request', NativeRequest)
+  vi.stubGlobal('Request', TestRequest)
   client = new QueryClient()
   seedAccountProfileQuery(client, { id: account })
   requests = []
@@ -69,7 +69,7 @@ beforeEach(() => {
     'fetch',
     vi.fn<typeof fetch>(async (input, init) => {
       const request = new Request(input, init)
-      requests.push(request.clone())
+      requests.push(request)
       const url = new URL(request.url)
       if (url.pathname.endsWith('/targets'))
         return json({
@@ -98,7 +98,7 @@ beforeEach(() => {
           local_no_intent: true,
         })
       if (url.pathname.endsWith('/account/casdoor-identity')) return json({})
-      return reply(request)
+      return reply(request.clone())
     }),
   )
 })
@@ -192,8 +192,8 @@ describe('actual generated LOCAL management UI and private HTTP adapter', () => 
         }),
       )
     })
+    await waitFor(() => expect(screen.queryByRole('combobox')).not.toBeInTheDocument())
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
-    expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
     expect(screen.queryByText('Synthetic account — Synthetic workspace')).not.toBeInTheDocument()
     expect(writes()).toHaveLength(1)
     expect(log).not.toHaveBeenCalled()

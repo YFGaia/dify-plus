@@ -17,6 +17,8 @@ from core.casdoor.ownership import (
     OwnershipDecision,
     RolesKnowledge,
 )
+from models.casdoor_extend import CasdoorAuditExtend
+from models.invitation_authority_extend import InvitationAuthorityLifecycleExtend
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole
 from models.casdoor_extend import (
     CasdoorConfigRevisionExtend,
@@ -30,7 +32,7 @@ from models.casdoor_extend import (
 )
 from repositories.casdoor_generation_repository_extend import GenerationPlanVersion
 from repositories.casdoor_membership_repository_extend import CasdoorMembershipConflict, CasdoorMembershipRepository
-from services.account_service import TenantService
+from repositories.workspace.workspace_repository import WorkspaceRepository
 from sqlalchemy.dialects import mysql, postgresql
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -58,6 +60,8 @@ def storage():
         CasdoorConfigRevisionExtend,
         CasdoorIdentityExtend,
         CasdoorManagedMembershipExtend,
+        CasdoorAuditExtend,
+        InvitationAuthorityLifecycleExtend,
     ):
         model.__table__.create(engine)
     with Session(engine, expire_on_commit=False) as session:
@@ -146,7 +150,7 @@ def inspect(s, *, version=None, backend=MembershipBackend.LOCAL, remote=UNKNOWN_
 
 def new(s, *, backend=MembershipBackend.LOCAL, remote=UNKNOWN_MEMBER_ROLES, role="normal"):
     token = s.repo.prepare_new(s.version, s.target, backend=backend, remote=remote)
-    receipt = TenantService.persist_tenant_member(s.workspace, s.account, s.session, role)
+    receipt = WorkspaceRepository.persist_tenant_member(s.workspace.id, s.account.id, s.session, role)
     return token, receipt
 
 
@@ -221,8 +225,9 @@ def test_prepare_then_legacy_insert_helper_existing_receipt_cannot_be_managed(st
         join = TenantAccountJoin(tenant_id=s.workspace.id, account_id=s.account.id, role=TenantAccountRole.NORMAL)
         s.session.add(join)
         s.session.flush()
-        receipt = TenantService.persist_tenant_member(s.workspace, s.account, s.session)
+        receipt = WorkspaceRepository.persist_tenant_member(s.workspace.id, s.account.id, s.session, "normal")
         assert receipt.membership_created is False
+        assert join not in s.session.dirty
         with pytest.raises(CasdoorMembershipConflict):
             s.repo.register_new(token, receipt)
         assert inspect(s).decision is OwnershipDecision.PRESERVE_UNMANAGED
@@ -237,11 +242,11 @@ def test_receipt_or_token_alone_never_adopts(storage, kind):
         if kind == "unflushed":
             join = TenantAccountJoin(tenant_id=s.workspace.id, account_id=s.account.id)
             s.session.add(join)
-            from services.account_service import _PersistedTenantMember
+            from repositories.workspace.workspace_repository import _PersistedTenantMember
 
             receipt = _PersistedTenantMember(join, True)
         else:
-            actual = TenantService.persist_tenant_member(s.workspace, s.account, s.session)
+            actual = WorkspaceRepository.persist_tenant_member(s.workspace.id, s.account.id, s.session, "normal")
             receipt = {
                 "naked_id": actual.join.id,
                 "boolean": True,
@@ -266,7 +271,7 @@ def test_failed_registration_rolls_back_helper_existing_role_update_with_entire_
         s.session.add(existing)
     with pytest.raises(CasdoorMembershipConflict), s.session.begin():
         token = s.repo.prepare_new(s.version, s.target, backend=MembershipBackend.LOCAL)
-        receipt = TenantService.persist_tenant_member(other_workspace, s.account, s.session, "normal")
+        receipt = WorkspaceRepository.persist_tenant_member(other_workspace.id, s.account.id, s.session, "normal")
         assert receipt.membership_created is False and existing.role is TenantAccountRole.NORMAL
         s.repo.register_new(token, receipt)
     with s.session.begin():
@@ -288,7 +293,7 @@ def test_unused_preparation_cannot_cross_transaction_boundary(storage):
     with s.session.begin():
         token = s.repo.prepare_new(s.version, s.target, backend=MembershipBackend.LOCAL)
     with s.session.begin():
-        receipt = TenantService.persist_tenant_member(s.workspace, s.account, s.session)
+        receipt = WorkspaceRepository.persist_tenant_member(s.workspace.id, s.account.id, s.session, "normal")
         with pytest.raises(CasdoorMembershipConflict):
             s.repo.register_new(token, receipt)
         assert count(s, CasdoorManagedMembershipExtend) == 0

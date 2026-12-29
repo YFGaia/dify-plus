@@ -9,8 +9,8 @@ import sqlalchemy as sa
 from core.casdoor.permissions import CasdoorManagementPolicy
 from models.casdoor_extend import CasdoorAuditExtend as Audit
 from sqlalchemy.orm import Session, SessionTransaction
-from test_casdoor_avatar_consumer_extend import row
-from test_casdoor_avatar_pre_storage_recovery_extend import produce
+from tests.unit_tests.services.test_casdoor_avatar_consumer_extend import row
+from tests.unit_tests.repositories.test_casdoor_avatar_pre_storage_recovery_extend import produce
 
 from tests.unit_tests.controllers.test_casdoor_avatar_retry_mounted_extend import BASE
 from tests.unit_tests.controllers.test_casdoor_avatar_retry_mounted_extend import (

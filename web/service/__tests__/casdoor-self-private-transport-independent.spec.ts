@@ -1,5 +1,5 @@
-import { Request as NativeRequest } from 'next/dist/compiled/@edge-runtime/primitives/fetch'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { TestRequest } from '@/test/request'
 
 async function loadRefreshOwner() {
   vi.resetModules()
@@ -7,13 +7,13 @@ async function loadRefreshOwner() {
     ...(await importOriginal<typeof import('@/config')>()),
     API_PREFIX: '/console/api',
   }))
-  return import('../refresh-token')
+  return import('@/service/refresh-token')
 }
 
 beforeEach(() => {
   vi.clearAllMocks()
   vi.useFakeTimers()
-  vi.stubGlobal('Request', NativeRequest)
+  vi.stubGlobal('Request', TestRequest)
   const values = new Map<string, string>()
   vi.stubGlobal('localStorage', {
     getItem: vi.fn((key: string) => values.get(key) ?? null),
@@ -62,6 +62,11 @@ describe('independent private self refresh privacy boundary', () => {
     )
     expect(log).toHaveBeenCalledExactlyOnceWith(refreshError)
     expect(globalThis.fetch).toHaveBeenCalledTimes(2)
-    expect(localStorage.removeItem).toHaveBeenCalledTimes(3)
+    expect(vi.mocked(localStorage.removeItem).mock.calls.map(([key]) => key)).toEqual([
+      'is_other_tab_refreshing',
+      'is_other_tab_refreshing',
+      'token_refresh_lock_owner',
+      'last_refresh_time',
+    ])
   })
 })

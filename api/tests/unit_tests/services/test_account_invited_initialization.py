@@ -5,7 +5,7 @@ from copy import copy
 from dataclasses import replace
 from datetime import datetime
 from decimal import Decimal
-from unittest.mock import Mock
+from unittest.mock import DEFAULT, Mock, call
 from uuid import uuid4
 
 import pytest
@@ -16,15 +16,15 @@ from sqlalchemy.orm import Session, sessionmaker
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole
 from models.account_money_extend import AccountMoneyExtend
 from repositories.account_activation_repository import SQLAlchemyAccountActivationRepository
+from services.account.adapters import RedisInvitationTokenStore
 from services.account_activation_service import (
     AccountActivationService,
-    EmailDomainSuspendedError,
     FrozenAccountError,
     InvalidAccountInitializationError,
     InvalidInvitationError,
     InvitationAccountMismatchError,
 )
-from services.account_adapters import RedisInvitationTokenStore
+from services.account_errors import AccountEmailDomainSuspendedError
 from services.entities.account_activation_entities import AccountSetup, InvitationLookup
 
 STAMP = datetime(2020, 1, 2, 3, 4, 5)
@@ -65,9 +65,12 @@ def service_for(factory, account, tenant, requires_setup=None):
     }
     redis, policy, eligibility, cache, sync = (Mock() for _ in range(5))
     redis.get.return_value = json.dumps(payload).encode()
+    redis.get.side_effect = lambda key: DEFAULT if key.startswith("member_invite:token:") else None
     eligibility.get_freeze_type.return_value = None
     tokens = RedisInvitationTokenStore(redis=redis)
     service = AccountActivationService(
+        invitation_admission=Mock(),
+        capacity=Mock(),
         tokens=tokens,
         accounts=SQLAlchemyAccountActivationRepository(factory),
         workspace_policy=policy,
@@ -114,7 +117,11 @@ def test_marker_first_matrix_and_original_owners(
     prepared = prepare(service, SETUP if marker is None else None)
     assert prepared.observation.invitation.role == "admin"
     assert prepared.observation.invitation.requires_setup is requires_setup
-    effects[0].get.assert_called_once_with("member_invite:token:real-token")
+    assert effects[0].get.call_args_list == [
+        call("member_invite:token:real-token"),
+        call(RedisInvitationTokenStore._subject_state_key(tenant.id, account.id)),
+        call(RedisInvitationTokenStore._unindexed_revoked_key(tenant.id, account.id)),
+    ]
     effects[1].ensure_allowed.assert_called_once_with(tenant.id)
     effects[2].get_freeze_type.assert_called_once_with(account.email)
     assignments = []
@@ -204,7 +211,12 @@ def test_original_workspace_key_case_fallback_and_metadata_defaults(sqlite_sessi
     key = RedisInvitationTokenStore._workspace_invitation_key(lower)
     effects[0].get.side_effect = lambda current: account.id.encode() if current == key else None
     prepared = prepare(service, lookup=lookup)
-    assert effects[0].get.call_count == 2
+    assert effects[0].get.call_args_list == [
+        call(RedisInvitationTokenStore._workspace_invitation_key(lookup)),
+        call(key),
+        call(RedisInvitationTokenStore._subject_state_key(tenant.id, account.id)),
+        call(RedisInvitationTokenStore._unindexed_revoked_key(tenant.id, account.id)),
+    ]
     assert prepared.observation.invitation.role is None
     assert prepared.observation.invitation.requires_setup is None
     effects[2].get_freeze_type.assert_called_once_with(account.email)
@@ -310,7 +322,7 @@ def test_setup_validation_marker_first(marker, setup, sqlite_session, sqlite_ses
 
 
 @pytest.mark.parametrize(
-    ("freeze", "error"), [("email_domain_suspended", EmailDomainSuspendedError), ("other", FrozenAccountError)]
+    ("freeze", "error"), [("email_domain_suspended", AccountEmailDomainSuspendedError), ("other", FrozenAccountError)]
 )
 @pytest.mark.parametrize("marker", [None, STAMP])
 def test_exact_once_freeze_including_initialized_active(freeze, error, marker, sqlite_session, sqlite_session_factory):

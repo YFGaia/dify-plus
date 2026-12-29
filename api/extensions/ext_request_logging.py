@@ -12,6 +12,9 @@ from core.helper.trace_id_helper import get_trace_id_from_otel_context
 
 logger = logging.getLogger(__name__)
 
+# Avoid reading a signed lookup before authentication or persisting its sealed credential.
+_BINDING_PATH = "/inner/api/knowledge-fs/tidb-binding"
+
 
 def _is_casdoor_path(path: str) -> bool:
     """Keep credential-bearing Casdoor bodies out of request and response logs."""
@@ -53,6 +56,8 @@ def _log_request_started(_sender, **_extra):
         return
 
     request = flask.request
+    if request.path == _BINDING_PATH:
+        return
     if _is_casdoor_path(request.path) or not (_is_content_type_json(request.content_type) and request.data):
         logger.debug("Received Request %s -> %s", request.method, _request_log_path(request.path))
         return
@@ -106,7 +111,7 @@ def _log_request_finished(_sender, response, **_extra):
     if not logger.isEnabledFor(logging.DEBUG):
         return
 
-    if (has_ctx and _is_casdoor_path(req_path)) or not _is_content_type_json(response.content_type):
+    if req_path == _BINDING_PATH or _is_casdoor_path(req_path) or not _is_content_type_json(response.content_type):
         logger.debug("Response %s %s", response.status, response.content_type)
         return
 

@@ -4,7 +4,7 @@ import logging
 
 from extensions import ext_request_logging
 from flask import Flask, Response, request
-from tests.unit_tests.config_override import apply_config_overrides
+from tests.helpers.unit.config_override import apply_config_overrides
 from werkzeug.exceptions import BadRequest
 
 SENTINEL = "F13_INDEPENDENT_SYNTHETIC_MARKER"

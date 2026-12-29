@@ -12,14 +12,14 @@ from models.casdoor_extend import (
     CasdoorIdentityExtend,
     CasdoorManagedMembershipExtend,
 )
-from services.entities.account_login_entities import AuthTokenPair
+from services.entities.account_entities import AccountSessionTokens
 from sqlalchemy.orm import Session
-from test_casdoor_local_http_service_extend import begin, complete, counts
-from test_casdoor_local_http_service_extend import http_flow as original_http_flow
-from test_casdoor_local_http_service_extend import local_fixture as local_fixture
-from test_casdoor_local_http_service_extend import login_env as login_env
-from test_casdoor_local_http_service_extend import signing as signing
-from test_gateway import response
+from tests.unit_tests.services.test_casdoor_local_http_service_extend import begin, complete, counts
+from tests.unit_tests.services.test_casdoor_local_http_service_extend import http_flow as original_http_flow
+from tests.unit_tests.services.test_casdoor_local_http_service_extend import local_fixture as local_fixture
+from tests.unit_tests.services.test_casdoor_local_http_service_extend import login_env as login_env
+from tests.unit_tests.services.test_casdoor_local_http_service_extend import signing as signing
+from tests.unit_tests.core.casdoor.test_gateway import response
 
 http_flow = original_http_flow
 
@@ -42,7 +42,7 @@ def complete_and_read_preferences(flow, scope):
     assert (
         result.status == 302
         and result.error is None
-        and type(result.tokens) is AuthTokenPair
+        and type(result.tokens) is AccountSessionTokens
     )
     assert result.redirect == flow.settings.CONSOLE_WEB_URL + "/apps/preferences"
     assert (

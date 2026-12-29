@@ -212,8 +212,8 @@ def test_context_failure_restores_other_contexts(monkeypatch, phase):
 
 def test_installed_versions_match_reviewed_lock():
     assert version("sentry-sdk") == "2.57.0"
-    assert version("opentelemetry-instrumentation") == "0.65b0"
-    assert version("opentelemetry-instrumentation-redis") == "0.65b0"
+    assert version("opentelemetry-instrumentation") == "0.66b2"
+    assert version("opentelemetry-instrumentation-redis") == "0.66b2"
 
 
 def test_nested_context_restores_outer_suppression():

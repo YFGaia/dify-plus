@@ -15,7 +15,7 @@ from repositories.casdoor_required_intent_repository_extend import (
 )
 from sqlalchemy.dialects import mysql, postgresql
 from sqlalchemy.exc import IntegrityError
-from test_casdoor_local_role_repository_extend import storage as storage_fixture
+from tests.unit_tests.repositories.test_casdoor_local_role_repository_extend import storage as storage_fixture
 
 storage = storage_fixture
 

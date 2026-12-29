@@ -59,11 +59,14 @@ def storage():
     def begin(connection):
         connection.exec_driver_sql("BEGIN")
 
+    from models.human_input_v2 import HumanInputContactIdentity
+
     metadata = sa.MetaData()
     for model in (
         Account,
         Tenant,
         AccountMoneyExtend,
+        HumanInputContactIdentity,
         CasdoorIntegrationExtend,
         CasdoorNamespaceExtend,
         CasdoorConfigRevisionExtend,
@@ -559,7 +562,7 @@ def test_draft_etag_irrelevant_and_whole_root_success_rollback(storage):
 
 
 @pytest.mark.parametrize("failure", [None, "profile", "audit"])
-def test_actual_b2_creation_quota_binding_setup_generation_and_root_rollback(storage, monkeypatch, failure):
+def test_actual_b2_creation_quota_binding_setup_generation_and_root_rollback(storage, monkeypatch, failure, account_domain):
     """Real original B2 effects + profile; only pre-UoW eligibility is synthetic."""
     from decimal import Decimal
     from time import monotonic
@@ -579,7 +582,7 @@ def test_actual_b2_creation_quota_binding_setup_generation_and_root_rollback(sto
     from repositories.casdoor_account_preflight_repository_extend import CasdoorAccountPreflightRepository
     from repositories.casdoor_generation_repository_extend import CasdoorGenerationRepository
     from repositories.casdoor_identity_repository_extend import VerifiedIdentityKey
-    from services import account_service
+    from configs import dify_config
     from services.account_activation_service import AccountActivationService
     from services.casdoor_login_account_service_extend import CasdoorLoginAccountService
 
@@ -602,12 +605,11 @@ def test_actual_b2_creation_quota_binding_setup_generation_and_root_rollback(sto
                     "BEGIN SELECT RAISE(ABORT, 'profile uow fail'); END"
                 )
             )
-    features = Mock()
-    features.get_license.return_value.seats.is_available.return_value = True
-    monkeypatch.setattr(account_service, "SystemFeatureService", features)
-    monkeypatch.setattr(account_service.dify_config, "DEPLOYMENT_EDITION", DeploymentEdition.COMMUNITY)
-    monkeypatch.setattr(account_service.dify_config, "ACCOUNT_TOTAL_QUOTA", Decimal(15))
+    monkeypatch.setattr(dify_config, "DEPLOYMENT_EDITION", DeploymentEdition.COMMUNITY)
+    monkeypatch.setattr(dify_config, "ACCOUNT_TOTAL_QUOTA", Decimal(15))
     activation = AccountActivationService(
+        invitation_admission=Mock(),
+        capacity=Mock(),
         tokens=Mock(),
         accounts=SQLAlchemyAccountActivationRepository(None),
         workspace_policy=Mock(),
@@ -615,7 +617,7 @@ def test_actual_b2_creation_quota_binding_setup_generation_and_root_rollback(sto
         membership_cache=Mock(),
         member_access_sync=Mock(),
     )
-    b2 = CasdoorLoginAccountService(activation=activation)
+    b2 = CasdoorLoginAccountService(activation=activation, lifecycle=account_domain.accounts)
     key = VerifiedIdentityKey(s.context.namespace_id, s.context.issuer, s.context.organization, s.context.subject)
     remote = profile(s, email="new@example.test", name=" Signed Name ")
     setup = resolve_initial_setup(remote, local_email=remote.email, request_language="en-US", request_timezone="UTC")
@@ -692,7 +694,7 @@ def test_actual_b2_creation_quota_binding_setup_generation_and_root_rollback(sto
 def test_real_local_profile_owner_manual_edit_detected_despite_cached_account(storage):
     from sqlalchemy.orm import sessionmaker
 
-    from repositories.account_repository import SQLAlchemyAccountRepository
+    from repositories.account.repository import SQLAlchemyAccountRepository
     from services.entities.account_entities import AccountProfileChanges
 
     s = storage

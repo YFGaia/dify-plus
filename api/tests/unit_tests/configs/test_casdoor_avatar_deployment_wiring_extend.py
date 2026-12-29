@@ -37,11 +37,11 @@ def test_optional_avatar_recovery_defaults_share_api_beat_and_extend_worker_mapp
             assert environment[key] == expected
             assert environment["MODE"] == mode
 
-    queue_expression = document["services"]["worker-gaia"]["environment"]["CELERY_QUEUES"]
-    assert queue_expression == "${CELERY_QUEUES:-extend_high,extend_low}"
-    assert "extend_low" in queue_expression.removeprefix("${CELERY_QUEUES:-").removesuffix("}").split(",")
+    queue_expression = document["services"]["worker-gaia"]["environment"]["CELERY_WORKER_QUEUES"]
+    assert queue_expression == "${DIFY_PLUS_EXTEND_CELERY_QUEUES:-extend_high,extend_low}"
+    assert "extend_low" in queue_expression.removeprefix("${DIFY_PLUS_EXTEND_CELERY_QUEUES:-").removesuffix("}").split(",")
 
-    example = (root / "docker/envs/core-services/api.env.example").read_text()
+    example = (root / "docker/envs/dify-plus-images.env.example").read_text()
     assignments = [line.split("=", 1) for line in example.splitlines() if line and not line.startswith("#")]
     required_example = (root / "docker/.env.example").read_text()
     for key, default in defaults.items():

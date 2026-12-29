@@ -1,9 +1,6 @@
 """extend: WebApp 访问认证开关（per-app）。
 
-背景：fork 的 WebApp 认证 = 复用 Console 登录态（`controllers/web/completion.py::is_end_login`
-读取 Console access_token cookie，未登录在 completion / chat / workflow run 三个生成端点抛 401；
-前端 `web/app/(shareLayout)/components/authenticated-layout.tsx` 也会主动跳 /signin）。
-
+登录状态、Passport 与生成入口共享 Console cookie 准入规则。
 本模块为该行为提供 per-app 开关，存储于 `AppExtend.webapp_auth_enabled`：
 - NULL / True：访问需登录 Console（默认，保持 fork 既有行为）；
 - False：允许匿名访问（回到上游 Dify 的公开 WebApp 语义）。
@@ -38,7 +35,7 @@ class WebAppAuthExtendService:
         return _CACHE_KEY_TEMPLATE.format(app_id=app_id)
 
     @classmethod
-    def is_webapp_auth_enabled(cls, app_id: str) -> bool:
+    def is_webapp_auth_enabled(cls, app_id: str, *, session: Session | None = None) -> bool:
         """返回该 app 的 WebApp 访问是否需要 Console 登录（无记录/列为 NULL 时默认 True）。
 
         redis 不可用时降级为直接查库；查库失败按安全默认值 True（需认证）处理。
@@ -53,7 +50,8 @@ class WebAppAuthExtendService:
         # Redis is a projection, not an authorization source: either direction of
         # a committed switch change must be visible even when invalidation fails.
         try:
-            app_extend = db.session.scalar(
+            source = session if session is not None else db.session
+            app_extend = source.scalar(
                 select(AppExtend).where(AppExtend.app_id == app_id).execution_options(populate_existing=True)
             )
         except Exception:

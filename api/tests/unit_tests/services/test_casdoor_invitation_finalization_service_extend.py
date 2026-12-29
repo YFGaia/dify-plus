@@ -19,9 +19,9 @@ from models.invitation_authority_extend import InvitationAuthorityLifecycleExten
 from repositories import casdoor_invitation_finalization_repository_extend as repo_module
 from repositories.casdoor_invitation_operation_repository_extend import InvitationOperationConflict
 from repositories.casdoor_required_intent_repository_extend import CasdoorRequiredIntentRepository
-from services import account_adapters as adapters
+from services.account import adapters
 from services import casdoor_invitation_finalization_service_extend as service_module
-from services.account_adapters import RedisInvitationTokenStore
+from services.account.adapters import RedisInvitationTokenStore
 from services.entities.account_activation_entities import InvitationConsumptionReadback, InvitationObservationResult
 from tests.unit_tests.repositories.test_casdoor_invitation_finalization_repository_extend import (
     TOKEN,

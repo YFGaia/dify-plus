@@ -15,6 +15,7 @@ from urllib.parse import urlencode
 from uuid import UUID, uuid4
 
 import sqlalchemy as sa
+
 from core.casdoor.auth_transactions import (
     COOKIE_PATH,
     AuthMode,
@@ -55,8 +56,7 @@ from models.casdoor_extend import (
 )
 from repositories.casdoor_configuration_repository_extend import CasdoorConfigurationError
 from repositories.casdoor_validation_repository_extend import CasdoorValidationRepository, ValidationBinding
-
-from services.account_login_adapters import RedisAccountSessionGateway
+from services.account.login_adapters import RedisAccountSessionGateway
 from services.casdoor_rp_logout_service_extend import RPLogoutHandoff, RPProtocolObservation
 from services.casdoor_signing_validator_service_extend import create_claims_validator
 
@@ -238,6 +238,7 @@ class CasdoorDiagnosticService:
     def guard_rp_logout(self, binding, projection):
         """Actual access-account/management/request-refresh owner, never a public flag."""
         from flask import request
+
         from libs.login import current_user
         from libs.token import extract_access_token, extract_refresh_token, is_admin_api_key_request
 

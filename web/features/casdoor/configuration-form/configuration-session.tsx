@@ -9,9 +9,11 @@ import {
 } from '@dify/contracts/api/console/system-manage-extend/zod.gen'
 import { Button } from '@langgenius/dify-ui/button'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
+import { Fieldset } from '@langgenius/dify-ui/fieldset'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useMutation } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
+import { v4 as uuid4 } from 'uuid'
 import { useTranslation } from '#i18n'
 import { consoleQuery } from '@/service/console'
 import { CallbackReference } from './callback-reference'
@@ -44,11 +46,11 @@ export function ConfigurationSession({
   refreshing: boolean
   refreshError: unknown
 }) {
-  const { t } = useTranslation('extend')
+  const { t } = useTranslation(['extend'])
   const [baseline, setBaseline] = useState(response)
   const [configuration, setConfiguration] = useState(() => initialConfiguration(response))
   const [mappingIds, setMappingIds] = useState(() =>
-    (initialConfiguration(response).workspace_mappings ?? []).map(() => crypto.randomUUID()),
+    (initialConfiguration(response).workspace_mappings ?? []).map(() => uuid4()),
   )
   const [secret, setSecret] = useState('')
   const [advanced, setAdvanced] = useState(false)
@@ -97,7 +99,7 @@ export function ConfigurationSession({
     const next = initialConfiguration(current)
     setBaseline(current)
     setConfiguration(next)
-    setMappingIds((next.workspace_mappings ?? []).map(() => crypto.randomUUID()))
+    setMappingIds((next.workspace_mappings ?? []).map(() => uuid4()))
     setSecret('')
     setErrors({})
     setWriteUnconfirmed(false)
@@ -306,7 +308,7 @@ export function ConfigurationSession({
           />
         </div>
       </Field>
-      <fieldset disabled={busy} className="space-y-6">
+      <Fieldset disabled={busy} className="space-y-6">
         <ConnectionFields
           configuration={configuration}
           onChange={updateConfiguration}
@@ -349,7 +351,7 @@ export function ConfigurationSession({
             </div>
           )}
         </details>
-      </fieldset>
+      </Fieldset>
       {(stale || writeUnconfirmed || Boolean(refreshError)) && (
         <div className="space-y-2">
           <p role="status">{t(($) => $['systemManage.casdoor.reloadHelp'])}</p>

@@ -1,6 +1,4 @@
-'use client'
-import type { FC } from 'react'
-import React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import ParamItem from '.'
 
@@ -19,8 +17,8 @@ const VALUE_LIMIT = {
 }
 
 const key = 'month_limit_quota'
-const MonthLimitItemExtend: FC<Props> = ({ className, value, enable, onChange }) => {
-  const { t } = useTranslation()
+const MonthLimitItemExtend = ({ className, value, enable, onChange }: Props) => {
+  const { t } = useTranslation(['extend'])
   const handleParamChange = (key: string, value: number) => {
     let notOutRangeValue = Number.parseFloat(value.toFixed(2))
     notOutRangeValue = Math.max(VALUE_LIMIT.min, notOutRangeValue)
@@ -40,4 +38,4 @@ const MonthLimitItemExtend: FC<Props> = ({ className, value, enable, onChange })
     />
   )
 }
-export default React.memo(MonthLimitItemExtend)
+export default memo(MonthLimitItemExtend)

@@ -79,7 +79,7 @@ def record(args):
 
 
 def promote(args):
-    assert re.fullmatch(r"\d+\.\d+\.\d+-plus\.[1-9]\d*", args.version), "Invalid fork release version"
+    assert re.fullmatch(r"\d+\.\d+\.\d+-plus\.[1-9]\d*(?:-rc\.[1-9]\d*)?", args.version), "Invalid fork release version"
     records = [json.loads(path.read_text()) for path in args.evidence.glob("*.json")]
     assert len(records) == 8, "Expected eight native smoke evidence files"
     images = []

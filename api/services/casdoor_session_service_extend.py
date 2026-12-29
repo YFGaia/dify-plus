@@ -19,8 +19,7 @@ from core.casdoor.auth_transactions import CookieDirective, CookiePolicy
 from core.casdoor.crypto import CasdoorCrypto, EncryptionContext, EncryptionPurpose
 from core.casdoor.redis_runtime import CasdoorRedisRuntimeFactory
 from repositories.casdoor_session_repository_extend import CasdoorSessionRepository
-
-from services.account_login_adapters import RedisAccountSessionGateway
+from services.account.login_adapters import RedisAccountSessionGateway
 from services.casdoor_rp_logout_service_extend import RPLogoutTokenSnapshot
 
 logger = logging.getLogger(__name__)

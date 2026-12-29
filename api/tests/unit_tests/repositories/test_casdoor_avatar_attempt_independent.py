@@ -13,10 +13,10 @@ from repositories.casdoor_configuration_repository_extend import (
     CasdoorConfigurationRepository,
 )
 from sqlalchemy.orm import Session
-from test_casdoor_avatar_intent_extend import avatar as original_avatar
-from test_casdoor_avatar_intent_extend import pending as original_pending
-from test_casdoor_profile_repository_extend import NOW
-from test_casdoor_profile_repository_extend import storage as original_storage
+from tests.unit_tests.repositories.test_casdoor_avatar_intent_extend import avatar as original_avatar
+from tests.unit_tests.repositories.test_casdoor_avatar_intent_extend import pending as original_pending
+from tests.unit_tests.repositories.test_casdoor_profile_repository_extend import NOW
+from tests.unit_tests.repositories.test_casdoor_profile_repository_extend import storage as original_storage
 
 avatar_fixture = original_avatar
 storage_fixture = original_storage
@@ -42,7 +42,7 @@ def worker(avatar_fixture, monkeypatch):
 
     from extensions.ext_storage import storage
     from PIL import Image
-    from services.file_service import FileService
+    from services.casdoor_avatar_file_service_extend import FileService
 
     for name in (
         "normalize_avatar_image",

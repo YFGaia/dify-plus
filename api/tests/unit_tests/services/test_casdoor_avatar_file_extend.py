@@ -14,8 +14,12 @@ from sqlalchemy.orm import sessionmaker
 
 from extensions.ext_storage import storage
 from models.model import UploadFile
-from services.account_avatar_file_gateway import SQLAlchemyAccountAvatarFileGateway
-from services.file_service import AvatarReservation, FileService, NormalizedAvatar, _AvatarPNGWriter
+from services.account_avatar_service import AccountAvatarService
+from services.account_errors import AvatarFileNotFoundError
+from graphon.file import helpers as file_helpers
+from machinery.context import RequestContext
+from repositories.account.repository import SQLAlchemyAccountRepository
+from services.casdoor_avatar_file_service_extend import AvatarReservation, FileService, NormalizedAvatar, _AvatarPNGWriter
 
 LIMIT = 2 * 1024 * 1024
 
@@ -85,7 +89,7 @@ def test_alpha_and_palette_transparency_preserved():
 
 @pytest.mark.parametrize("content", [b"", b"x" * (LIMIT + 1), b"<svg/>", b"<html/>", bytearray(b"png")])
 def test_invalid_input_before_decoder(content):
-    with patch("services.file_service.Image.open", side_effect=AssertionError("decoder reached")) as decoder:
+    with patch("services.casdoor_avatar_file_service_extend.Image.open", side_effect=AssertionError("decoder reached")) as decoder:
         assert FileService.normalize_avatar_image(content).code == "invalid_image"
         decoder.assert_not_called()
 
@@ -141,7 +145,7 @@ def test_header_rejections_precede_native_decoder(kind):
             content = webp_body(content[12:] + webp_chunk(b"ANIM", b"\0" * 6))
         else:
             content += b"<html/>"
-    with patch("services.file_service.Image.open") as decoder:
+    with patch("services.casdoor_avatar_file_service_extend.Image.open") as decoder:
         assert FileService.normalize_avatar_image(content).code == "invalid_image"
         decoder.assert_not_called()
 
@@ -160,7 +164,7 @@ def test_actual_animations_rejected():
 
 
 def test_missing_codec_is_closed():
-    with patch("services.file_service.features.check", return_value=False):
+    with patch("services.casdoor_avatar_file_service_extend.features.check", return_value=False):
         assert FileService.normalize_avatar_image(picture()).code == "unsupported_image_codec"
 
 
@@ -172,9 +176,9 @@ def test_wrong_decoded_format_and_bomb_warning_prevented():
         image.format = "MPO"
         return image
 
-    with patch("services.file_service.Image.open", side_effect=wrong_format):
+    with patch("services.casdoor_avatar_file_service_extend.Image.open", side_effect=wrong_format):
         assert FileService.normalize_avatar_image(picture()).code == "invalid_image"
-    with patch.object(Image, "MAX_IMAGE_PIXELS", 1), patch("services.file_service.Image.open") as decoder:
+    with patch.object(Image, "MAX_IMAGE_PIXELS", 1), patch("services.casdoor_avatar_file_service_extend.Image.open") as decoder:
         assert FileService.normalize_avatar_image(picture()).code == "invalid_image"
         decoder.assert_not_called()
 
@@ -289,7 +293,7 @@ def test_stream_oversize_rejected_before_hash_update(monkeypatch):
     def sha3(*args):
         return original(*args) if args else Digest()
 
-    with patch("services.file_service.hashlib.sha3_256", side_effect=sha3):
+    with patch("services.casdoor_avatar_file_service_extend.hashlib.sha3_256", side_effect=sha3):
         assert FileService.store_reserved_avatar(reservation(), image) == "storage_unknown"
     assert updates == [] and adapter.calls[-1] == "close"
 
@@ -324,7 +328,7 @@ def test_termination_propagates_and_closes_stream(monkeypatch, signal):
 )
 def test_invalid_reservation_never_reaches_storage_or_sql(field, value):
     bad = replace(reservation(), **{field: value})
-    with patch("services.file_service.storage.save") as save:
+    with patch("services.casdoor_avatar_file_service_extend.storage.save") as save:
         assert FileService.store_reserved_avatar(bad, normalized()) == "invalid_input"
         assert FileService.insert_reserved_avatar(None, bad, normalized()).code == "invalid_input"
         save.assert_not_called()
@@ -333,7 +337,7 @@ def test_invalid_reservation_never_reaches_storage_or_sql(field, value):
 @pytest.mark.parametrize("change", [{"sha3_256": "wrong"}, {"width": 9}, {"height": 9}, {"content": b"bad"}])
 def test_invalid_normalized_never_reaches_storage_or_sql(change):
     image = replace(normalized(), **change)
-    with patch("services.file_service.storage.save") as save:
+    with patch("services.casdoor_avatar_file_service_extend.storage.save") as save:
         assert FileService.store_reserved_avatar(reservation(), image) == "invalid_input"
         assert FileService.insert_reserved_avatar(None, reservation(), image).code == "invalid_input"
         save.assert_not_called()
@@ -380,13 +384,14 @@ def test_original_storage_then_actual_insert_gateway_and_rollback(db, monkeypatc
     session.rollback()
     with session.begin():
         assert FileService.insert_reserved_avatar(session, reserved, image).code == "inserted"
-    gateway = SQLAlchemyAccountAvatarFileGateway(session_factory=factory)
-    with patch("services.account_avatar_file_gateway.file_helpers.get_signed_file_url", return_value="signed-local"):
+    gateway = AccountAvatarService(avatars=SQLAlchemyAccountRepository(factory),sign_file_url=lambda file_id: file_helpers.get_signed_file_url(upload_file_id=file_id),console_api_url="")
+    with patch("graphon.file.helpers.get_signed_file_url", return_value="signed-local"):
         assert (
-            gateway.get_owned_signed_url(account_id=reserved.account_id, upload_file_id=reserved.file_id)
+            gateway.resolve(RequestContext("avatar",None,reserved.account_id,""), reserved.file_id)
             == "signed-local"
         )
-        assert gateway.get_owned_signed_url(account_id=str(uuid4()), upload_file_id=reserved.file_id) is None
+        with pytest.raises(AvatarFileNotFoundError):
+            gateway.resolve(RequestContext("avatar",None,str(uuid4()),""), reserved.file_id)
     with factory() as reader:
         assert reader.get(UploadFile, reserved.file_id).source_url == ""
 
@@ -456,7 +461,7 @@ def test_decoder_encoder_handles_close_on_failure_or_interruption(stage, signal)
             raise signal("synthetic")
         return original_save(image, sink, **kwargs)
 
-    with patch("services.file_service.Image.open", side_effect=open_tracked), patch.object(
+    with patch("services.casdoor_avatar_file_service_extend.Image.open", side_effect=open_tracked), patch.object(
         Image.Image, "save", save_tracked
     ):
         if signal is KeyboardInterrupt:
@@ -472,7 +477,7 @@ def test_decoder_encoder_handles_close_on_failure_or_interruption(stage, signal)
 def test_webp_extended_canvas_mismatch_before_decoder():
     content = picture("WEBP")
     malformed = webp_body(webp_chunk(b"VP8X", b"\0" * 4 + b"\1\0\0\1\0\0") + content[12:])
-    with patch("services.file_service.Image.open") as decoder:
+    with patch("services.casdoor_avatar_file_service_extend.Image.open") as decoder:
         assert FileService.normalize_avatar_image(malformed).code == "invalid_image"
         decoder.assert_not_called()
 
@@ -480,8 +485,8 @@ def test_webp_extended_canvas_mismatch_before_decoder():
 def test_insert_does_not_decode_or_access_storage_or_commit(db):
     session, _ = db
     image, reserved = normalized(), reservation()
-    with session.begin(), patch("services.file_service.Image.open") as decoder, patch(
-        "services.file_service.storage.save"
+    with session.begin(), patch("services.casdoor_avatar_file_service_extend.Image.open") as decoder, patch(
+        "services.casdoor_avatar_file_service_extend.storage.save"
     ) as save, patch.object(session, "commit") as commit, patch.object(session, "rollback") as rollback:
         assert FileService.insert_reserved_avatar(session, reserved, image).code == "inserted"
         decoder.assert_not_called()
@@ -496,7 +501,7 @@ def test_custom_storage_key_equality_cannot_reach_io():
             return True
 
     bad = replace(reservation(), storage_key=PretendKey())
-    with patch("services.file_service.storage.save") as save:
+    with patch("services.casdoor_avatar_file_service_extend.storage.save") as save:
         assert FileService.store_reserved_avatar(bad, normalized()) == "invalid_input"
         assert FileService.insert_reserved_avatar(None, bad, normalized()).code == "invalid_input"
         save.assert_not_called()

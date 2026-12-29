@@ -6,7 +6,7 @@ import pytest
 from flask import Flask, Request, Response
 
 from extensions import ext_request_logging
-from tests.unit_tests.config_override import apply_config_overrides
+from tests.helpers.unit.config_override import apply_config_overrides
 
 HANDLE = "d21-synthetic-opaque-initialization-handle"
 PRIVATE = "d21-synthetic-query-header-body-cookie"

@@ -3,10 +3,13 @@
 import { oc } from '@orpc/contract'
 import * as z from 'zod'
 import {
+  zDeleteSystemManageExtendCodeExecutionControlByRecordIdPath,
+  zDeleteSystemManageExtendCodeExecutionControlByRecordIdResponse,
   zDeleteSystemManageExtendForwardTokensBySeqPath,
   zDeleteSystemManageExtendForwardTokensBySeqResponse,
   zDeleteSystemManageExtendIntegrationDingtalkRegistrationByTransactionIdPath,
   zDeleteSystemManageExtendIntegrationDingtalkRegistrationByTransactionIdResponse,
+  zGetSystemManageExtendCodeExecutionControlResponse,
   zGetSystemManageExtendForwardTokensResponse,
   zGetSystemManageExtendIntegrationCasdoorLocalMembershipQuery,
   zGetSystemManageExtendIntegrationCasdoorLocalMembershipResponse,
@@ -24,7 +27,11 @@ import {
   zGetSystemManageExtendIntegrationDingtalkTestResponse,
   zGetSystemManageExtendIntegrationOauth2Response,
   zGetSystemManageExtendPermissionsResponse,
+  zGetSystemManageExtendQuotaManagementQuery,
   zGetSystemManageExtendQuotaManagementResponse,
+  zPostSystemManageExtendCodeExecutionControlBody,
+  zPostSystemManageExtendCodeExecutionControlResponse,
+  zPostSystemManageExtendForwardTokensBody,
   zPostSystemManageExtendForwardTokensResponse,
   zPostSystemManageExtendIntegrationCasdoorActivateBody,
   zPostSystemManageExtendIntegrationCasdoorActivateResponse,
@@ -64,17 +71,75 @@ import {
   zPostSystemManageExtendIntegrationDingtalkTestCallbackResponse,
   zPostSystemManageExtendIntegrationEmailApiTestBody,
   zPostSystemManageExtendIntegrationEmailApiTestResponse,
+  zPostSystemManageExtendIntegrationOauth2Body,
   zPostSystemManageExtendIntegrationOauth2Response,
+  zPostSystemManageExtendIntegrationOauth2TestBody,
   zPostSystemManageExtendIntegrationOauth2TestResponse,
+  zPostSystemManageExtendQuotaManagementSetBody,
   zPostSystemManageExtendQuotaManagementSetResponse,
   zPutSystemManageExtendIntegrationCasdoorBody,
   zPutSystemManageExtendIntegrationCasdoorResponse,
-} from './zod.gen'
+} from './zod.gen.ts'
+
+/**
+ * 删除授权记录；记录不存在返回 404
+ */
+export const delete_ = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'DELETE',
+    operationId: 'deleteSystemManageExtendCodeExecutionControlByRecordId',
+    path: '/system-manage-extend/code-execution-control/{record_id}',
+    summary: '删除授权记录；记录不存在返回 404',
+    tags: ['default'],
+  })
+  .input(z.object({ params: zDeleteSystemManageExtendCodeExecutionControlByRecordIdPath }))
+  .output(zDeleteSystemManageExtendCodeExecutionControlByRecordIdResponse)
+
+export const byRecordId = {
+  delete: delete_,
+}
+
+/**
+ * 获取授权邮箱名单（created_at 升序）
+ */
+export const get = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getSystemManageExtendCodeExecutionControl',
+    path: '/system-manage-extend/code-execution-control',
+    summary: '获取授权邮箱名单（created_at 升序）',
+    tags: ['default'],
+  })
+  .output(zGetSystemManageExtendCodeExecutionControlResponse)
+
+/**
+ * 添加授权邮箱；邮箱格式非法或重复返回 400
+ */
+export const post = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postSystemManageExtendCodeExecutionControl',
+    path: '/system-manage-extend/code-execution-control',
+    successStatus: 201,
+    summary: '添加授权邮箱；邮箱格式非法或重复返回 400',
+    tags: ['default'],
+  })
+  .input(z.object({ body: zPostSystemManageExtendCodeExecutionControlBody }))
+  .output(zPostSystemManageExtendCodeExecutionControlResponse)
+
+export const codeExecutionControl = {
+  get,
+  post,
+  byRecordId,
+}
 
 /**
  * 删除转发 Token
  */
-export const delete_ = oc
+export const delete2 = oc
   .route({
     inputStructure: 'detailed',
     method: 'DELETE',
@@ -87,13 +152,13 @@ export const delete_ = oc
   .output(zDeleteSystemManageExtendForwardTokensBySeqResponse)
 
 export const bySeq = {
-  delete: delete_,
+  delete: delete2,
 }
 
 /**
  * 获取转发 Token 列表
  */
-export const get = oc
+export const get2 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -107,24 +172,26 @@ export const get = oc
 /**
  * 创建转发 Token
  */
-export const post = oc
+export const post2 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postSystemManageExtendForwardTokens',
     path: '/system-manage-extend/forward-tokens',
+    successStatus: 201,
     summary: '创建转发 Token',
     tags: ['default'],
   })
+  .input(z.object({ body: zPostSystemManageExtendForwardTokensBody }))
   .output(zPostSystemManageExtendForwardTokensResponse)
 
 export const forwardTokens = {
-  get,
-  post,
+  get: get2,
+  post: post2,
   bySeq,
 }
 
-export const post2 = oc
+export const post3 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -136,10 +203,10 @@ export const post2 = oc
   .output(zPostSystemManageExtendIntegrationCasdoorActivateResponse)
 
 export const activate = {
-  post: post2,
+  post: post3,
 }
 
-export const post3 = oc
+export const post4 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -151,10 +218,10 @@ export const post3 = oc
   .output(zPostSystemManageExtendIntegrationCasdoorClearSecretResponse)
 
 export const clearSecret = {
-  post: post3,
+  post: post4,
 }
 
-export const post4 = oc
+export const post5 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -166,10 +233,10 @@ export const post4 = oc
   .output(zPostSystemManageExtendIntegrationCasdoorDisableResponse)
 
 export const disable = {
-  post: post4,
+  post: post5,
 }
 
-export const post5 = oc
+export const post6 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -181,10 +248,10 @@ export const post5 = oc
   .output(zPostSystemManageExtendIntegrationCasdoorLocalMembershipAdoptResponse)
 
 export const adopt = {
-  post: post5,
+  post: post6,
 }
 
-export const post6 = oc
+export const post7 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -196,10 +263,10 @@ export const post6 = oc
   .output(zPostSystemManageExtendIntegrationCasdoorLocalMembershipReleaseResponse)
 
 export const release = {
-  post: post6,
+  post: post7,
 }
 
-export const post7 = oc
+export const post8 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -211,10 +278,10 @@ export const post7 = oc
   .output(zPostSystemManageExtendIntegrationCasdoorLocalMembershipReviewResponse)
 
 export const review = {
-  post: post7,
+  post: post8,
 }
 
-export const get2 = oc
+export const get3 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -223,17 +290,19 @@ export const get2 = oc
     tags: ['console'],
   })
   .input(
-    z.object({
-      query: zGetSystemManageExtendIntegrationCasdoorLocalMembershipTargetsQuery.optional(),
-    }),
+    z
+      .object({
+        query: zGetSystemManageExtendIntegrationCasdoorLocalMembershipTargetsQuery.optional(),
+      })
+      .optional(),
   )
   .output(zGetSystemManageExtendIntegrationCasdoorLocalMembershipTargetsResponse)
 
 export const targets = {
-  get: get2,
+  get: get3,
 }
 
-export const get3 = oc
+export const get4 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -245,14 +314,14 @@ export const get3 = oc
   .output(zGetSystemManageExtendIntegrationCasdoorLocalMembershipResponse)
 
 export const localMembership = {
-  get: get3,
+  get: get4,
   adopt,
   release,
   review,
   targets,
 }
 
-export const get4 = oc
+export const get5 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -263,10 +332,10 @@ export const get4 = oc
   .output(zGetSystemManageExtendIntegrationCasdoorPermissionsResponse)
 
 export const permissions = {
-  get: get4,
+  get: get5,
 }
 
-export const post8 = oc
+export const post9 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -278,10 +347,10 @@ export const post8 = oc
   .output(zPostSystemManageExtendIntegrationCasdoorResetNamespaceReviewResponse)
 
 export const review2 = {
-  post: post8,
+  post: post9,
 }
 
-export const post9 = oc
+export const post10 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -293,11 +362,11 @@ export const post9 = oc
   .output(zPostSystemManageExtendIntegrationCasdoorResetNamespaceResponse)
 
 export const resetNamespace = {
-  post: post9,
+  post: post10,
   review: review2,
 }
 
-export const get5 = oc
+export const get6 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -309,10 +378,10 @@ export const get5 = oc
   .output(zGetSystemManageExtendIntegrationCasdoorRpLogoutStatusResponse)
 
 export const rpLogoutStatus = {
-  get: get5,
+  get: get6,
 }
 
-export const post10 = oc
+export const post11 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -324,10 +393,10 @@ export const post10 = oc
   .output(zPostSystemManageExtendIntegrationCasdoorSyncRetryResponse)
 
 export const retry = {
-  post: post10,
+  post: post11,
 }
 
-export const get6 = oc
+export const get7 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -336,12 +405,14 @@ export const get6 = oc
     tags: ['console'],
   })
   .input(
-    z.object({ query: zGetSystemManageExtendIntegrationCasdoorSyncRetryTargetsQuery.optional() }),
+    z
+      .object({ query: zGetSystemManageExtendIntegrationCasdoorSyncRetryTargetsQuery.optional() })
+      .optional(),
   )
   .output(zGetSystemManageExtendIntegrationCasdoorSyncRetryTargetsResponse)
 
 export const retryTargets = {
-  get: get6,
+  get: get7,
 }
 
 export const sync = {
@@ -349,7 +420,7 @@ export const sync = {
   retryTargets,
 }
 
-export const post11 = oc
+export const post12 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -361,10 +432,10 @@ export const post11 = oc
   .output(zPostSystemManageExtendIntegrationCasdoorTestLoginResponse)
 
 export const testLogin = {
-  post: post11,
+  post: post12,
 }
 
-export const post12 = oc
+export const post13 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -376,10 +447,10 @@ export const post12 = oc
   .output(zPostSystemManageExtendIntegrationCasdoorTestReauthResponse)
 
 export const testReauth = {
-  post: post12,
+  post: post13,
 }
 
-export const post13 = oc
+export const post14 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -391,10 +462,10 @@ export const post13 = oc
   .output(zPostSystemManageExtendIntegrationCasdoorTestRpLogoutResponse)
 
 export const testRpLogout = {
-  post: post13,
+  post: post14,
 }
 
-export const post14 = oc
+export const post15 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -406,10 +477,10 @@ export const post14 = oc
   .output(zPostSystemManageExtendIntegrationCasdoorValidateResponse)
 
 export const validate = {
-  post: post14,
+  post: post15,
 }
 
-export const get7 = oc
+export const get8 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -417,14 +488,18 @@ export const get7 = oc
     path: '/system-manage-extend/integration/casdoor/workspaces',
     tags: ['console'],
   })
-  .input(z.object({ query: zGetSystemManageExtendIntegrationCasdoorWorkspacesQuery.optional() }))
+  .input(
+    z
+      .object({ query: zGetSystemManageExtendIntegrationCasdoorWorkspacesQuery.optional() })
+      .optional(),
+  )
   .output(zGetSystemManageExtendIntegrationCasdoorWorkspacesResponse)
 
 export const workspaces = {
-  get: get7,
+  get: get8,
 }
 
-export const get8 = oc
+export const get9 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -446,7 +521,7 @@ export const put = oc
   .output(zPutSystemManageExtendIntegrationCasdoorResponse)
 
 export const casdoor = {
-  get: get8,
+  get: get9,
   put,
   activate,
   clearSecret,
@@ -463,7 +538,7 @@ export const casdoor = {
   workspaces,
 }
 
-export const post15 = oc
+export const post16 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -475,10 +550,10 @@ export const post15 = oc
   .output(zPostSystemManageExtendIntegrationDingtalkDiagnosticsResponse)
 
 export const diagnostics = {
-  post: post15,
+  post: post16,
 }
 
-export const post16 = oc
+export const post17 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -489,10 +564,10 @@ export const post16 = oc
   .output(zPostSystemManageExtendIntegrationDingtalkDisableResponse)
 
 export const disable2 = {
-  post: post16,
+  post: post17,
 }
 
-export const post17 = oc
+export const post18 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -503,10 +578,10 @@ export const post17 = oc
   .output(zPostSystemManageExtendIntegrationDingtalkEnableResponse)
 
 export const enable = {
-  post: post17,
+  post: post18,
 }
 
-export const post18 = oc
+export const post19 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -518,10 +593,10 @@ export const post18 = oc
   .output(zPostSystemManageExtendIntegrationDingtalkRegistrationPollResponse)
 
 export const poll = {
-  post: post18,
+  post: post19,
 }
 
-export const post19 = oc
+export const post20 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -532,10 +607,10 @@ export const post19 = oc
   .output(zPostSystemManageExtendIntegrationDingtalkRegistrationStartResponse)
 
 export const start = {
-  post: post19,
+  post: post20,
 }
 
-export const delete2 = oc
+export const delete3 = oc
   .route({
     inputStructure: 'detailed',
     method: 'DELETE',
@@ -551,7 +626,7 @@ export const delete2 = oc
   .output(zDeleteSystemManageExtendIntegrationDingtalkRegistrationByTransactionIdResponse)
 
 export const byTransactionId = {
-  delete: delete2,
+  delete: delete3,
 }
 
 export const registration = {
@@ -560,7 +635,7 @@ export const registration = {
   byTransactionId,
 }
 
-export const get9 = oc
+export const get10 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -571,10 +646,10 @@ export const get9 = oc
   .output(zGetSystemManageExtendIntegrationDingtalkTestResponse)
 
 export const test = {
-  get: get9,
+  get: get10,
 }
 
-export const post20 = oc
+export const post21 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -585,10 +660,10 @@ export const post20 = oc
   .output(zPostSystemManageExtendIntegrationDingtalkTestCallbackResponse)
 
 export const testCallback = {
-  post: post20,
+  post: post21,
 }
 
-export const get10 = oc
+export const get11 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -598,7 +673,7 @@ export const get10 = oc
   })
   .output(zGetSystemManageExtendIntegrationDingtalkResponse)
 
-export const post21 = oc
+export const post22 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -610,8 +685,8 @@ export const post21 = oc
   .output(zPostSystemManageExtendIntegrationDingtalkResponse)
 
 export const dingtalk = {
-  get: get10,
-  post: post21,
+  get: get11,
+  post: post22,
   diagnostics,
   disable: disable2,
   enable,
@@ -623,7 +698,7 @@ export const dingtalk = {
 /**
  * 使用草稿配置和钉钉用户 ID 查询邮箱，不创建账号。
  */
-export const post22 = oc
+export const post23 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -636,7 +711,7 @@ export const post22 = oc
   .output(zPostSystemManageExtendIntegrationEmailApiTestResponse)
 
 export const test2 = {
-  post: post22,
+  post: post23,
 }
 
 export const emailApi = {
@@ -646,7 +721,7 @@ export const emailApi = {
 /**
  * 测试 OAuth2 连接
  */
-export const post23 = oc
+export const post24 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -655,16 +730,17 @@ export const post23 = oc
     summary: '测试 OAuth2 连接',
     tags: ['default'],
   })
+  .input(z.object({ body: zPostSystemManageExtendIntegrationOauth2TestBody }))
   .output(zPostSystemManageExtendIntegrationOauth2TestResponse)
 
 export const test3 = {
-  post: post23,
+  post: post24,
 }
 
 /**
  * 获取 OAuth2 配置
  */
-export const get11 = oc
+export const get12 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -678,7 +754,7 @@ export const get11 = oc
 /**
  * 保存 OAuth2 配置
  */
-export const post24 = oc
+export const post25 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -687,11 +763,12 @@ export const post24 = oc
     summary: '保存 OAuth2 配置',
     tags: ['default'],
   })
+  .input(z.object({ body: zPostSystemManageExtendIntegrationOauth2Body }))
   .output(zPostSystemManageExtendIntegrationOauth2Response)
 
 export const oauth2 = {
-  get: get11,
-  post: post24,
+  get: get12,
+  post: post25,
   test: test3,
 }
 
@@ -702,7 +779,7 @@ export const integration = {
   oauth2,
 }
 
-export const get12 = oc
+export const get13 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -713,13 +790,13 @@ export const get12 = oc
   .output(zGetSystemManageExtendPermissionsResponse)
 
 export const permissions2 = {
-  get: get12,
+  get: get13,
 }
 
 /**
  * 设置指定用户的总额度（UPSERT）
  */
-export const post25 = oc
+export const post26 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -728,16 +805,17 @@ export const post25 = oc
     summary: '设置指定用户的总额度（UPSERT）',
     tags: ['default'],
   })
+  .input(z.object({ body: zPostSystemManageExtendQuotaManagementSetBody }))
   .output(zPostSystemManageExtendQuotaManagementSetResponse)
 
 export const set = {
-  post: post25,
+  post: post26,
 }
 
 /**
  * 获取用户额度分页列表，支持按 name/email 搜索
  */
-export const get13 = oc
+export const get14 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -746,14 +824,16 @@ export const get13 = oc
     summary: '获取用户额度分页列表，支持按 name/email 搜索',
     tags: ['default'],
   })
+  .input(z.object({ query: zGetSystemManageExtendQuotaManagementQuery.optional() }).optional())
   .output(zGetSystemManageExtendQuotaManagementResponse)
 
 export const quotaManagement = {
-  get: get13,
+  get: get14,
   set,
 }
 
 export const systemManageExtend = {
+  codeExecutionControl,
   forwardTokens,
   integration,
   permissions: permissions2,

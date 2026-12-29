@@ -3,13 +3,13 @@
 from urllib.parse import parse_qs, urlsplit
 
 from services.casdoor_rp_logout_service_extend import RP_CALLBACK_PATH, RP_HANDOFF_PATH
-from test_casdoor_diagnostic_flow_extend import send
-from test_casdoor_rp_logout_mounted_extend import MANAGEMENT, normal_session
+from tests.unit_tests.services.test_casdoor_diagnostic_flow_extend import send
+from tests.unit_tests.services.test_casdoor_rp_logout_mounted_extend import MANAGEMENT, normal_session
 
 pytest_plugins = (
-    "test_casdoor_rp_logout_service_extend",
-    "test_casdoor_diagnostic_flow_extend",
-    "test_casdoor_rp_logout_mounted_extend",
+    "tests.unit_tests.services.test_casdoor_rp_logout_service_extend",
+    "tests.unit_tests.services.test_casdoor_diagnostic_flow_extend",
+    "tests.unit_tests.services.test_casdoor_rp_logout_mounted_extend",
 )
 
 

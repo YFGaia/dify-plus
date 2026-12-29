@@ -24,9 +24,9 @@ from libs.token import _real_cookie_name
 from models.account import Account
 from services.casdoor_local_http_service_extend import CasdoorLocalHttpService
 from sqlalchemy.orm import Session, sessionmaker
-from test_casdoor_local_http_service_extend import counts
+from tests.unit_tests.services.test_casdoor_local_http_service_extend import counts
 
-pytest_plugins = ("test_casdoor_local_http_service_extend",)
+pytest_plugins = ("tests.unit_tests.services.test_casdoor_local_http_service_extend",)
 PREFIX = auth.COOKIE_PATH
 HOST = "console.example.test"
 

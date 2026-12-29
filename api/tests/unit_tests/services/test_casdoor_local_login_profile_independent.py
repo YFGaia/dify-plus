@@ -38,7 +38,7 @@ from repositories.casdoor_login_scope_repository_extend import (
 from repositories.casdoor_profile_repository_extend import CasdoorProfileRepository
 from services.casdoor_local_login_service_extend import CasdoorLocalLoginService
 from sqlalchemy.orm import Session
-from test_casdoor_local_login_profile_extend import (
+from tests.unit_tests.services.test_casdoor_local_login_profile_extend import (
     NOW,
     all_business,
     arguments,
@@ -46,8 +46,8 @@ from test_casdoor_local_login_profile_extend import (
     mode,
     ready,
 )
-from test_casdoor_local_login_service_extend import config_factory, seed
-from test_casdoor_login_account_service_extend import env as original_env
+from tests.unit_tests.services.test_casdoor_local_login_service_extend import config_factory, seed
+from tests.unit_tests.services.test_casdoor_login_account_service_extend import env as original_env
 
 login_env = original_env
 
