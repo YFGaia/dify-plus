@@ -88,6 +88,22 @@ class PlusComposeTests(unittest.TestCase):
         script = migration["command"][0]
         self.assertLess(script.index("flask db upgrade"), script.index("flask extend_db upgrade"))
 
+    def test_chroma_uses_only_explicit_external_client_settings(self):
+        services = self.render()
+        self.assertNotIn("chroma", services)
+        api = services["api"]["environment"]
+        self.assertEqual(api["CHROMA_HOST"], "")
+        self.assertEqual(api["CHROMA_AUTH_CREDENTIALS"], "")
+
+        self.env.update(CHROMA_HOST="private-chroma", CHROMA_AUTH_CREDENTIALS="test-client")
+        self.env["CHROMA_SERVER_AUTHN_CREDENTIALS"] = "server-only"
+        services = self.render()
+        for name in ("api", "worker", "worker-dataset"):
+            env = services[name]["environment"]
+            self.assertEqual(env["CHROMA_HOST"], "private-chroma")
+            self.assertEqual(env["CHROMA_AUTH_CREDENTIALS"], "test-client")
+            self.assertNotIn("CHROMA_SERVER_AUTHN_CREDENTIALS", env)
+
     def test_local_images_and_root_build_context(self):
         for overlay in ("local-build", "local-images"):
             services = self.render(overlay)

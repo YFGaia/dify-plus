@@ -6,7 +6,10 @@ build-backend = "setuptools.build_meta"
 name = "dify-vdb-chroma"
 version = "0.0.1"
 dependencies = [
-    "chromadb==0.5.20",
+    # The HTTP-only wheel imports bcrypt in its BasicAuthClientProvider module.
+    "bcrypt>=5.0.0,<6",
+    # Dify connects to an external service and only needs the HTTP client.
+    "chromadb-client==1.5.9",
 ]
 description = "Dify vector store backend (dify-vdb-chroma)."
 
