@@ -7,7 +7,7 @@ export type DebugWithMultipleModelContextType = {
   multipleModelConfigs: ModelAndParameter[]
   onMultipleModelConfigsChange: (multiple: boolean, modelConfigs: ModelAndParameter[]) => void
   onDebugWithMultipleModelChange: (singleModelConfig: ModelAndParameter) => void
-  onOpenLog: (item: IChatItem) => void
+  onOpenLog?: (item: IChatItem) => void
   checkCanSend?: () => boolean
 }
 

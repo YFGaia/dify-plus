@@ -17,7 +17,7 @@ import BillingPage from '@/app/components/billing/billing-page'
 import { canViewBillingAtom } from '@/app/components/billing/permissions'
 import CustomPage from '@/app/components/custom/custom-page'
 import { useDocLink } from '@/context/i18n'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
+import { permissionContextAtom, workspacePermissionKeysAtom } from '@/context/permission-state'
 import { currentWorkspaceAtom, isCurrentWorkspaceOwnerAtom } from '@/context/workspace-state'
 import { env } from '@/env'
 import { selectIMCentrallyManaged } from '@/features/contacts/im-capability'
@@ -35,7 +35,7 @@ import { MembersPage } from './members-page'
 import MenuDialog from './menu-dialog'
 import PreferencePage from './preference-page'
 import ResourceAccessTokenPage from './resource-access-token-page'
-import { RolesAndPermissionsPage } from './roles-and-permissions-page'
+import { PlusPermissionsPage, RolesAndPermissionsPage } from './roles-and-permissions-page'
 import WorkflowLogArchivesPage from './workflow-log-archives-page'
 import { canViewWorkflowLogArchivesAtom } from './workflow-log-archives-page/permissions'
 
@@ -108,10 +108,13 @@ function AccountSettingContent({
   const canViewBilling = useAtomValue(canViewBillingAtom)
   const canViewWorkflowLogArchives = useAtomValue(canViewWorkflowLogArchivesAtom)
   const isRbacEnabled = systemFeatures.rbac_enabled
-  const isResourceAccessConfigAvailable = resourceAccessConfigAvailable(systemFeatures)
+  const { plusAccessConfigAvailable } = useAtomValue(permissionContextAtom)
+  const isResourceAccessConfigAvailable =
+    plusAccessConfigAvailable || resourceAccessConfigAvailable(systemFeatures)
   const canViewAccessTokens = env.NEXT_PUBLIC_ENABLE_ACCESS_TOKEN && isCurrentWorkspaceOwner
   const canManageWorkspaceRoles =
-    isRbacEnabled && hasPermission(workspacePermissionKeys, 'workspace.role.manage')
+    plusAccessConfigAvailable ||
+    (isRbacEnabled && hasPermission(workspacePermissionKeys, 'workspace.role.manage'))
   const canManageChannels = hasPermission(workspacePermissionKeys, 'channel.manage')
   const canViewContactsImPlatform =
     canManageChannels &&
@@ -337,7 +340,11 @@ function AccountSettingContent({
                   isMenuTransitioning && 'opacity-60 transition-opacity',
                 )}
               >
-                <RolesAndPermissionsPage tab={deferredMenu} onTabChange={onTabChangeAction} />
+                {plusAccessConfigAvailable ? (
+                  <PlusPermissionsPage tab={deferredMenu} onTabChange={onTabChangeAction} />
+                ) : canManageWorkspaceRoles ? (
+                  <RolesAndPermissionsPage tab={deferredMenu} onTabChange={onTabChangeAction} />
+                ) : null}
               </div>
             ) : (
               <ScrollArea className="flex min-h-0 min-w-0 flex-1 flex-col">

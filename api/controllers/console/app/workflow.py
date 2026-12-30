@@ -3,7 +3,7 @@ import logging
 from collections.abc import Sequence
 from typing import Any, Literal, Self
 
-from flask import abort, request
+from flask import abort, g, request
 from flask_restx import Resource
 from pydantic import (
     BaseModel,
@@ -65,6 +65,7 @@ from core.db.session_factory import session_factory, sessionmaker_for
 from core.helper.trace_id_helper import get_external_trace_id
 from core.plugin.impl.exc import PluginInvokeError
 from core.workflow.nodes.human_input.entities import FormInputConfig, UserActionConfig
+from enums.creator import CreatorUserRole
 from extensions.ext_application_services import application_services
 from extensions.ext_database import db
 from extensions.ext_redis import redis_client
@@ -1702,7 +1703,13 @@ class DraftWorkflowNodeLastRunApi(Resource):
             workflow=workflow,
             node_id=node_id,
         )
-        if node_exec is None:
+        if node_exec is None or (
+            g.get("studio_restricted")
+            and (
+                node_exec.created_by_role != CreatorUserRole.ACCOUNT
+                or node_exec.created_by != g.studio_stream.account_id
+            )
+        ):
             raise NotFound("last run not found")
         return WorkflowRunNodeExecutionResponse.model_validate(
             node_execution_response_source(node_exec, session=db.session()), from_attributes=True

@@ -21,10 +21,10 @@ export function AppInfoTrigger({ appDetail, expand, handles }: AppInfoTriggerPro
   const permissionContext = useAtomValue(permissionContextAtom)
   const modeLabel = getAppModeLabel(appDetail.mode, t, appDetail.workflow_kind)
   const appACLCapabilities = getAppACLCapabilities(appDetail, permissionContext)
-  const canCreateApp = hasPermission(
-    permissionContext.workspacePermissionKeys,
-    'app.create_and_management',
-  )
+  const restricted = hasPermission(appDetail.permission_keys, 'plus.restricted')
+  const canCreateApp =
+    !restricted &&
+    hasPermission(permissionContext.workspacePermissionKeys, 'app.create_and_management')
 
   const mainOperations: Operation[] = [
     ...(appACLCapabilities.canEdit
@@ -88,7 +88,9 @@ export function AppInfoTrigger({ appDetail, expand, handles }: AppInfoTriggerPro
     : []
 
   const workflowConversionOperations: Operation[] =
-    appACLCapabilities.canEdit && (appDetail.mode === 'completion' || appDetail.mode === 'chat')
+    !restricted &&
+    appACLCapabilities.canEdit &&
+    (appDetail.mode === 'completion' || appDetail.mode === 'chat')
       ? [
           {
             id: 'switch',

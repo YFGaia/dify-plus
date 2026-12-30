@@ -4,9 +4,9 @@ import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtom, useAtomValue } from 'jotai'
 import { Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
+import { getAppEditorPermissions } from '@/app/components/app/editor-permissions'
 import { permissionContextAtom } from '@/context/permission-state'
 import { consoleQuery } from '@/service/console'
-import { getAppACLCapabilities } from '@/utils/permission'
 import { PublisherContent } from './publisher-content'
 import { appPublisherOpenAtom, AppPublisherStateBoundary } from './state'
 
@@ -33,7 +33,11 @@ function AppPublisherContent(props: AppPublisherProps) {
     consoleQuery.apps.byAppId.get.queryOptions({ input: { params: { app_id: appId } } }),
   )
   const permissionContext = useAtomValue(permissionContextAtom)
-  const { canDeploy, canViewAccessPoint } = getAppACLCapabilities(appDetail, permissionContext)
+  const { canDeploy, canViewAccessPoint, showPublisher } = getAppEditorPermissions(
+    appDetail,
+    permissionContext,
+  )
+  if (!showPublisher) return null
   const supportsMultiEnvironment =
     (appDetail.mode === 'workflow' || appDetail.mode === 'advanced-chat') && canDeploy
 

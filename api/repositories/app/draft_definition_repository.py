@@ -18,7 +18,9 @@ from graphon.variables import SecretVariable, VariableBase
 from graphon.variables.exc import VariableError
 from libs.datetime_utils import naive_utc_now
 from libs.key_providers import prepare_token_encryption
+from models.model import App
 from models.workflow import Workflow
+from repositories.app.studio_access_extend import lock_studio_write
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 from services.app.draft_definition_contracts import (
     AppDraftDefinitionStore,
@@ -26,6 +28,7 @@ from services.app.draft_definition_contracts import (
     VariableDefinition,
 )
 from services.app.draft_definition_errors import AppDraftMissingError, InvalidVariableDefinitionError
+from services.resource_policy_management_extend import model_config_blockers
 from services.workflow.environment_variable_patch import merge_environment_variable_patch
 
 
@@ -39,7 +42,7 @@ class SQLAlchemyAppDraftDefinitionRepository(AppDraftDefinitionStore):
     ) -> None:
         variables = _build(definitions, variable_factory.build_conversation_variable_from_mapping)
         with self._session_factory.begin() as session:
-            workflow = _require_draft(session, target, for_update=True)
+            workflow = _require_draft(session, target, for_update=True, definitions=definitions)
             previous = workflow._conversation_variables
             workflow.conversation_variables = variables
             _mark_edited(workflow, target)
@@ -78,7 +81,7 @@ class SQLAlchemyAppDraftDefinitionRepository(AppDraftDefinitionStore):
             else None
         )
         with self._session_factory.begin() as session:
-            workflow = _require_draft(session, target, for_update=has_preserved_secret)
+            workflow = _require_draft(session, target, for_update=has_preserved_secret, definitions=definitions)
             workflow.set_environment_variables(variables, encrypt_secret=encrypt_secret)
             _mark_edited(workflow, target)
 
@@ -100,7 +103,7 @@ class SQLAlchemyAppDraftDefinitionRepository(AppDraftDefinitionStore):
         # The merged result may keep stored secrets, which are encrypted again with the rest.
         encrypt_secret = prepare_token_encryption(target.workspace_id)
         with self._session_factory.begin() as session:
-            workflow = _require_draft(session, target, for_update=True)
+            workflow = _require_draft(session, target, for_update=True, definitions=upserts)
             try:
                 merged = merge_environment_variable_patch(workflow.environment_variables, variables, deleted_ids)
             except ValueError as error:
@@ -119,7 +122,9 @@ def _build(
         raise InvalidVariableDefinitionError(str(error)) from error
 
 
-def _require_draft(session: Session, target: DraftDefinitionTarget, *, for_update: bool) -> Workflow:
+def _require_draft(
+    session: Session, target: DraftDefinitionTarget, *, for_update: bool, definitions: Sequence[VariableDefinition]
+) -> Workflow:
     query = (
         select(Workflow)
         .where(
@@ -134,6 +139,13 @@ def _require_draft(session: Session, target: DraftDefinitionTarget, *, for_updat
     workflow = session.scalar(query)
     if workflow is None:
         raise AppDraftMissingError
+    app = session.get(App, target.app_id)
+    if app is None or app.tenant_id != target.workspace_id:
+        raise AppDraftMissingError
+    if lock_studio_write(session, app=app, account_id=target.editor_id, action="edit") and model_config_blockers(
+        {"variables": list(definitions)}
+    ):
+        raise InvalidVariableDefinitionError("Files are unavailable in this application.")
     return workflow
 
 

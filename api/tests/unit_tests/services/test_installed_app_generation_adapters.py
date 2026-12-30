@@ -346,7 +346,9 @@ def test_runtime_keeps_shared_completion_and_legacy_agent_dispatch(
         invoke_from: InvokeFrom,
         streaming: bool,
         session: Session,
+        billing: object,
     ) -> dict[str, object]:
+        assert billing is None
         assert user.id == harness.account_id
         assert args == _ARGS
         assert invoke_from == InvokeFrom.EXPLORE
@@ -461,7 +463,9 @@ def test_visible_conversation_uses_shared_chat_dispatch_after_preflight_session_
         args: Mapping[str, object],
         invoke_from: InvokeFrom,
         streaming: bool,
+        billing: object,
     ) -> Generator[Mapping[str, object] | str]:
+        assert billing is None
         assert len(harness.closed_sessions) == 1
         assert not harness.closed_sessions[0].in_transaction()
         assert session is not harness.closed_sessions[0]

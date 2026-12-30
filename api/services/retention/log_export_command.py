@@ -12,6 +12,7 @@ from services.entities.conversation_entities import (
     ConsoleConversationScope,
     ConversationAnnotationStatus,
 )
+from services.errors.app import ConsoleAppNotFoundError
 from services.retention.log_export_csv import CsvRowProgress
 from services.workflow_app_log_contracts import WorkflowLogExportFilters, WorkflowLogScope
 
@@ -89,6 +90,20 @@ class LogExportCommandService:
         and return the final count, leaving publication to the caller.
         """
         target = self._apps.get_log_export_target(app_id)
+        count = self._write_target_csv(target, filters=filters, output=output, report_rows=report_rows)
+        # A long export can outlive its authorization. Re-resolve before publishing the temporary file.
+        if self._apps.get_log_export_target(app_id) != target:
+            raise ConsoleAppNotFoundError("App not found.")
+        return count
+
+    def _write_target_csv(
+        self,
+        target: AppLogExportTarget,
+        *,
+        filters: LogExportCommandFilters,
+        output: TextIO,
+        report_rows: CsvRowProgress,
+    ) -> int:
         if target.agent_id is not None:
             return self._agents.write_scoped_csv(
                 tenant_id=target.tenant_id,

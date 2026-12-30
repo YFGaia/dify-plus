@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """resolve.py: decide what one run of agent-plugin-release.yml builds and whether it publishes.
 
-Run inside a checkout of langgenius/dify by the workflow's resolve job. Reads the GitHub
-Actions environment, the agent-plugin-stable branch and the repository's releases, then
+The workflow's resolve job reads the GitHub Actions environment,
+the agent-plugin-stable branch and Dify releases, then
 writes its decision to $GITHUB_OUTPUT and a summary to $GITHUB_STEP_SUMMARY.
 
 usage: resolve.py [--release-tag X.Y.Z] [--rollback-to VERSION] [--dry-run]
@@ -166,7 +166,7 @@ def newest_release(repository):
         if best is None or parse_tag(tag) > parse_tag(best):
             best = tag
     if best is None:
-        raise ValueError("no Dify release has difyctl files")
+        raise ValueError(f"no stable release in {repository} has a matching difyctl-vX.Y.Z-checksums.txt")
     return best
 
 
@@ -193,10 +193,15 @@ def main():
         stable_head = remote_head(f"refs/heads/{STABLE_BRANCH}")
         history = stable_history(stable_head)
         published = parse_published(history[0][1]) if history else None
-        tag = a.release_tag if kind is Kind.RELEASE else (None if kind is Kind.ROLLBACK else newest_release(env["GITHUB_REPOSITORY"]))
+        tag = a.release_tag
         rollback_commit = ""
         source_commit = env["GITHUB_SHA"]
-        if kind is Kind.ROLLBACK:
+        if kind is Kind.CHECK:
+            # Even on forks, build.py downloads difyctl and its checksums from langgenius/dify.
+            tag = newest_release(REPOSITORY)
+        elif kind is Kind.FIX:
+            tag = newest_release(env["GITHUB_REPOSITORY"])
+        elif kind is Kind.ROLLBACK:
             rollback_commit = next((c for c, v in history if v == a.rollback_to), "")
             if not rollback_commit:
                 raise ValueError(f"{a.rollback_to} was never published on {STABLE_BRANCH}")

@@ -35,6 +35,8 @@ from repositories.app.console_repository import (
     require_console_app,
 )
 from repositories.app.response import app_record
+from repositories.app.studio_access_extend import lock_studio_write
+from repositories.resource_access_extend import app_access_allowed, app_is_restricted
 from services.agent.agent_app_contracts import AgentAppDetail, AgentAppNameConflictError
 from services.agent.roster_package import RosterAgentPackageExporter, RosterAgentPackageImporter
 from services.agent.roster_package_entities import RosterAgentPackageExport
@@ -50,6 +52,7 @@ from services.app.console_service import (
 from services.app.import_service import AppDefinitionImports
 from services.app.initial_access import start_like_source, start_private
 from services.app.response_gateway import AppResponseGateway
+from services.app.studio_gateway_extend import project_keys, studio_actions
 from services.app_dsl_service import AppDslService, initialize_imported_app_creator_access
 from services.app_import_source import download_app_import_source, try_read_yaml
 from services.app_package_service import AppPackageService
@@ -161,6 +164,7 @@ _STARTER_DRAFT_FEATURES: Final[dict[str, Any]] = {"retriever_resource": {"enable
 class ConsoleAppPermissions(AppPermissions):
     snapshot: rbac_contracts.MyPermissionsResponse
     access_filter: AppAccessFilter
+    context: RequestContext
 
     @override
     def filter_list(self, params: AppListParams) -> AppListParams:
@@ -170,7 +174,14 @@ class ConsoleAppPermissions(AppPermissions):
 
     @override
     def keys_for(self, app_ids: list[str]) -> dict[str, list[str]]:
-        return self.snapshot.app.permission_keys_by_resource_ids(app_ids)
+        """Project a page or a single detail using one resource read, never one read per app."""
+        keys = self.snapshot.app.permission_keys_by_resource_ids(app_ids)
+        restricted = studio_actions(
+            tenant_id=self.context.active_workspace_id, account_id=self.context.account_id, app_ids=app_ids
+        )
+        for app_id, actions in restricted.items():
+            keys[app_id] = project_keys(keys[app_id], actions)
+        return keys
 
 
 def require_undeployed_app(app_id: str) -> None:
@@ -231,7 +242,7 @@ class EnterpriseConsoleAppAccess(ConsoleAppAccess):
             access_filter = resolve_app_access_filter(
                 context.active_workspace_id, context.account_id, permissions=permissions
             )
-        return ConsoleAppPermissions(permissions, access_filter)
+        return ConsoleAppPermissions(permissions, access_filter, context)
 
     @override
     def created_permissions(self, context: RequestContext, app_id: str) -> list[str]:
@@ -504,6 +515,7 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
         with self._session_factory.begin() as session:
             account = console_app_actor(session, context)
             app = require_console_app(session, context, app_id)
+            lock_studio_write(session, app=app, account_id=account.id, action="machine")
             workflow = WorkflowService().publish_workflow(session=session, app_model=app, account=account)
             app.workflow_id = workflow.id
             app.updated_by = account.id
@@ -522,10 +534,23 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
             import_id=target.provider_id,
         )
 
+    @staticmethod
+    def _check_export(session: Session, context: RequestContext, app_id: str, options: AppExportOptions) -> None:
+        """Re-evaluate the confirmed source. Copying with credentials is unavailable on restricted apps."""
+        if not app_access_allowed(
+            session,
+            tenant_id=context.active_workspace_id,
+            app_id=app_id,
+            account_id=context.account_id,
+            action="machine" if context.is_admin_api_key or options.include_secret else "export",
+        ):
+            raise NoPermissionError("App permission denied")
+
     @override
     def export_dsl(self, context: RequestContext, app_id: str, options: AppExportOptions) -> str:
         with self._session_factory() as session:
             app = require_console_app(session, context, app_id)
+            self._check_export(session, context, app.id, options)
             dsl = self._dsl_factory(session)
             prepared = dsl.load_export_data(
                 app_model=app,
@@ -543,6 +568,7 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
     ) -> RosterAgentPackageExport:
         with self._session_factory() as session:
             app = require_console_app(session, context, app_id)
+            self._check_export(session, context, app.id, options)
         return self._packages.export_app(
             workspace_skills=self._workspace_skills,
             app_model=app,
@@ -552,9 +578,11 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
             may_bundle=lambda called_app: self._may_export_app(context, called_app),
         )
 
-    @staticmethod
-    def _may_export_app(context: RequestContext, app: App) -> bool:
+    def _may_export_app(self, context: RequestContext, app: App) -> bool:
         """Apply the export endpoint's App check to a workflow the exported App calls."""
+        with self._session_factory() as session:
+            if app_is_restricted(session, tenant_id=context.active_workspace_id, app_id=app.id):
+                return False
         # Without RBAC, the workspace role the endpoint admitted covers every App in the workspace.
         if not dify_config.RBAC_ENABLED or app.maintainer == context.account_id:
             return True
@@ -659,6 +687,7 @@ class AppLifecycleGateway(AppLifecycle):
     def delete(self, context: RequestContext, app_id: str) -> AppDeletion:
         with self._session_factory.begin() as session:
             app = require_console_app(session, context, app_id)
+            lock_studio_write(session, app=app, account_id=context.account_id, action="machine")
             return ConsoleAppRepository.delete_app_record(
                 app,
                 account_id=context.account_id,

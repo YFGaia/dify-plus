@@ -44,6 +44,7 @@ from models.base import TypeBase
 from models.tools import ApiToolProvider, BuiltinToolProvider, WorkflowToolProvider
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.plugin.dispatch_identity import PluginOAuthClientConfig
+from tests.helpers.unit.model_factories import make_app
 
 
 class _CallableSessionProxy:
@@ -1166,6 +1167,8 @@ def test_list_providers_from_api_covers_builtin_api_workflow_and_mcp(
             ),
             workflow_db_provider_good,
             workflow_db_provider_bad,
+            make_app(tenant_id=tenant_id, app_id=workflow_db_provider_good.app_id),
+            make_app(tenant_id=tenant_id, app_id=workflow_db_provider_bad.app_id),
             _workflow_provider(
                 provider_id="00000000-0000-0000-0000-000000000007",
                 tenant_id="00000000-0000-0000-0000-000000000099",
@@ -1314,7 +1317,9 @@ def test_generate_tool_icon_urls_for_workflow_and_api(monkeypatch: pytest.Monkey
         tenant_id=tenant_id,
         icon='{"background":"#333","content":"A"}',
     )
-    tool_database.session.add_all([workflow_provider, api_provider])
+    tool_database.session.add_all(
+        [make_app(tenant_id=tenant_id, app_id=workflow_provider.app_id), workflow_provider, api_provider]
+    )
     tool_database.session.commit()
     monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
 

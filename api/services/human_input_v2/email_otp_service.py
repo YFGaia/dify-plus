@@ -296,7 +296,7 @@ class EmailOtpService:
     ) -> tuple[Delivery, EmailOtpSubject, str]:
         """Return the delivery, email subject, and resolved app ID."""
         with self._sessions() as session:
-            delivery = SQLAlchemyDeliveryRepository(session).get_delivery_by_token_hash(
+            delivery = SQLAlchemyDeliveryRepository(session).get_authorized_delivery_by_token_hash(
                 sha256(form_token.encode()).hexdigest()
             )
             if delivery is None or delivery.auth_type != SubmissionAuthType.EMAIL_OTP:

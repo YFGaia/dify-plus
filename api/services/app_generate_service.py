@@ -6,7 +6,7 @@ import uuid
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
 from core.app.apps.advanced_chat.app_generator import AdvancedChatAppGenerator
@@ -18,14 +18,17 @@ from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.entities.app_invoke_entities import AppBillingIdentity, InvokeFrom
 from core.app.features.rate_limiting import RateLimit
+from core.app.features.rate_limiting.rate_limit import RateLimitGenerator
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.db import session_factory
+from core.db.session_factory import sessionmaker_for
 from core.logging.context import get_request_id, is_trace_correlation_suppressed, task_logging_context
 from enums import CloudPlan, DeploymentEdition, QuotaType
 from extensions.otel import AppGenerateHandler, trace_span
 from libs.datetime_utils import naive_utc_now
 from models.model import Account, App, AppMode, EndUser
 from models.workflow import Workflow
+from repositories.resource_execution_extend import ExecutionAccess, execution_allowed
 from services.app_definition_query_service import require_service_api_end_user_workflow_access
 from services.consumer_service import CONSUMER_APP_MODES
 from services.end_user_connection_execution_adapters import (
@@ -44,6 +47,7 @@ from services.errors.llm import InvokeRateLimitError
 from services.feature_service import FeatureService
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.quota_service import QuotaService, unlimited
+from services.webapp_actor_extend import verified_console_account
 from services.workflow_execution_identity import build_workflow_execution_identity
 from services.workflow_run_agg import WorkflowRunAgg
 from services.workflow_service import WorkflowService
@@ -84,6 +88,19 @@ def _release_session_connection(session: Session) -> None:
         session.commit()
     finally:
         session.expire_on_commit = expire_on_commit
+
+
+def _guard_output(
+    result: RateLimitGenerator, access: ExecutionAccess, sessions: sessionmaker[Session]
+) -> RateLimitGenerator:
+    """Keep the original iterator and its close-before-first-read quota cleanup."""
+
+    def allow_delivery() -> bool:
+        with sessions() as session:
+            return access.allowed(session)
+
+    result.allow_delivery = allow_delivery
+    return result
 
 
 class AppGenerateService:
@@ -185,6 +202,11 @@ class AppGenerateService:
             else None
         )
         # 二开部分End
+        web_actor = verified_console_account(app_model.id, user.id) if invoke_from == InvokeFrom.WEB_APP else None
+        access = ExecutionAccess.resolve(app_model, user, invoke_from, web_actor)
+        if not access.allowed(session) or (web_actor and payer_account_id and payer_account_id != web_actor):
+            raise PermissionError("Application access denied.")
+        sessions = sessionmaker_for(session)
         used_at = naive_utc_now()
         result = self._run_with_guardrails(
             app_model=app_model,
@@ -224,6 +246,14 @@ class AppGenerateService:
             except Exception:
                 # A preference write must not fail an already accepted execution.
                 logger.warning("Failed to record personal WebApp usage for App %s", app_model.id)
+        # Activation can race a run that started in inherited or shadow mode.
+        # Debug SSE is guarded by the Console response wrapper, including node tests.
+        if isinstance(result, RateLimitGenerator) and invoke_from != InvokeFrom.DEBUGGER:
+            return _guard_output(result, access, sessions)
+        if not streaming:
+            with sessions() as delivery:
+                if not access.allowed(delivery):
+                    raise PermissionError("Application access denied.")
         return result
 
     @staticmethod
@@ -601,6 +631,8 @@ class AppGenerateService:
         session: Session,
         streaming: bool = True,
     ):
+        if not execution_allowed(session, app_model, user, InvokeFrom.DEBUGGER):
+            raise PermissionError("Application access denied.")
         match app_model.mode:
             case AppMode.COMPLETION | AppMode.CHAT | AppMode.AGENT_CHAT:
                 raise ValueError(f"Invalid app mode {app_model.mode}")
@@ -664,6 +696,8 @@ class AppGenerateService:
         session: Session,
         streaming: bool = True,
     ):
+        if not execution_allowed(session, app_model, user, InvokeFrom.DEBUGGER):
+            raise PermissionError("Application access denied.")
         match app_model.mode:
             case AppMode.COMPLETION | AppMode.CHAT | AppMode.AGENT_CHAT:
                 raise ValueError(f"Invalid app mode {app_model.mode}")

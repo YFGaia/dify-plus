@@ -151,6 +151,7 @@ class WorkflowRunArchiveDownloadPreparer:
             file_size = zip_path.stat().st_size
             storage_key = build_archive_download_storage_key(task)
             self._assert_execution_owned(task, lease)
+            self._get_task_bundles(task)
             try:
                 download_storage.upload_file(storage_key, str(zip_path))
                 # Deletion may be requested during upload; it waits for this lease before cleaning the month.
@@ -183,6 +184,7 @@ class WorkflowRunArchiveDownloadPreparer:
             task.tenant_id,
             year=task.year,
             month=task.month,
+            for_download=True,
         )
         return _select_task_bundles(indexed_bundles, task)
 

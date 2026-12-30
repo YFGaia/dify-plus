@@ -49,6 +49,7 @@ class WorkflowRunArchiveBundleQuery(Protocol):
         *,
         year: int,
         month: int,
+        for_download: bool = False,
     ) -> Sequence[WorkflowRunArchiveBundleRecord]: ...
 
 
@@ -206,7 +207,7 @@ class WorkflowRunArchiveService:
         older pending/processing tasks keep their Celery identity and attempt budget so redelivery is safe.
         """
         tenant_id = context.active_workspace_id
-        bundles = self._bundles.list_for_tenant_month(tenant_id, year=year, month=month)
+        bundles = self._bundles.list_for_tenant_month(tenant_id, year=year, month=month, for_download=True)
         if not bundles:
             raise WorkflowRunArchiveNotFoundError(f"Workflow run archive not found: {year:04d}-{month:02d}")
         if _month_deletion_status(bundles):
@@ -263,7 +264,7 @@ class WorkflowRunArchiveService:
         task = self._tasks.get(tenant_id=tenant_id, download_id=download_id)
         if task is None:
             raise WorkflowRunArchiveDownloadTaskNotFoundError(f"Workflow run archive download not found: {download_id}")
-        bundles = self._bundles.list_for_tenant_month(tenant_id, year=task.year, month=task.month)
+        bundles = self._bundles.list_for_tenant_month(tenant_id, year=task.year, month=task.month, for_download=True)
         available_refs = {(bundle.shard, bundle.bundle_id) for bundle in bundles}
         requested_refs = {(ref.shard, ref.bundle_id) for ref in task.bundle_refs}
         available_ids = {bundle.bundle_id for bundle in bundles}

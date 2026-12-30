@@ -31,6 +31,7 @@ class RequestContext(NamedTuple):
     resource_app_ids: frozenset[str] | None = None
     resource_dataset_ids: frozenset[str] | None = None
     personal_app_ids: IdScope = UNRESTRICTED
+    is_admin_api_key: bool = False
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

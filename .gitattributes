@@ -29,6 +29,3 @@
 /api/services/billing_client/saas.openapi.json     linguist-generated
 /api/services/billing_client/billing.py            linguist-generated
 /api/services/billing_client/saas.py               linguist-generated
-
-# Keep historical test logs in Git, outside source archives.
-/openspec/changes/merge-upstream-1-17-1/evidence/**/*.log export-ignore

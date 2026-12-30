@@ -352,6 +352,21 @@ export const zAccountQuotaPayload = z.object({
 })
 
 /**
+ * ManagedWorkspacePayload
+ */
+export const zManagedWorkspacePayload = z.object({
+  name: z.string().min(1).max(255),
+  request_id: z.string(),
+})
+
+/**
+ * ManagedWorkspaceResponse
+ */
+export const zManagedWorkspaceResponse = z.object({
+  workspace_id: z.string(),
+})
+
+/**
  * CodeExecutionControlItem
  */
 export const zCodeExecutionControlItem = z.object({
@@ -1081,3 +1096,10 @@ export const zPostSystemManageExtendQuotaManagementSetBody = zAccountQuotaPayloa
  * Account quota updated
  */
 export const zPostSystemManageExtendQuotaManagementSetResponse = zSimpleResultResponse
+
+export const zPostSystemManageExtendWorkspacesBody = zManagedWorkspacePayload
+
+/**
+ * Workspace created
+ */
+export const zPostSystemManageExtendWorkspacesResponse = zManagedWorkspaceResponse

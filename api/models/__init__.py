@@ -248,6 +248,7 @@ from .provider import (
     TenantDefaultModel,
     TenantPreferredModelProvider,
 )
+from .resource_access_extend import ResourceBindingExtend, ResourcePolicyEventExtend, ResourcePolicyExtend
 from .resource_access_token import (
     ResourceAccessToken,
     ResourceAccessTokenRelation,
@@ -518,6 +519,9 @@ __all__ = [
     "ResourceAccessToken",
     "ResourceAccessTokenRelation",
     "ResourceAccessTokenResourceType",
+    "ResourceBindingExtend",
+    "ResourcePolicyEventExtend",
+    "ResourcePolicyExtend",
     "SavedMessage",
     "SessionConnection",
     "Site",

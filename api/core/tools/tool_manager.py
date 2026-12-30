@@ -59,6 +59,7 @@ from graphon.runtime import VariablePool
 from graphon.variables.template_resolution import convert_template
 from models.provider_ids import ToolProviderID
 from models.tools import ApiToolProvider, BuiltinToolProvider, WorkflowToolProvider
+from repositories.resource_access_extend import machine_app_filter
 from services.agent.tool_parameters import AgentToolParameterError, ToolProblem, resolve_settings
 from services.tools.mcp_tools_manage_service import MCPToolManageService
 from services.tools.tools_transform_service import ToolTransformService
@@ -806,7 +807,10 @@ class ToolManager:
             if "workflow" in filters:
                 # get workflow providers
                 workflow_providers = session.scalars(
-                    select(WorkflowToolProvider).where(WorkflowToolProvider.tenant_id == tenant_id)
+                    select(WorkflowToolProvider).where(
+                        WorkflowToolProvider.tenant_id == tenant_id,
+                        machine_app_filter(tenant_id, WorkflowToolProvider.app_id),
+                    )
                 ).all()
 
                 workflow_provider_controllers: list[WorkflowToolProviderController] = []
@@ -1029,7 +1033,11 @@ class ToolManager:
             with Session(db.engine, expire_on_commit=False) as session:
                 workflow_provider: WorkflowToolProvider | None = session.scalar(
                     select(WorkflowToolProvider)
-                    .where(WorkflowToolProvider.tenant_id == tenant_id, WorkflowToolProvider.id == provider_id)
+                    .where(
+                        WorkflowToolProvider.tenant_id == tenant_id,
+                        WorkflowToolProvider.id == provider_id,
+                        machine_app_filter(tenant_id, WorkflowToolProvider.app_id),
+                    )
                     .limit(1)
                 )
 

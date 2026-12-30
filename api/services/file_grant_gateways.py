@@ -224,6 +224,9 @@ class FileGrantFileGateway:
         content = stream.read(limit + 1)
         if len(content) > limit:
             raise FileTooLargeError(f"File size exceeded. The limit is {limit} bytes.")
+        # A streamed request can outlive a grant. Recheck before persisting tool output.
+        if not self._subject_exists(context):
+            raise EndUserNotFoundError(context.end_user_id)
         stored = self._tool_files.create_file_by_raw(
             user_id=context.end_user_id,
             tenant_id=context.tenant_id,

@@ -171,6 +171,7 @@ def console_account_admission[T, **P, R](
             request_context = RequestContext(
                 account_id=account.id,
                 active_workspace_id=tenant_id,
+                is_admin_api_key=is_admin_api_key_request(request),
                 request_id=get_request_id(),
                 trace_id=get_trace_id() or request.headers.get("X-Trace-Id"),
             )

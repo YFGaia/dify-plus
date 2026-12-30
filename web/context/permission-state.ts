@@ -4,11 +4,14 @@ import { atomWithQuery } from 'jotai-tanstack-query'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import {
   appDeployEnabledAtom,
+  deploymentEditionAtom,
+  rbacEnabledAtom,
   resourceAccessConfigAvailableAtom,
 } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
 import { hasPermission } from '@/utils/permission'
 import { emptyWorkspacePermissionKeys } from './app-context-normalizers'
+import { isCurrentWorkspaceManagerAtom } from './workspace-state'
 
 const workspacePermissionKeysQueryAtom = atomWithQuery(() => {
   return consoleQuery.workspaces.current.rbac.myPermissions.get.queryOptions()
@@ -35,6 +38,10 @@ export const permissionContextAtom = atom<PermissionContext>((get) => ({
   workspacePermissionKeys: get(workspacePermissionKeysAtom),
   appDeployEnabled: get(appDeployEnabledAtom),
   resourceAccessConfigAvailable: get(resourceAccessConfigAvailableAtom),
+  plusAccessConfigAvailable:
+    get(deploymentEditionAtom) === 'COMMUNITY' &&
+    get(rbacEnabledAtom) === false &&
+    get(isCurrentWorkspaceManagerAtom),
 }))
 
 export const datasetDefaultPermissionKeysAtom = atom((get) => {

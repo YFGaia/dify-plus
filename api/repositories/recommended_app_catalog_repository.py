@@ -15,6 +15,7 @@ from extensions.ext_redis import RedisClientWrapper
 from models.account import Tenant, TenantStatus
 from models.agent import APP_BACKED_AGENT_SOURCES, Agent, AgentConfigSnapshot, AgentScope, AgentStatus
 from models.model import App, AppMode, RecommendedApp, Site
+from repositories.resource_access_extend import app_access_filter
 from services.app_dsl_service import AppDslService
 from services.recommended_app_package_service import RecommendedAgentPackageSource
 from services.recommended_app_query_service import (
@@ -83,6 +84,7 @@ class DatabaseRecommendedAppCatalogRepository(RecommendedAppCatalogQuery):
             )
             .where(
                 App.id == app_id,
+                app_access_filter(tenant_id=None, account_id=None, action="machine"),
                 App.mode == AppMode.AGENT,
                 App.status == "normal",
                 App.is_public.is_(True),
@@ -109,6 +111,7 @@ class DatabaseRecommendedAppCatalogRepository(RecommendedAppCatalogQuery):
                     .join(App, App.id == RecommendedApp.app_id)
                     .where(
                         RecommendedApp.app_id == app_id,
+                        app_access_filter(tenant_id=None, account_id=None, action="machine"),
                         RecommendedApp.is_listed.is_(True),
                         App.is_public.is_(True),
                     )
@@ -148,7 +151,11 @@ class DatabaseRecommendedAppCatalogRepository(RecommendedAppCatalogQuery):
         session: Session,
         is_learn_dify: bool | None = None,
     ) -> list[RecommendedApp]:
-        filters = [RecommendedApp.is_listed.is_(True), RecommendedApp.language == language]
+        filters = [
+            RecommendedApp.is_listed.is_(True),
+            RecommendedApp.language == language,
+            app_access_filter(tenant_id=None, account_id=None, action="machine", app_id=RecommendedApp.app_id),
+        ]
         if is_learn_dify is not None:
             filters.append(RecommendedApp.is_learn_dify.is_(is_learn_dify))
         return list(session.scalars(select(RecommendedApp).where(*filters)).all())
@@ -212,6 +219,7 @@ class DatabaseRecommendedAppCatalogRepository(RecommendedAppCatalogQuery):
             .where(
                 RecommendedApp.is_listed.is_(True),
                 RecommendedApp.app_id == app_id,
+                app_access_filter(tenant_id=None, account_id=None, action="machine", app_id=RecommendedApp.app_id),
             )
             .limit(1)
         )

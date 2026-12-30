@@ -198,6 +198,7 @@ class InstalledAppsListApi(Resource):
             page = application_services().installed_apps.management.get_visible_page(
                 tenant_id=request_context.active_workspace_id,
                 user_id=request_context.account_id,
+                machine=request_context.is_admin_api_key,
                 cursor=cursor,
                 limit=query.limit,
                 app_id=query.app_id,

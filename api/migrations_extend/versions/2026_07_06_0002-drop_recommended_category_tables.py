@@ -4,8 +4,7 @@ Revision ID: 018_drop_recommended_cats
 Revises: 017_migrate_recommended_cats
 Create Date: 2026-07-06
 
-删除 fork 自建分类表 `recommended_category_extend` / `recommended_apps_category_join_extend`
-（DD3 第三步，openspec change `p3-merge-upstream-1-15-0`）。
+删除 fork 自建分类表 `recommended_category_extend` / `recommended_apps_category_join_extend`。
 
 !!! 执行时机（重要）!!!
 仅在探索页分类回归（tasks 9.4）通过后执行本版本；在此之前部署可停在

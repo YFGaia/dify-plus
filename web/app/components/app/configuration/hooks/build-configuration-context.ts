@@ -15,6 +15,7 @@ type ContextBase = Pick<
   | 'onOpenFeatures'
   | 'canReturnToSimpleMode'
   | 'canTestAndRun'
+  | 'canReadLogs'
   | 'collectionList'
   | 'controlClearChatMessage'
   | 'conversationId'

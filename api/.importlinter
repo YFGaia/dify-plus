@@ -18,6 +18,47 @@ root_packages =
     services
 include_external_packages = True
 
+[importlinter:contract:resource-access-application]
+name = Resource access application services use consumer ports and plain records
+type = forbidden
+source_modules =
+    services.resource_access_extend
+    services.resource_policy_management_extend
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers
+    core
+    enterprise
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:console-resource-access-controllers]
+name = Console resource access controllers reach persistence only through the composition root
+type = forbidden
+source_modules =
+    controllers.console.resource_access_extend
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers.common.session
+    core
+    extensions.ext_database
+    extensions.ext_storage
+    models
+    repositories
+    sqlalchemy
+    tasks
+allow_indirect_imports = True
+
 [importlinter:contract:external-agents-application]
 name = External Agent application services use consumer ports and plain records
 type = forbidden

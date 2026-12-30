@@ -13,6 +13,7 @@ from models.account import TenantAccountJoin
 from models.enums import AppStatus
 from models.model import App, AppMode, AppModelConfig, InstalledApp
 from models.workflow import Workflow
+from repositories.resource_access_extend import app_access_filter
 from repositories.workspace.workspace_repository import active_member_query
 from services.account_errors import AccountNotFoundError
 from services.entities.app_list_entities import AppListSortBy
@@ -26,6 +27,17 @@ from services.installed_app_service import (
     InstalledAppSortCursor,
     InstalledAppStore,
 )
+
+
+def _installation_access(tenant_id: str, account_id: str | None) -> ColumnElement[bool]:
+    """Permit legacy installs, or a controlled install with matching actual and recorded owner and user grant."""
+    return or_(
+        app_access_filter(tenant_id=None, account_id=None, action="machine"),
+        and_(
+            InstalledApp.app_owner_tenant_id == tenant_id,
+            app_access_filter(tenant_id=tenant_id, account_id=account_id, action="use"),
+        ),
+    )
 
 
 def find_installed_target(
@@ -42,7 +54,14 @@ def find_installed_target(
                 InstalledApp.app_id == app_id,
             ),
         )
-        .outerjoin(App, and_(App.id == InstalledApp.app_id, App.status == AppStatus.NORMAL))
+        .outerjoin(
+            App,
+            and_(
+                App.id == InstalledApp.app_id,
+                App.status == AppStatus.NORMAL,
+                _installation_access(tenant_id, account_id),
+            ),
+        )
         .with_only_columns(InstalledApp.id, App)
     ).one_or_none()
     if row is None:
@@ -149,7 +168,9 @@ class SQLAlchemyInstalledAppRepository(InstalledAppAccessStore, InstalledAppUsag
         self._session_factory: sessionmaker[Session] = session_factory
 
     @override
-    def resolve(self, *, installed_app_id: str, tenant_id: str) -> InstalledAppRef | None:
+    def resolve(
+        self, *, installed_app_id: str, tenant_id: str, account_id: str | None = None
+    ) -> InstalledAppRef | None:
         with self._session_factory() as session:
             installed_app = session.scalar(
                 select(InstalledApp)
@@ -161,14 +182,22 @@ class SQLAlchemyInstalledAppRepository(InstalledAppAccessStore, InstalledAppUsag
 
             # An installed public app can belong to another workspace. Admission
             # preserves the existence check; publication policy belongs to its callers.
+            allowed = app_access_filter(tenant_id=None, account_id=None, action="machine")
+            if account_id is not None and tenant_id == installed_app.app_owner_tenant_id:
+                allowed = allowed | app_access_filter(tenant_id=tenant_id, account_id=account_id, action="use")
             app = session.execute(
-                select(App.id, App.tenant_id, App.mode).where(App.id == installed_app.app_id).limit(1)
+                select(App.id, App.tenant_id, App.mode, allowed.label("allowed"))
+                .where(App.id == installed_app.app_id)
+                .limit(1)
             ).first()
             if app is None:
                 session.delete(installed_app)
                 session.commit()
                 return None
 
+            # A hidden app still exists. Never clean up denied installations as orphans.
+            if not app.allowed:
+                return None
             return InstalledAppRef(
                 id=installed_app.id,
                 app_id=app.id,
@@ -204,6 +233,7 @@ class SQLAlchemyInstalledAppRepository(InstalledAppAccessStore, InstalledAppUsag
         name: str | None,
         mode: InstalledAppListMode,
         sort_by: AppListSortBy | None = None,
+        account_id: str | None = None,
     ) -> tuple[InstalledAppRecord, ...]:
         """Read tenant-scoped published candidates with validated filters and a limit.
 
@@ -215,7 +245,11 @@ class SQLAlchemyInstalledAppRepository(InstalledAppAccessStore, InstalledAppUsag
         statement = (
             select(InstalledApp, App)
             .join(App, App.id == InstalledApp.app_id)
-            .where(InstalledApp.tenant_id == tenant_id, published_installed_app_filter())
+            .where(
+                InstalledApp.tenant_id == tenant_id,
+                published_installed_app_filter(),
+                _installation_access(tenant_id, account_id),
+            )
         )
         if app_id:
             statement = statement.where(InstalledApp.app_id == app_id)

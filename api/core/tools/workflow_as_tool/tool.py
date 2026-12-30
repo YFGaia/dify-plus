@@ -34,6 +34,7 @@ from models import Account, Tenant
 from models.model import App, EndUser
 from models.utils.file_input_compat import build_file_from_stored_mapping
 from models.workflow import Workflow
+from repositories.resource_access_extend import machine_app_filter
 from services.workflow_execution_identity import build_workflow_execution_identity
 
 if TYPE_CHECKING:
@@ -367,7 +368,7 @@ class WorkflowTool(Tool):
         """
         get the app by app id
         """
-        stmt = select(App).where(App.id == app_id)
+        stmt = select(App).where(App.id == app_id, machine_app_filter(self.runtime.tenant_id))
         with session_factory.create_session() as session, session.begin():
             app = session.scalar(stmt)
             if not app:

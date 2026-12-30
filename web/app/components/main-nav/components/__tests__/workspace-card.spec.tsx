@@ -16,6 +16,11 @@ import { WorkspaceCard } from '../workspace-card'
 
 const renderWithoutPricing = createRouterTestRenderer(renderWithoutPricingWithoutRouter)
 
+const managedWorkspace = vi.hoisted(() => ({ allowed: false, create: vi.fn() }))
+vi.mock('@/features/system-management/access', () => ({
+  useSystemManagementAccess: () => ({ canManageSystem: managedWorkspace.allowed }),
+}))
+
 const onPricingUrlUpdate = vi.hoisted(() => vi.fn())
 
 const { mockFetchSummary, mockFetchWorkspaces, mockSwitchWorkspace } = vi.hoisted(() => ({
@@ -32,6 +37,7 @@ vi.mock('@/service/console', async (importOriginal) => {
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.summary.get': mockFetchSummary,
       'workspaces.get': mockFetchWorkspaces,
+      'systemManageExtend.workspaces.post': managedWorkspace.create,
       'workspaces.switch.post': mockSwitchWorkspace,
     }),
   }
@@ -671,5 +677,49 @@ describe('WorkspaceCard', () => {
     expect(
       within(panel).queryByRole('button', { name: 'navigation.mainNav.workspace.inviteMembers' }),
     ).not.toBeInTheDocument()
+  })
+})
+
+describe('Managed workspace creation', () => {
+  beforeEach(() => {
+    mockCurrentWorkspaceQuery()
+    mockFetchWorkspaces.mockResolvedValue({ workspaces: [] })
+    managedWorkspace.allowed = false
+    mockSwitchWorkspace.mockClear()
+    managedWorkspace.create.mockReset()
+  })
+
+  it('hides creation when the current workspace does not have instance access', async () => {
+    const user = userEvent.setup()
+    renderWorkspaceCard({ systemFeatures: { deployment_edition: 'COMMUNITY' } })
+    await user.click(screen.getByRole('button', { name: workspaceMenuAccessibleName }))
+    expect(screen.queryByText('common.workspace.create.title')).not.toBeInTheDocument()
+  })
+
+  it('creates a named workspace without switching and ignores double submission', async () => {
+    const user = userEvent.setup()
+    managedWorkspace.allowed = true
+    const pending = createDeferred<{ workspace_id: string }>()
+    managedWorkspace.create.mockReturnValue(pending.promise)
+    renderWorkspaceCard({ systemFeatures: { deployment_edition: 'COMMUNITY' } })
+    await user.click(screen.getByRole('button', { name: workspaceMenuAccessibleName }))
+    await user.click(screen.getByRole('button', { name: 'common.workspace.create.title' }))
+    await user.type(
+      screen.getByRole('textbox', { name: 'common.workspace.create.name' }),
+      '  Finance  ',
+    )
+    await user.dblClick(screen.getByRole('button', { name: 'common.operation.create' }))
+    await waitFor(() => expect(managedWorkspace.create).toHaveBeenCalledTimes(1))
+    expect(managedWorkspace.create.mock.calls[0]?.[0].body).toEqual({
+      name: 'Finance',
+      request_id: expect.any(String),
+    })
+    mockFetchWorkspaces.mockResolvedValue({
+      workspaces: [{ ...mockWorkspaces[0], id: 'created', name: 'Finance', current: false }],
+    })
+    pending.resolve({ workspace_id: 'created' })
+    await screen.findByText('Finance')
+    await screen.findByRole('button', { name: 'common.workspace.create.title' })
+    expect(mockSwitchWorkspace).not.toHaveBeenCalled()
   })
 })

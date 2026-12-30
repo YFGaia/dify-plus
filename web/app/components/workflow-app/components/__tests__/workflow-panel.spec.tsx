@@ -323,6 +323,16 @@ it('exports a specific workflow version and ignores concurrent export clicks', a
   expect(await downloads[0]!.blob.text()).toBe('kind: app')
 })
 
+it('ignores stale message log selections for a restricted developer', async () => {
+  const { user } = setup({}, 'advanced-chat', {
+    appDetail: { permission_keys: ['plus.restricted', 'app.acl.edit', 'app.acl.test_and_run'] },
+  })
+  await user.click(screen.getByRole('button', { name: 'Open message log' }))
+  expect(screen.queryByRole('tab', { name: 'runLog.detail' })).not.toBeInTheDocument()
+  expect(api.run).not.toHaveBeenCalled()
+  expect(api.externalTrace).not.toHaveBeenCalled()
+})
+
 it('reopens a closed message log on its default detail tab', async () => {
   const { user } = setup()
   await user.click(screen.getByRole('button', { name: 'Open message log' }))

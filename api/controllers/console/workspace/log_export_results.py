@@ -23,6 +23,7 @@ from controllers.console.app.conversation_log_export import get_conversation_log
 from controllers.console.app.error import AppNotFoundError, LogExportLimitReachedHTTPError
 from controllers.console.app.workflow_app_log import get_workflow_log_scope
 from controllers.console.flask_admission import console_account_admission
+from controllers.console.studio_access_extend import check_studio_access
 from controllers.console.wraps import RBACPermission, is_cloud_edition_billing_paid_plan
 from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
@@ -128,6 +129,9 @@ def _target_name(context: RequestContext, kind: LogExportKind, app_id: UUID) -> 
         account_id=context.account_id,
         checks=(RBACCheck(RBACPermission.APP_LOG_AND_ANNOTATION, PlainApp()),),
         path_args={"app_id": app_id},
+    )
+    check_studio_access(
+        tenant_id=context.active_workspace_id, account_id=context.account_id, app_id=str(app_id), action="machine"
     )
     name = (
         get_conversation_log_export_scope(context, app_id).app_name

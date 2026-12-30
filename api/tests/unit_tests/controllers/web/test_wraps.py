@@ -315,7 +315,11 @@ class TestPublicAppAdmissionCases:
                     "webapp_auth_enabled_extend": False,
                 }
                 h.session_verify.assert_called_once_with(
-                    token="old-passport", app_code="fixture-code", user_id=None, account_id=None
+                    token="old-passport",
+                    app_code="fixture-code",
+                    user_id=None,
+                    account_id=None,
+                    resource_account_id=None,
                 )
                 h.login_verify.assert_not_called()
             elif route == "/site":

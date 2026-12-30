@@ -27,11 +27,13 @@ from models import Account, Tenant, TenantAccountJoin
 from models.account import TenantAccountRole
 from models.enums import ApiTokenType, EndUserType
 from models.model import ApiToken, App, AppMode, EndUser, IconType
+from models.resource_access_extend import ResourcePolicyExtend
 from models.resource_access_token import (
     ResourceAccessToken,
     ResourceAccessTokenRelation,
     ResourceAccessTokenResourceType,
 )
+from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from services.api_token_service import ApiTokenInvalidError
 from services.app_definition_query_service import AppDefinitionQueryService
 from services.resource_access_token_service import ResourceAccessTokenService
@@ -291,6 +293,24 @@ class TestValidateAppToken:
         assert app.login_manager.users == [account]  # type: ignore[attr-defined]
         assert signal.calls == [(app, account)]
 
+        sqlite_session.add(
+            ResourcePolicyExtend(
+                tenant_id=tenant.id, app_id=app_model.id, mode="all", state="active", revision=1, updated_by=account.id
+            )
+        )
+        sqlite_session.commit()
+        with (
+            app.test_request_context("/", headers={"Authorization": "Bearer test_token"}),
+            monkeypatch.context() as request_patch,
+        ):
+            request_patch.setattr(wraps_module.db, "session", _session_proxy(sqlite_session))
+            with pytest.raises(Forbidden, match="no longer exists"):
+                protected_view()
+        assert signal.calls == [(app, account)]
+        definitions = AppDefinitionQueryRepository(session_factory=get_session_maker())
+        assert definitions.get_service_api_record(app_model.id, tenant_id=None) is None
+        assert definitions.get_service_api_record(app_model.id, tenant_id=tenant.id, for_end_user=True) is None
+
     @pytest.mark.parametrize(
         ("fetch_from", "method", "path", "request_kwargs", "expected_user_id"),
         [
@@ -421,6 +441,25 @@ class TestValidateAppToken:
         reloaded_token = sqlite_session.get(ResourceAccessToken, access_token.id)
         assert reloaded_token is not None
         assert reloaded_token.last_used_at is not None
+
+        sqlite_session.add(
+            ResourcePolicyExtend(
+                tenant_id=tenant.id,
+                app_id=app_model.id,
+                mode="selected",
+                state="active",
+                revision=1,
+                updated_by=account.id,
+            )
+        )
+        sqlite_session.commit()
+        with (
+            app.test_request_context("/", headers={"Authorization": f"Bearer {access_token.token}"}),
+            monkeypatch.context() as request_patch,
+        ):
+            request_patch.setattr(wraps_module.db, "session", _session_proxy(sqlite_session))
+            with pytest.raises(Forbidden):
+                protected_view()
 
     @pytest.mark.parametrize("sqlite_session", [(App,)], indirect=True)
     def test_app_not_found_raises_forbidden(

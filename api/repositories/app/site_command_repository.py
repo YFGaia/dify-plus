@@ -11,6 +11,7 @@ from models.app_console_visibility import console_visible_condition
 from models.enums import AppStatus
 from models.model import App, IconType, Site
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
+from repositories.resource_access_extend import app_is_restricted
 from services.app_site_service import (
     AppSiteAppNotFoundError,
     AppSiteChanges,
@@ -99,6 +100,8 @@ class AppSiteCommandRepository(AppSiteStore):
             .with_for_update()
         )
         if site is not None:
+            if app_is_restricted(session, tenant_id=workspace_id, app_id=app_id):
+                raise AppSiteAppNotFoundError
             return site
 
         app_exists = session.scalar(select(App.id).where(*_console_app_conditions(workspace_id, app_id)).limit(1))

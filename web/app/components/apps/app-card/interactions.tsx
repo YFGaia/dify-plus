@@ -109,6 +109,8 @@ function AppCardOperationsMenuItems({
   )
   const needsPublishBeforeExplore = requiresPublishedWorkflowInExplore(app) && !app.workflow?.id
   const shouldShowOpenInExploreOption =
+    (!hasPermission(app.permission_keys, 'plus.restricted') ||
+      hasPermission(app.permission_keys, 'plus.use')) &&
     !app.has_draft_trigger &&
     app.access_mode !== AccessMode.EXTERNAL_MEMBERS &&
     (needsPublishBeforeExplore ||
@@ -362,12 +364,14 @@ export function AppCardInteractions({
 
   const isWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
   const { adminExtend, tenantExtend } = useExtendPermissions()
-  const canSyncApp = isWorkspaceManager && adminExtend && tenantExtend && isSynced !== undefined
+  const restricted = hasPermission(app.permission_keys, 'plus.restricted')
+  const canSyncApp =
+    !restricted && isWorkspaceManager && adminExtend && tenantExtend && isSynced !== undefined
   const shouldShowEditOption = appACLCapabilities.canEdit
-  const shouldShowDuplicateOption = canCreateApp
+  const shouldShowDuplicateOption = !restricted && canCreateApp
   const shouldShowExportOption = appACLCapabilities.canImportExportDSL
   const shouldShowSwitchOption =
-    appACLCapabilities.canEdit && (app.mode === 'completion' || app.mode === 'chat')
+    !restricted && appACLCapabilities.canEdit && (app.mode === 'completion' || app.mode === 'chat')
   const shouldShowAccessConfigOption = appACLCapabilities.canAccessConfig
   const shouldShowDeleteOption = appACLCapabilities.canDelete
   const shouldShowOperationsMenu =

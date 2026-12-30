@@ -49,6 +49,8 @@ export type SyncDraftOptions = {
 export type WorkflowAccessControl = {
   canEdit: boolean
   canRun: boolean
+  canReadLogs?: boolean
+  canUseTriggers?: boolean
   canImportExportDSL: boolean
   canReleaseAndVersion: boolean
 }

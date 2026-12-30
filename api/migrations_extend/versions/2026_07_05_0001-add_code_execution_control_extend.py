@@ -4,7 +4,7 @@ Revision ID: 015_code_execution_control
 Revises: 014_message_context_extend
 Create Date: 2026-07-05
 
-code 节点 sandbox-full 授权邮箱名单（openspec change p5-admin-decommission）。
+code 节点 sandbox-full 授权邮箱名单。
 DB 为 source of truth，redis 键 control_mail 是投影缓存，
 写入方为 services.system_manage_extend.CodeExecutionControlService。
 """

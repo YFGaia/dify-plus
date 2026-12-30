@@ -11,6 +11,7 @@ from sqlalchemy.pool import QueuePool
 
 from models.enums import AppTriggerStatus, AppTriggerType
 from models.model import App, AppMode
+from models.resource_access_extend import ResourcePolicyExtend
 from models.trigger import AppTrigger, WorkflowWebhookTrigger
 from models.workflow import Workflow, WorkflowDataError
 from repositories.trigger.app_repository import SQLAlchemyAppTriggerRepository
@@ -97,6 +98,33 @@ def webhook_seed(sqlite_session_factory: sessionmaker[Session]) -> WebhookSeed:
         session.flush()
         return WebhookSeed(
             tenant_id, app.id, account_id, webhook.webhook_id, workflows[0].id, workflows[1].id, trigger.id
+        )
+
+
+def test_webhook_denies_live_and_draft_context_after_activation(
+    sqlite_session_factory: sessionmaker[Session], webhook_seed: WebhookSeed
+) -> None:
+    repository = SQLAlchemyAppTriggerRepository(session_factory=sqlite_session_factory)
+    with sqlite_session_factory.begin() as session:
+        session.add(
+            ResourcePolicyExtend(
+                tenant_id=webhook_seed.tenant_id,
+                app_id=webhook_seed.app_id,
+                mode="all",
+                state="active",
+                revision=1,
+                updated_by=webhook_seed.account_id,
+            )
+        )
+    for debug in (False, True):
+        with pytest.raises(WebhookNotFoundError):
+            repository.get_webhook_context(webhook_id=webhook_seed.webhook_id, debug=debug)
+    with pytest.raises(WebhookNotFoundError):
+        repository.sync_draft_webhooks(
+            tenant_id=webhook_seed.tenant_id,
+            app_id=webhook_seed.app_id,
+            created_by=webhook_seed.account_id,
+            node_ids=["new-hook"],
         )
 
 

@@ -2,6 +2,7 @@ import datetime
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from models.resource_access_extend import ResourceBindingExtend, ResourcePolicyExtend
 from models.workflow import WorkflowRunArchiveBundle
 from repositories.workflow_run_archive_repository import WorkflowRunArchiveBundleQueryRepository
 from services.retention.workflow_run.archive_deletion_task import WorkflowRunArchiveDeletionStatus
@@ -162,3 +163,44 @@ def test_request_deletion_is_scoped_and_preserves_processing_requests(
             reloaded = session.get(WorkflowRunArchiveBundle, bundle.id)
             assert reloaded is not None
             assert reloaded.deletion_status == expected_status
+
+
+def test_download_guard_covers_whole_workspace_even_for_archived_app_ids(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    """ZIPs cannot isolate apps. Preserve metadata and deletion reads, including after an app disappears."""
+    repository = WorkflowRunArchiveBundleQueryRepository(session_factory=sqlite_session_factory)
+    with sqlite_session_factory() as session:
+        policy = ResourcePolicyExtend(
+            tenant_id="tenant", app_id="archived", mode="selected", state="shadow", revision=1, updated_by="actor"
+        )
+        session.add_all(
+            [
+                policy,
+                _bundle(tenant_id="tenant", year=2025, month=3, shard="01", bundle_id="local"),
+                _bundle(tenant_id="other", year=2025, month=3, shard="01", bundle_id="foreign"),
+            ]
+        )
+        session.commit()
+
+        def available(tenant_id: str) -> bool:
+            return bool(repository.list_for_tenant_month(tenant_id, year=2025, month=3, for_download=True))
+
+        assert available("tenant")
+        for state, mode in (("active", "selected"), ("active", "all"), ("frozen", "inherit")):
+            policy.state, policy.mode = state, mode
+            session.commit()
+            assert not available("tenant")
+            assert available("other")
+            assert repository.list_for_tenant_month("tenant", year=2025, month=3)
+        policy.state, policy.mode = "active", "inherit"
+        session.commit()
+        assert available("tenant")
+        session.delete(policy)
+        session.add(
+            ResourceBindingExtend(
+                tenant_id="tenant", app_id="archived", membership_id="member", account_id="actor", template="user"
+            )
+        )
+        session.commit()
+        assert not available("tenant")

@@ -38,6 +38,7 @@ from graphon.runtime.read_only_wrappers import ReadOnlyRuntimeStateWrapper
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.enums import CreatorUserRole, EndUserType, WorkflowTriggerStatus
 from models.model import App, AppMode, EndUser
+from models.resource_access_extend import ResourcePolicyExtend
 from models.trigger import WorkflowTriggerLog
 from models.workflow import Workflow
 from repositories.sqlalchemy_workflow_trigger_log_repository import (
@@ -448,6 +449,36 @@ def test_legacy_models_are_loaded_and_detached_before_generator_entry(
     if isinstance(user, Account):
         assert user.current_tenant_id == execution.log.tenant_id
         assert user.role == TenantAccountRole.OWNER
+
+
+def test_policy_activation_blocks_new_dispatch_and_already_claimed_trigger(
+    logs: SQLAlchemyWorkflowTriggerExecutionRepository,
+    execution: TriggerExecution,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    policy = ResourcePolicyExtend(
+        tenant_id=execution.log.tenant_id,
+        app_id=execution.log.app_id,
+        mode="all",
+        state="shadow",
+        revision=1,
+        updated_by=execution.actor.id,
+    )
+    with sqlite_session_factory.begin() as session:
+        session.add(policy)
+    assert logs.get_execution_models(execution)[0].id == execution.log.app_id
+    with sqlite_session_factory.begin() as session:
+        session.add(policy)
+        policy.state = "active"
+    with pytest.raises(WorkflowNotFoundError):
+        logs.get_execution_models(execution)
+    with pytest.raises(WorkflowNotFoundError):
+        logs.create_pending(
+            actor=execution.actor,
+            trigger_data=execution.data,
+            workflow_id=execution.workflow_id,
+            queue="workflow_sandbox",
+        )
 
 
 @pytest.mark.parametrize("broken", ["app-tenant", "workflow-app", "workflow-tenant", "tenant", "membership", "account"])

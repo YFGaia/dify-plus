@@ -25,6 +25,7 @@ from models import Message
 from models.enums import ConversationFromSource, MessageStatus, WorkflowRunTriggeredFrom
 from models.human_input import HumanInputForm, HumanInputFormRecipient, RecipientType
 from models.model import App, AppMode
+from models.resource_access_extend import ResourcePolicyExtend
 from models.workflow import WorkflowPause, WorkflowPauseReason, WorkflowRun
 from models.workflow import WorkflowType as ModelWorkflowType
 from models.workflow_account_extend import WorkflowRunAccountExtend
@@ -39,6 +40,7 @@ from repositories.sqlalchemy_api_workflow_run_repository import (
     _build_human_input_required_reason,
     _PrivateWorkflowPauseEntity,
 )
+from tests.helpers.unit.model_factories import make_app
 
 
 class _PauseStateStorage:
@@ -412,6 +414,7 @@ def test_get_pause_record_scopes_the_workflow_run_to_the_workspace(
     sqlite_session: Session,
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
+    sqlite_session.add(make_app(app_id="app-1", tenant_id="tenant-1"))
     sqlite_session.add(
         _workflow_run(
             run_id="run-1",
@@ -433,6 +436,29 @@ def test_get_pause_record_scopes_the_workflow_run_to_the_workspace(
     )
 
 
+@pytest.mark.parametrize("state", ["active", "frozen", "shadow"])
+def test_console_pause_record_withholds_restricted_application_checkpoints(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session], state: str
+) -> None:
+    run = _workflow_run(run_id="run", tenant_id="tenant-1", status=WorkflowExecutionStatus.PAUSED)
+    parent = make_app(app_id=run.app_id, tenant_id=run.tenant_id)
+    repository = DifyAPISQLAlchemyWorkflowRunRepository(session_maker=sqlite_session_factory)
+    sqlite_session.add(run)
+    sqlite_session.commit()
+    assert repository.get_pause_record(sqlite_session, workspace_id=run.tenant_id, workflow_run_id=run.id) is None
+    policy = ResourcePolicyExtend(
+        app_id=run.app_id, tenant_id=run.tenant_id, state=state, mode="all", revision=1, updated_by=run.created_by
+    )
+    sqlite_session.add_all([parent, policy])
+    sqlite_session.commit()
+    result = repository.get_pause_record(sqlite_session, workspace_id=run.tenant_id, workflow_run_id=run.id)
+    assert (result is not None) == (state == "shadow")
+    run.type = ModelWorkflowType.RAG_PIPELINE
+    run.app_id = "pipeline"
+    sqlite_session.commit()
+    assert repository.get_pause_record(sqlite_session, workspace_id=run.tenant_id, workflow_run_id=run.id) is not None
+
+
 def test_get_pause_record_returns_run_bound_checkpoint(
     sqlite_session: Session,
     sqlite_session_factory: sessionmaker[Session],
@@ -449,7 +475,9 @@ def test_get_pause_record_returns_run_bound_checkpoint(
         state_object_key="pause-state",
     )
     pause.id = "pause-1"
-    sqlite_session.add_all([workflow_run, pause])
+    sqlite_session.add_all(
+        [make_app(app_id=workflow_run.app_id, tenant_id=workflow_run.tenant_id), workflow_run, pause]
+    )
     sqlite_session.commit()
     repository = DifyAPISQLAlchemyWorkflowRunRepository(session_maker=sqlite_session_factory)
 

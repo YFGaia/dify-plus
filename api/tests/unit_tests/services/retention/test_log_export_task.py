@@ -87,7 +87,12 @@ def test_worker_records_total_rows_before_upload(
 
     log_export_storage.save_from_path.side_effect = check_upload
     ready = log_export_task.prepare_log_export_task(
-        task, tasks=tasks, storage_prefix="exports", store_csv=store_log_export_csv, write_csv=_write_csv
+        task,
+        tasks=tasks,
+        can_export=lambda: True,
+        storage_prefix="exports",
+        store_csv=store_log_export_csv,
+        write_csv=_write_csv,
     )
 
     log_export_storage.save_from_path.assert_called_once()
@@ -100,7 +105,12 @@ def test_worker_records_total_rows_before_upload(
     assert ready == current
     assert (
         log_export_task.prepare_log_export_task(
-            current, tasks=tasks, storage_prefix="exports", store_csv=store_log_export_csv, write_csv=_write_csv
+            current,
+            tasks=tasks,
+            can_export=lambda: True,
+            storage_prefix="exports",
+            store_csv=store_log_export_csv,
+            write_csv=_write_csv,
         )
         is None
     )
@@ -169,7 +179,12 @@ def test_final_renewal_error_respects_retry_policy(
     expected_error = LogExportLeaseBusyError if retryable else redis_error_type
     with pytest.raises(expected_error) as failure:
         log_export_task.prepare_log_export_task(
-            task, tasks=tasks, storage_prefix="exports", store_csv=store_log_export_csv, write_csv=_write_csv
+            task,
+            tasks=tasks,
+            can_export=lambda: True,
+            storage_prefix="exports",
+            store_csv=store_log_export_csv,
+            write_csv=_write_csv,
         )
 
     assert (failure.value.__cause__ if retryable else failure.value) is renewal_error
@@ -197,7 +212,12 @@ def test_failure_recording_error_preserves_permanent_renewal_error(
 
     with pytest.raises(AuthenticationError) as failure:
         log_export_task.prepare_log_export_task(
-            task, tasks=tasks, storage_prefix="exports", store_csv=store_log_export_csv, write_csv=_write_csv
+            task,
+            tasks=tasks,
+            can_export=lambda: True,
+            storage_prefix="exports",
+            store_csv=store_log_export_csv,
+            write_csv=_write_csv,
         )
 
     assert failure.value is renewal_error
@@ -219,7 +239,12 @@ def test_storage_failure_retries_when_recording_failed_hits_transient_redis_erro
 
     with pytest.raises(LogExportLeaseBusyError) as retry:
         log_export_task.prepare_log_export_task(
-            task, tasks=tasks, storage_prefix="exports", store_csv=store_log_export_csv, write_csv=_write_csv
+            task,
+            tasks=tasks,
+            can_export=lambda: True,
+            storage_prefix="exports",
+            store_csv=store_log_export_csv,
+            write_csv=_write_csv,
         )
 
     log_export_storage.save_from_path.assert_called_once()
@@ -320,8 +345,39 @@ def test_worker_aborts_csv_generation_early_when_heartbeat_loses_lease(
 
     with pytest.raises(LogExportLeaseBusyError, match="expired during export"):
         log_export_task.prepare_log_export_task(
-            task, tasks=tasks, storage_prefix="exports", store_csv=store_log_export_csv, write_csv=slow_write_csv
+            task,
+            tasks=tasks,
+            can_export=lambda: True,
+            storage_prefix="exports",
+            store_csv=store_log_export_csv,
+            write_csv=slow_write_csv,
         )
 
     assert rows_emitted == 2
     log_export_storage.save_from_path.assert_not_called()
+
+
+@pytest.mark.parametrize("checks", [(True, False), (True, True, False)])
+def test_policy_change_while_writing_or_uploading_never_publishes_csv(
+    log_export_redis: LogExportRedisIo, log_export_storage: LogExportStorageIo, checks: tuple[bool, ...]
+) -> None:
+    tasks = RedisLogExportTasks(
+        redis=log_export_redis.client, task_type=LogExportTask[str], export_kind=LogExportKind.CONVERSATION
+    )
+    task = LogExportTask[str].pending(tenant_id="tenant", app_id="app", requested_by="owner", filters="all")
+    tasks.save(task)
+    decisions = iter(checks)
+    ready = log_export_task.prepare_log_export_task(
+        task,
+        tasks=tasks,
+        can_export=lambda: next(decisions),
+        storage_prefix="exports",
+        store_csv=store_log_export_csv,
+        write_csv=_write_csv,
+    )
+    assert ready is None
+    current = tasks.get(tenant_id=task.tenant_id, app_id=task.app_id, task_id=task.task_id)
+    assert current is not None
+    assert current.status == LogExportStatus.FAILED
+    assert current.storage_key is None
+    assert log_export_storage.save_from_path.call_count == len(checks) - 2

@@ -11,7 +11,9 @@ from core.human_input_v2.im_integration.adapters.message_locator import MessageL
 from core.human_input_v2.shared.values import RecipientId, TenantId
 from libs.datetime_utils import naive_utc_now
 from libs.uuid_utils import uuidv7
-from models.human_input_v2 import HumanInputDelivery
+from models.human_input_v2 import HumanInputDelivery, HumanInputForm
+from models.model import App
+from repositories.resource_access_extend import app_access_filter
 
 from .delivery_repository import (
     Delivery,
@@ -127,6 +129,21 @@ class SQLAlchemyDeliveryRepository(DeliveryRepository):
     @override
     def get_delivery_by_token_hash(self, token_hash: str) -> Delivery | None:
         record = self._session.scalars(self._query().where(HumanInputDelivery.token_hash == token_hash)).one_or_none()
+        return _to_delivery(record) if record is not None else None
+
+    def get_authorized_delivery_by_token_hash(self, token_hash: str) -> Delivery | None:
+        """For external tokens require a live parent in the form's tenant and an unrestricted channel."""
+        query = (
+            self._query()
+            .join(HumanInputForm, HumanInputForm.id == HumanInputDelivery.form_id)
+            .join(App, (App.id == HumanInputForm.app_id) & (App.tenant_id == HumanInputForm.tenant_id))
+            .where(
+                HumanInputDelivery.token_hash == token_hash,
+                HumanInputDelivery.tenant_id == HumanInputForm.tenant_id,
+                app_access_filter(tenant_id=None, account_id=None, action="machine", app_id=HumanInputForm.app_id),
+            )
+        )
+        record = self._session.scalars(query).one_or_none()
         return _to_delivery(record) if record is not None else None
 
     @override

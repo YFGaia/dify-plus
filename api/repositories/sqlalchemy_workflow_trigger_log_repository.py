@@ -25,6 +25,7 @@ from models.workflow import (
     WorkflowRun,
     WorkflowType,
 )
+from repositories.resource_access_extend import app_is_restricted, machine_app_filter
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 from repositories.workflow_trigger_log_repository import WorkflowTriggerLogRepository
 from services.errors.app import WorkflowNotFoundError
@@ -290,6 +291,8 @@ class SQLAlchemyWorkflowTriggerExecutionRepository:
     def create_pending(self, *, actor: TriggerActor, trigger_data: TriggerData, workflow_id: str, queue: str) -> str:
         log = self._new_log(actor=actor, trigger_data=trigger_data, workflow_id=workflow_id, queue=queue)
         with self._session_factory.begin() as session:
+            if app_is_restricted(session, tenant_id=log.tenant_id, app_id=log.app_id):
+                raise WorkflowNotFoundError(f"App not found: {log.app_id}")
             SQLAlchemyWorkflowTriggerLogRepository(session).create(log)
             log_id = log.id
         return log_id
@@ -516,7 +519,12 @@ class SQLAlchemyWorkflowTriggerExecutionRepository:
         """
         log = execution.log
         with self._session_factory() as session:
-            app = session.scalar(select(App).where(App.id == log.app_id, App.tenant_id == log.tenant_id))
+            # Both worker implementations load here, after the queued message has been claimed.
+            app = session.scalar(
+                select(App).where(
+                    App.id == log.app_id, App.tenant_id == log.tenant_id, machine_app_filter(log.tenant_id)
+                )
+            )
             if app is None:
                 raise WorkflowNotFoundError(f"App not found: {log.app_id}")
             workflow = session.scalar(

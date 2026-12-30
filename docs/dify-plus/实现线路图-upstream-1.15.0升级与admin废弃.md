@@ -121,10 +121,10 @@ Phase 5  前台入口统一与规范化                   —— 收尾
 | # | 决策点 | 选项与建议 |
 |---|---|---|
 | D1 | **fork 额度体系 vs 上游 quota v3** | 上游 1.14+ 引入 `quota_reserve/commit/release` 两阶段配额（面向 SaaS 计费）。建议：**本次升级保持 fork 自建表体系不变**（迁移成本与语义差异大），仅把挂点跟随上游代码搬迁；将「评估挂接上游 quota 接口」列为 2.0 时代的长期项。理由：fork 是按美元金额计费+归因到个人账号，与上游按订阅套餐 credits 语义不同 |
-| D2 | **批量工作流处置** | **已定案（2026-07-05，业务方确认）：方案 A（删除功能）**。证据：生产 nginx 模板无 `/admin` location（标准部署不可达），业务方确认近 90 天无人使用；实施环境无生产库可跑 SQL，按决策门「无法访问生产库」场景升级业务方直接确认。执行：删前端批量 tab 与数据层（见 `openspec/changes/p1-batch-workflow-disposition`），Go 侧 ~2,634 行随 P5 删除，数据表冷备保留（归档说明见 `docs/dify-plus/批量工作流数据表冷备归档说明.md`） |
-| D3 | **模型供应商网关/转发代理 + 应用版本管理** | **已定案（2026-07-05，业务方确认）：无外部依赖，随 admin 整体下线**。取证方式：实施环境为开发仓库、admin 服务未部署运行（无访问日志可采），按 spec「业务访谈」路径由仓库维护者直接确认三类端点（`/gaia/proxy/*`、`/gaia/forward/proxy/*`、`GET /latest`/`GET /releases`）无 OpenAI 兼容客户端、钉钉转发、桌面客户端在用。停路由观察期与业务确认合并豁免（开发环境无外部流量），处置记录见 `openspec/changes/archive/2026-07-05-p5-admin-decommission/cutover-record.md` |
+| D2 | **批量工作流处置** | **已定案（2026-07-05，业务方确认）：方案 A（删除功能）**。证据：生产 nginx 模板无 `/admin` location（标准部署不可达），业务方确认近 90 天无人使用；实施环境无生产库可跑 SQL，按决策门「无法访问生产库」场景升级业务方直接确认。执行：删前端批量 tab 与数据层，Go 侧 ~2,634 行随 P5 删除，数据表冷备保留（归档说明见 `docs/dify-plus/批量工作流数据表冷备归档说明.md`） |
+| D3 | **模型供应商网关/转发代理 + 应用版本管理** | **已定案（2026-07-05，业务方确认）：无外部依赖，随 admin 整体下线**。取证方式：实施环境为开发仓库、admin 服务未部署运行（无访问日志可采），按 spec「业务访谈」路径由仓库维护者直接确认三类端点（`/gaia/proxy/*`、`/gaia/forward/proxy/*`、`GET /latest`/`GET /releases`）无 OpenAI 兼容客户端、钉钉转发、桌面客户端在用。停路由观察期与业务确认合并豁免（开发环境无外部流量） |
 | D4 | **探索页分类数据源** | 上游 `recommended_apps.categories`（JSON 列）vs fork 的 `recommended_category_extend` 两张表。建议：**迁移到上游原生 categories**，写一次性数据迁移脚本，删除 fork 分类表与 `database_retrieval.py` 侵入——减少一个长期侵入面 |
-| D5 | **code 节点执行控制的新写入方** | **已定案并落地（2026-07-05，P5）**：采纳「Console 管理 API 维护 redis」——新表 `code_execution_control_extend`（DB 为 source of truth）+ Console 端点写后全量重建 redis `control_mail` 投影；同时恢复 1.13.3 合并中丢失的读侧接线（`DefaultWorkflowCodeExecutor` → `check_code` → `purview`）。实现见 `openspec/changes/archive/2026-07-05-p5-admin-decommission/` |
+| D5 | **code 节点执行控制的新写入方** | **已定案并落地（2026-07-05，P5）**：采纳「Console 管理 API 维护 redis」——新表 `code_execution_control_extend`（DB 为 source of truth）+ Console 端点写后全量重建 redis `control_mail` 投影；同时恢复 1.13.3 合并中丢失的读侧接线（`DefaultWorkflowCodeExecutor` → `check_code` → `purview`）。 |
 
 ---
 

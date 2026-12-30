@@ -10,12 +10,11 @@ from uuid import UUID, uuid4
 import pytest
 from flask import Flask, got_request_exception
 from flask.testing import FlaskClient
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import Connection, delete, event, select
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 
 import controllers.console.explore.installed_app as module
-from controllers.console.app.app import AppListBaseQuery
 from enums import WebAppAccessMode
 from models import Account, App, InstalledApp, Tenant, TenantAccountJoin
 from models.account import TenantAccountRole
@@ -23,7 +22,7 @@ from models.model import AppMode, AppModelConfig, IconType
 from models.workflow import Workflow, WorkflowKind, WorkflowType
 from repositories.installed_app_repository import SQLAlchemyInstalledAppRepository
 from repositories.workspace.workspace_repository import WorkspaceRepository
-from services.entities.app_list_entities import AppListSortBy
+from services.entities.app_list_entities import AppListMode, AppListSortBy
 from services.installed_app_access_service import InstalledAppAccessService
 from services.installed_app_service import (
     InstalledAppCursor,
@@ -545,7 +544,8 @@ def test_list_rejects_invalid_mode_before_opening_sessions(management: _Manageme
     assert errors[0]["loc"] == ["mode"]
     assert errors[0]["type"] == "literal_error"
     with pytest.raises(ValidationError) as studio_error:
-        AppListBaseQuery.model_validate({"mode": mode})
+        # Studio normalizes invalid query input, but the shared literal still defines the documented modes.
+        TypeAdapter(AppListMode).validate_python(mode)
     assert errors[0]["msg"] == studio_error.value.errors()[0]["msg"]
     assert management.sessions == []
 

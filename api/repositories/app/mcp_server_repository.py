@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from models.app_console_visibility import console_visible_condition
 from models.enums import AppStatus
 from models.model import App, AppMCPServer
+from repositories.resource_access_extend import app_is_restricted
 from services.app.mcp_server_service import (
     AppMCPServerAlreadyExistsError,
     AppMCPServerDraft,
@@ -57,6 +58,9 @@ class AppMCPServerRepository(AppMCPServerStore):
     def insert_server(self, *, workspace_id: str, app_id: str, draft: AppMCPServerDraft) -> AppMCPServerRecord:
         try:
             with self._session_factory.begin() as session:
+                session.scalar(select(App.id).where(App.id == app_id, App.tenant_id == workspace_id).with_for_update())
+                if app_is_restricted(session, tenant_id=workspace_id, app_id=app_id):
+                    raise AppMCPServerNotFoundError
                 server = AppMCPServer(
                     tenant_id=workspace_id,
                     app_id=app_id,

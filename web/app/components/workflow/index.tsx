@@ -647,7 +647,7 @@ export const Workflow = memo(
         {/* Comments use canvas coordinates and only their visible controls receive clicks. */}
         <div className="absolute inset-x-0 top-0 isolate h-0">
           {controlMode === ControlMode.Comment && isMouseOverCanvas && <CommentCursor />}
-          <WorkflowCommentLayer />
+          {resource.kind === 'app' && resource.collaborationEnabled && <WorkflowCommentLayer />}
         </div>
         <div
           inert={pointAndTalkActive}

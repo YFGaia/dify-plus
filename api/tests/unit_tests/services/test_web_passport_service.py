@@ -8,6 +8,7 @@ from services.entities.passport_entities import (
     EndUserRecord,
     WebAppGrant,
     WebAppRecord,
+    WebAppResourceAccess,
     WebPassportEndUserResolution,
     WebPassportIdentity,
     WebPassportRequest,
@@ -78,6 +79,10 @@ class PassportAuth(WebPassportAuthGateway):
         self.enabled_calls = 0
         self.auth_type_calls: list[str] = []
         self.events: list[str] = []
+
+    def resource_access(self, app_id: str, account_id: str | None) -> WebAppResourceAccess:
+        del app_id, account_id
+        return WebAppResourceAccess.INHERITED
 
     def requires_console_login(self, app_id: str) -> bool:
         assert app_id == APP.app_id

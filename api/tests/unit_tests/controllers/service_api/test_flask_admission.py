@@ -32,6 +32,7 @@ from machinery.context import AppRequestContext, ServiceApiAccountRequestContext
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
 from models.enums import ApiTokenType, EndUserType
 from models.model import ApiToken, App, AppMode, EndUser
+from models.resource_access_extend import ResourcePolicyExtend
 from models.resource_access_token import (
     ResourceAccessToken,
     ResourceAccessTokenRelation,
@@ -777,3 +778,36 @@ def test_generation_rejects_before_provisioning_user(
     assert not admission_app.logins
     with sqlite_session_factory() as session:
         assert session.scalar(select(EndUser.id)) is None
+
+
+@pytest.mark.parametrize(
+    "admission_app",
+    [(AppMode.CHAT, "app", WhereisUserArg.JSON), (AppMode.CHAT, "resource", WhereisUserArg.JSON)],
+    indirect=True,
+)
+def test_controlled_app_rejects_machine_before_owner_or_end_user_provisioning(
+    admission_app: AdmissionApp, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    """Neither token family may impersonate the owner, even when its user field is the owner's ID."""
+    with sqlite_session_factory.begin() as session:
+        session.add(
+            ResourcePolicyExtend(
+                tenant_id=admission_app.tenant_id,
+                app_id=admission_app.app_id,
+                mode="all",
+                state="active",
+                revision=1,
+                updated_by=admission_app.account_id,
+            )
+        )
+    client = admission_app.flask.test_client()
+    for route in ("account-only", "legacy-account-only", "scalar", "legacy", "app-only"):
+        response = client.post(
+            f"/{route}",
+            headers={"Authorization": f"Bearer {admission_app.token}"},
+            json={"user": admission_app.account_id},
+        )
+        assert response.status_code == 403, response.data
+    assert not admission_app.logins
+    with sqlite_session_factory() as session:
+        assert session.scalar(select(EndUser.id).where(EndUser.app_id == admission_app.app_id)) is None

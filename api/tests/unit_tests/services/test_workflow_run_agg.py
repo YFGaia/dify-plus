@@ -22,6 +22,7 @@ from core.app.entities.queue_entities import (
     QueueHumanInputFormFilledEvent,
     QueueHumanInputFormTimeoutEvent,
     QueueNodeStartedEvent,
+    QueueStopEvent,
     QueueWorkflowFailedEvent,
     QueueWorkflowPausedEvent,
     QueueWorkflowSucceededEvent,
@@ -66,6 +67,7 @@ from models.human_input import HumanInputForm
 from models.human_input_v2 import ContactSubjectType, HumanInputContactIdentity
 from models.human_input_v2 import HumanInputForm as V2HumanInputForm
 from models.model import App, AppMode
+from models.resource_access_extend import ResourcePolicyExtend
 from models.tools import WorkflowToolProvider
 from models.trigger import WorkflowTriggerLog
 from models.workflow import (
@@ -85,6 +87,7 @@ from services.workflow_run_agg import WorkflowRunAgg
 from tasks.app_generate.workflow_execute_task import resume_app_execution
 from tasks.human_input_im_card_tasks import update_human_input_im_card_task
 from tests.helpers.unit.config_override import apply_config_overrides
+from tests.helpers.unit.model_factories import make_account, make_tenant
 from tests.unit_tests.core.app.apps.pipeline.test_pipeline_runner import (
     _build_app_generate_entity,
     _build_runner,
@@ -376,6 +379,17 @@ def make_workflow_runner(
     )
     user = Account(name="Workflow Tester", email=f"{user_id}@example.com")
     user.id = user_id
+    with Session(sqlite_engine) as session, session.begin():
+        session.add(
+            App(
+                id=app_id,
+                tenant_id=tenant_id,
+                name="Workflow",
+                mode=AppMode.WORKFLOW,
+                enable_site=True,
+                enable_api=True,
+            )
+        )
     queue = WorkflowAppQueueManager(entity.task_id, user_id, entity.invoke_from, AppMode.WORKFLOW)
     workflow_repository = SQLAlchemyWorkflowExecutionRepository(
         sqlite_engine,
@@ -449,6 +463,74 @@ def _submit_legacy_form(form_id: str, answer: str) -> None:
 
 
 class TestWorkflowRunAggCases:
+    @staticmethod
+    @pytest.mark.usefixtures("_local_storage")
+    def test_revocation_stops_before_next_node_and_records_terminal_status(sqlite_engine: Engine) -> None:
+        for resume in (False, True):
+            TestWorkflowRunAggCases._check_revocation(sqlite_engine, resume=resume)
+
+    @staticmethod
+    def _check_revocation(sqlite_engine: Engine, *, resume: bool) -> None:
+        runner, runs, nodes = make_workflow_runner(sqlite_engine, human_input=True)
+        entity = runner.application_generate_entity
+        tenant_id, app_id = entity.app_config.tenant_id, entity.app_config.app_id
+        config = PauseStateLayerConfig(sqlite_engine, entity.user_id)
+        with Session(sqlite_engine) as session, session.begin():
+            session.add(make_tenant(tenant_id=tenant_id))
+            session.add(make_account(account_id=entity.user_id, email=f"{entity.user_id}@example.com"))
+            session.add(
+                TenantAccountJoin(
+                    tenant_id=tenant_id, account_id=entity.user_id, role=TenantAccountRole.EDITOR, current=True
+                )
+            )
+            session.add(
+                ResourcePolicyExtend(
+                    tenant_id=tenant_id,
+                    app_id=app_id,
+                    mode="all",
+                    state="active",
+                    revision=1,
+                    updated_by=entity.user_id,
+                )
+            )
+
+        def revoke() -> None:
+            with Session(sqlite_engine) as session, session.begin():
+                session.get_one(ResourcePolicyExtend, (tenant_id, app_id)).state = "frozen"
+
+        started: list[str] = []
+
+        class RevokeAfterDispatch(Layer):
+            @override
+            def on_node_run_start(self, node: Node[BaseNodeData]) -> None:
+                started.append(node.id)
+                revoke()
+
+        if resume:
+            WorkflowRunAgg.run(runner, config, runs, nodes)
+            assert isinstance(
+                [message.event for message in runner._queue_manager.listen()][-1], QueueWorkflowPausedEvent
+            )
+            with Session(sqlite_engine) as session:
+                checkpoint = _load_checkpoint(session, entity)
+                form_id = session.scalars(select(HumanInputForm.id)).one()
+            _submit_legacy_form(form_id, "approved")
+            runner = _successor_runner(runner, _entity_for_new_task(checkpoint), checkpoint)
+            revoke()
+
+        runner._graph_engine_layers = (RevokeAfterDispatch(),)
+        WorkflowRunAgg.run(runner, config, runs, nodes)
+        events = [message.event for message in runner._queue_manager.listen()]
+        assert isinstance(events[-1], QueueStopEvent)
+        assert events[-1].reason == "Aborted: Application access denied."
+        assert started == ([] if resume else ["start"])
+        with Session(sqlite_engine) as session:
+            run = session.get_one(WorkflowRun, entity.workflow_execution_id)
+            assert run.status == WorkflowExecutionStatus.STOPPED
+            if not resume:
+                assert session.scalar(select(HumanInputForm)) is None
+                assert session.scalar(select(WorkflowPause)) is None
+
     @staticmethod
     def test_driver_publishes_persisted_start_index_and_success(sqlite_engine: Engine) -> None:
         runner, workflow_repository, node_repository = make_workflow_runner(sqlite_engine)

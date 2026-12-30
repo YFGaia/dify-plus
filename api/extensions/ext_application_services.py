@@ -155,6 +155,7 @@ from repositories.network_access_group_repository import SQLAlchemyNetworkAccess
 from repositories.oauth.device_token_repository import SQLAlchemyOAuthDeviceTokenRepository
 from repositories.oauth_server_repository import RedisOAuthServerTokenRepository, SQLAlchemyOAuthServerRepository
 from repositories.recommended_app_catalog_repository import DatabaseRecommendedAppCatalogRepository
+from repositories.resource_policy_management_extend import ResourcePolicyManagementRepository
 from repositories.run_job_result_repository import SQLAlchemyRunResultReader
 from repositories.run_job_store import RedisRunJobStore
 from repositories.saved_message_repository import SQLAlchemySavedMessageRepository
@@ -347,6 +348,7 @@ from services.recommended_app_package_service import RecommendedAppPackageServic
 from services.recommended_app_query_service import RecommendedAppQueryService
 from services.remote_file_service import RemoteFileService
 from services.resource_access_token_service import ResourceAccessTokenService
+from services.resource_policy_management_extend import ResourcePolicyManagement
 from services.retention.agent.log_export_csv import AgentLogCsvWriter
 from services.retention.conversation.log_export_csv import ConversationLogCsvWriter
 from services.retention.log_export_command import LogExportCommandService
@@ -486,6 +488,7 @@ class ApplicationServices:
     annotation_queries: AnnotationQuery
     annotation_reply: AnnotationReplyService
     rbac: RBACServices
+    resource_policy_management: ResourcePolicyManagement
     agent_apps: AgentAppServices
     agent_resource_collection: AgentResourceCollectionService
     workflow_agent_retirement: WorkflowAgentRetirementService
@@ -1249,6 +1252,7 @@ def build_application_services(
             disable_task=disable_annotation_reply_task.delay,
         ),
         rbac=rbac,
+        resource_policy_management=ResourcePolicyManagement(ResourcePolicyManagementRepository(database_client)),
         conversation_names=conversation_names,
         conversation_commands=conversation_commands,
         conversation_queries=conversation_queries,

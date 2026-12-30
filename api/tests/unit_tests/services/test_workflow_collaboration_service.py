@@ -18,6 +18,7 @@ from extensions.ext_redis import RedisClientWrapper
 from graphon.file import helpers as file_helpers
 from models.account import Account, Tenant
 from models.model import App, AppMode
+from models.resource_access_extend import ResourcePolicyExtend
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.workflow_collaboration_repository import WorkflowCollaborationRepository, WorkflowSessionInfo
 from services.account_avatar_service import AccountAvatarService
@@ -111,7 +112,33 @@ def _seed_requester_and_leader(repository: WorkflowCollaborationRepository) -> N
     seed_sessions(repository, [_editor("sid-leader")])
 
 
+@pytest.fixture
+def room_app(sqlite_session: Session) -> App:
+    app = _app(app_id="wf-1", tenant_id="t-1")
+    sqlite_session.add(app)
+    sqlite_session.commit()
+    return app
+
+
 class TestWorkflowCollaborationService:
+    def test_existing_sockets_stop_on_activation_or_parent_removal(
+        self, real_service: ServiceFixture, room_app: App, sqlite_session: Session
+    ) -> None:
+        service, repository, socketio = real_service
+        seed_session(repository, "sid-1")
+        policy = ResourcePolicyExtend(
+            tenant_id=room_app.tenant_id, app_id=room_app.id, mode="all", state="active", revision=1, updated_by="owner"
+        )
+        sqlite_session.add(policy)
+        sqlite_session.commit()
+        assert service.relay_collaboration_event("sid-1", {})[1] == 401
+        assert service.relay_graph_event("sid-1", {"nodes": []})[1] == 401
+        sqlite_session.delete(policy)
+        sqlite_session.delete(room_app)
+        sqlite_session.commit()
+        assert service.relay_graph_event("sid-1", {"nodes": []})[1] == 401
+        socketio.emit.assert_not_called()
+
     @pytest.mark.parametrize(
         ("edition", "plan", "enabled", "allowed"),
         [
@@ -457,6 +484,7 @@ class TestWorkflowCollaborationService:
         assert result is True
         check_access.assert_not_called()
 
+    @pytest.mark.usefixtures("room_app")
     def test_relay_collaboration_event_unauthorized(self, real_service: ServiceFixture) -> None:
         # Arrange
         collaboration_service, repository, _socketio = real_service
@@ -468,6 +496,7 @@ class TestWorkflowCollaborationService:
         # Assert
         assert result == ({"msg": "unauthorized"}, 401)
 
+    @pytest.mark.usefixtures("room_app")
     def test_relay_collaboration_event_emits_update(self, real_service: ServiceFixture) -> None:
         # Arrange
         collaboration_service, repository, socketio = real_service
@@ -487,6 +516,7 @@ class TestWorkflowCollaborationService:
             skip_sid="sid-1",
         )
 
+    @pytest.mark.usefixtures("room_app")
     def test_relay_collaboration_event_requires_event_type(self, real_service: ServiceFixture) -> None:
         collaboration_service, repository, _socketio = real_service
         seed_session(repository, "sid-1")
@@ -496,6 +526,7 @@ class TestWorkflowCollaborationService:
 
         assert result == ({"msg": "invalid event type"}, 400)
 
+    @pytest.mark.usefixtures("room_app")
     def test_relay_collaboration_event_graph_resync_request_forwards_to_active_leader(
         self, real_service: ServiceFixture
     ) -> None:
@@ -523,6 +554,7 @@ class TestWorkflowCollaborationService:
         )
         assert repository.get_current_leader("wf-1") == "sid-leader"
 
+    @pytest.mark.usefixtures("room_app")
     def test_relay_collaboration_event_graph_resync_request_reelects_when_leader_is_inactive(
         self, real_service: ServiceFixture
     ) -> None:
@@ -549,6 +581,7 @@ class TestWorkflowCollaborationService:
             to="sid-1",
         )
 
+    @pytest.mark.usefixtures("room_app")
     def test_relay_collaboration_event_graph_resync_request_returns_503_without_active_leader(
         self, real_service: ServiceFixture
     ) -> None:
@@ -580,6 +613,7 @@ class TestWorkflowCollaborationService:
             (False, None),
         ],
     )
+    @pytest.mark.usefixtures("room_app")
     def test_relay_collaboration_event_rejects_invalid_graph_view_state(
         self,
         real_service: ServiceFixture,
@@ -602,6 +636,7 @@ class TestWorkflowCollaborationService:
         assert session_info is not None
         assert "graph_active" not in session_info
 
+    @pytest.mark.usefixtures("room_app")
     def test_relay_collaboration_event_requires_sync_request_id(self, real_service: ServiceFixture) -> None:
         collaboration_service, repository, socketio = real_service
         seed_session(repository, "sid-1")
@@ -614,6 +649,7 @@ class TestWorkflowCollaborationService:
         assert result == ({"msg": "invalid sync_request"}, 400)
         socketio.call.assert_not_called()
 
+    @pytest.mark.usefixtures("room_app")
     def test_relay_collaboration_event_sync_request_forwards_to_active_leader(
         self, real_service: ServiceFixture
     ) -> None:
@@ -655,6 +691,7 @@ class TestWorkflowCollaborationService:
         )
         assert repository.get_current_leader("wf-1") == "sid-leader"
 
+    @pytest.mark.usefixtures("room_app")
     def test_relay_collaboration_event_sync_request_returns_target_failure(self, real_service: ServiceFixture) -> None:
         collaboration_service, repository, socketio = real_service
         _seed_requester_and_leader(repository)
@@ -677,6 +714,7 @@ class TestWorkflowCollaborationService:
             502,
         )
 
+    @pytest.mark.usefixtures("room_app")
     def test_relay_collaboration_event_sync_request_returns_timeout(self, real_service: ServiceFixture) -> None:
         collaboration_service, repository, socketio = real_service
         _seed_requester_and_leader(repository)
@@ -700,6 +738,7 @@ class TestWorkflowCollaborationService:
             {"success": True, "hash": "hash-2", "updatedAt": True},
         ],
     )
+    @pytest.mark.usefixtures("room_app")
     def test_relay_collaboration_event_sync_request_rejects_invalid_target_response(
         self, real_service: ServiceFixture, target_result: object
     ) -> None:
@@ -717,6 +756,7 @@ class TestWorkflowCollaborationService:
         assert result[1] == 502
 
     @pytest.mark.parametrize("requester_visible", [True, False], ids=["visible-requester", "all-hidden"])
+    @pytest.mark.usefixtures("room_app")
     def test_relay_collaboration_event_sync_request_reroutes_from_hidden_leader(
         self, real_service: ServiceFixture, requester_visible: bool
     ) -> None:
@@ -758,6 +798,7 @@ class TestWorkflowCollaborationService:
             timeout=SYNC_REQUEST_TIMEOUT_SECONDS,
         )
 
+    @pytest.mark.usefixtures("room_app")
     def test_relay_collaboration_event_graph_view_state_updates_without_broadcast(
         self, real_service: ServiceFixture
     ) -> None:
@@ -780,6 +821,7 @@ class TestWorkflowCollaborationService:
         socketio.emit.assert_not_called()
         assert repository.get_current_leader("wf-1") == "sid-other"
 
+    @pytest.mark.usefixtures("room_app")
     def test_graph_view_state_serializes_visibility_write_with_leader_demotion(
         self, real_service: ServiceFixture
     ) -> None:
@@ -820,6 +862,7 @@ class TestWorkflowCollaborationService:
         assert result == ({"msg": "graph_view_state_updated"}, 200)
         assert events == ["lock_enter", "visibility_write", "leader_demotion", "lock_exit"]
 
+    @pytest.mark.usefixtures("room_app")
     def test_relay_collaboration_event_graph_view_state_ignores_stale_update_without_demotion(
         self, real_service: ServiceFixture
     ) -> None:
@@ -844,6 +887,7 @@ class TestWorkflowCollaborationService:
         assert session_info["graph_active"] is True
         demote_leader.assert_not_called()
 
+    @pytest.mark.usefixtures("room_app")
     def test_relay_collaboration_event_graph_view_state_demotes_hidden_leader(
         self, real_service: ServiceFixture
     ) -> None:
@@ -870,6 +914,7 @@ class TestWorkflowCollaborationService:
         assert repository.get_current_leader("wf-1") == "sid-2"
         broadcast_leader_change.assert_called_once_with("wf-1", "sid-2")
 
+    @pytest.mark.usefixtures("room_app")
     def test_relay_collaboration_event_graph_view_state_keeps_leader_when_all_hidden(
         self, real_service: ServiceFixture
     ) -> None:
@@ -893,6 +938,7 @@ class TestWorkflowCollaborationService:
         assert repository.get_current_leader("wf-1") == "sid-1"
         broadcast_leader_change.assert_not_called()
 
+    @pytest.mark.usefixtures("room_app")
     def test_relay_collaboration_event_sync_request_reelects_active_leader(self, real_service: ServiceFixture) -> None:
         collaboration_service, repository, socketio = real_service
         repository.set_leader("wf-1", "sid-old")
@@ -930,6 +976,7 @@ class TestWorkflowCollaborationService:
             timeout=SYNC_REQUEST_TIMEOUT_SECONDS,
         )
 
+    @pytest.mark.usefixtures("room_app")
     def test_relay_collaboration_event_sync_request_returns_when_no_active_leader(
         self, real_service: ServiceFixture
     ) -> None:
@@ -953,6 +1000,7 @@ class TestWorkflowCollaborationService:
         assert repository.get_current_leader("wf-1") is None
         socketio.call.assert_not_called()
 
+    @pytest.mark.usefixtures("room_app")
     def test_relay_graph_event_unauthorized(self, real_service: ServiceFixture) -> None:
         # Arrange
         collaboration_service, repository, _socketio = real_service
@@ -1283,6 +1331,7 @@ class TestWorkflowCollaborationService:
         assert repository.get_current_leader("wf-1") == "sid-new"
         broadcast_leader_change.assert_called_once_with("wf-1", "sid-new")
 
+    @pytest.mark.usefixtures("room_app")
     def test_relay_graph_event_emits_update(self, real_service: ServiceFixture) -> None:
         # Arrange
         collaboration_service, repository, socketio = real_service

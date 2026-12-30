@@ -151,6 +151,34 @@ function renderPublisher({
 }
 const trigger = () => screen.getByRole('button', { name: 'workflow.common.publish' })
 const publishUpdate = () => screen.getByRole('button', { name: 'workflow.common.publishUpdate' })
+it.each(['workflow', 'advanced-chat', 'chat', 'completion'] as const)(
+  'hides the editor publisher for a restricted %s developer',
+  (mode) => {
+    renderPublisher({
+      app: {
+        mode,
+        permission_keys: ['plus.restricted', AppACLPermission.Edit, AppACLPermission.TestAndRun],
+      },
+    })
+    expect(
+      screen.queryByRole('button', { name: 'workflow.common.publish' }),
+    ).not.toBeInTheDocument()
+  },
+)
+
+it('keeps the editor publisher for a restricted member with edit and release access', () => {
+  renderPublisher({
+    app: {
+      permission_keys: [
+        'plus.restricted',
+        AppACLPermission.Edit,
+        AppACLPermission.ReleaseAndVersion,
+      ],
+    },
+  })
+  expect(trigger()).toBeVisible()
+})
+
 const environments = [
   {
     description: '',

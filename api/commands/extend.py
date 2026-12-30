@@ -54,7 +54,7 @@ def extend_db_heads():
     "code_execution_control_extend 并重建 redis control_mail 缓存。幂等可重跑。",
 )
 def migrate_code_execution_control():
-    """存量数据一次性迁移（openspec p5-admin-decommission 任务 2.6 / D-4）。
+    """存量数据一次性迁移。
 
     行为契约：
     - GVA 源表（sys_user_global_code 单/复数任一 + sys_users）不存在时 info 提示并跳过，不报错；

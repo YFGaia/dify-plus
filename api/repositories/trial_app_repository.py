@@ -12,6 +12,7 @@ from core.agent.publish_visibility import workflow_callable_active_snapshot_filt
 from models.account import Account
 from models.agent import APP_BACKED_AGENT_SOURCES, Agent, AgentConfigSnapshot, AgentScope, AgentStatus
 from models.model import AccountTrialAppRecord, App, AppMode, TrialApp
+from repositories.resource_access_extend import app_access_filter
 from services.account_errors import AccountNotFoundError
 from services.app_definition_query_service import AppDefinitionUnavailableError
 from services.recommended_app_query_service import TrialAppQuery
@@ -67,6 +68,7 @@ class TrialAppRepository(TrialAppQuery, TrialAppAccessQuery, TrialAppUsage):
             .outerjoin(App, App.id == TrialApp.app_id)
             .where(
                 TrialApp.app_id.in_(app_ids),
+                or_(App.id.is_(None), app_access_filter(tenant_id=None, account_id=None, action="machine")),
                 or_(App.id.is_(None), App.mode != AppMode.AGENT, runnable_agent_exists),
             )
         )
@@ -87,7 +89,7 @@ class TrialAppRepository(TrialAppQuery, TrialAppAccessQuery, TrialAppUsage):
                         AccountTrialAppRecord.account_id == account_id,
                     ),
                 )
-                .where(TrialApp.app_id == app_id)
+                .where(TrialApp.app_id == app_id, app_access_filter(tenant_id=None, account_id=None, action="machine"))
             ).one_or_none()
             if row is None:
                 return None
@@ -103,7 +105,13 @@ class TrialAppRepository(TrialAppQuery, TrialAppAccessQuery, TrialAppUsage):
     def generation_context(self, app: TrialAppRef, account_id: str) -> Generator[tuple[App, Account, Session]]:
         """Detach generation inputs before opening the runtime's independent write session."""
         with self._session_factory(expire_on_commit=False) as read_session:
-            app_model = read_session.scalar(select(App).where(App.id == app.app_id, App.tenant_id == app.tenant_id))
+            app_model = read_session.scalar(
+                select(App).where(
+                    App.id == app.app_id,
+                    App.tenant_id == app.tenant_id,
+                    app_access_filter(tenant_id=app.tenant_id, account_id=None, action="machine"),
+                )
+            )
             if app_model is None:
                 raise AppDefinitionUnavailableError(f"App {app.app_id} no longer exists in tenant {app.tenant_id}")
             if app_model.mode != app.app_mode:

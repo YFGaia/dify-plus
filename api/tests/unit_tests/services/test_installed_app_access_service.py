@@ -32,7 +32,10 @@ class _Store:
         self._events = events
         self._error = error
 
-    def resolve(self, *, installed_app_id: str, tenant_id: str) -> InstalledAppRef | None:
+    def resolve(
+        self, *, installed_app_id: str, tenant_id: str, account_id: str | None = None
+    ) -> InstalledAppRef | None:
+        del account_id
         self._events.append(("resolve", installed_app_id, tenant_id))
         if self._error is not None:
             raise self._error

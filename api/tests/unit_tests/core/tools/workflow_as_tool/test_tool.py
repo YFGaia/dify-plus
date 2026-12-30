@@ -31,6 +31,7 @@ from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.engine import db
 from models.enums import EndUserType
 from models.model import App, AppMode, EndUser
+from models.resource_access_extend import ResourcePolicyExtend
 from models.tools import WorkflowToolProvider
 from models.workflow import Workflow, WorkflowRun, WorkflowType
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
@@ -589,6 +590,25 @@ def test_resolve_user_from_database_returns_account(sqlite_tool_db: SqliteToolDb
     assert resolved.id == account.id
     assert resolved.current_tenant_id == tenant.id
     assert inspect(resolved).detached is True
+
+
+def test_prebuilt_tool_rechecks_policy_before_nested_execution(sqlite_tool_db: SqliteToolDb) -> None:
+    app = _persist_app(sqlite_tool_db)
+    tool = _build_tool(tenant_id=TENANT_ID, workflow_app_id=APP_ID)
+    session = sqlite_tool_db.caller_session
+    session.add(
+        ResourcePolicyExtend(
+            tenant_id=app.tenant_id,
+            app_id=app.id,
+            mode="all",
+            state="active",
+            revision=1,
+            updated_by=ACCOUNT_ID,
+        )
+    )
+    session.commit()
+    with pytest.raises(ValueError, match="app not found"):
+        list(tool._invoke(session=session, user_id=ACCOUNT_ID, tool_parameters={}))
 
 
 def test_get_workflow_and_get_app_db_branches(sqlite_tool_db: SqliteToolDb) -> None:

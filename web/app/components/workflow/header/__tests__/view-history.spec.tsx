@@ -11,6 +11,7 @@ import { createConsoleQueryWrapper, seedAppDslVersion } from '@/test/console/que
 import { createDeferred } from '@/test/deferred'
 import { createStartNode } from '../../__tests__/fixtures'
 import { renderWorkflowFlowComponent } from '../../__tests__/workflow-test-env'
+import { fullWorkflowAccessControl } from '../../hooks-store/store'
 import { ControlMode, WorkflowRunningStatus } from '../../types'
 import ScrollToSelectedNodeButton from '../scroll-to-selected-node-button'
 import ViewHistory from '../view-history'
@@ -71,6 +72,17 @@ function renderHistory(
 beforeEach(() => {
   fetchHistory.mockReset().mockResolvedValue(createHistoryResponse())
   fetchChatHistory.mockReset().mockResolvedValue(createHistoryResponse())
+})
+
+it('hides run history and never fetches it without log permission', () => {
+  renderHistory(<ViewHistory withText />, {
+    hooksStoreProps: { accessControl: { ...fullWorkflowAccessControl, canReadLogs: false } },
+  })
+  expect(
+    screen.queryByRole('button', { name: 'workflow.common.showRunHistory' }),
+  ).not.toBeInTheDocument()
+  expect(fetchHistory).not.toHaveBeenCalled()
+  expect(fetchChatHistory).not.toHaveBeenCalled()
 })
 
 it('fetches only after opening history and clears log modals when closing it', async () => {

@@ -11,6 +11,7 @@ from services.entities.account_entities import AccountAuthenticationSnapshot, Ac
 from services.entities.account_login_entities import LoginMode
 from services.entities.auth_audit_entities import LoginFailureReason
 from services.entities.authentication_entities import StoredAuthenticationToken
+from services.entities.passport_entities import WebAppResourceAccess
 from services.web_authentication_service import (
     WebAccountBannedError,
     WebAuthenticationFailedError,
@@ -136,6 +137,10 @@ class AppAccessGatewayFake:
     permission_required: bool = True
     console_required: bool = False
 
+    def resource_access(self, app_id: str, account_id: str | None) -> WebAppResourceAccess:
+        del app_id, account_id
+        return WebAppResourceAccess.INHERITED
+
     def requires_console_login(self, app_id: str) -> bool:
         assert app_id == "app-1"
         return self.console_required
@@ -167,8 +172,9 @@ class AppSessionGatewayFake:
         user_id: str | None,
         account_id: str | None = None,
         require_account: bool = False,
+        resource_account_id: str | None = None,
     ) -> bool:
-        del app_code, user_id, account_id, require_account
+        del app_code, user_id, account_id, require_account, resource_account_id
         return self.valid and token == "valid-passport"
 
 

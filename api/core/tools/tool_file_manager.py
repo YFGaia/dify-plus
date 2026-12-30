@@ -25,6 +25,7 @@ from graphon.file import File, FileTransferMethod, get_file_type_by_mime_type
 from graphon.file.tool_file_parser import set_tool_file_manager_factory
 from models.model import MessageFile
 from models.tools import ToolFile
+from repositories.file.resource_access_extend import public_file_allowed
 
 logger = logging.getLogger(__name__)
 
@@ -239,7 +240,7 @@ class ToolFileManager:
 
     def get_file_generator_by_tool_file_id(self, tool_file_id: str) -> tuple[Generator | None, File | None]:
         """
-        get file binary
+        Stream a tool file only if no restricted application owns it. Refuse before storage access.
 
         :param tool_file_id: the id of the tool file
 
@@ -247,7 +248,9 @@ class ToolFileManager:
         """
         with session_factory.create_session() as session:
             tool_file: ToolFile | None = session.scalar(
-                select(ToolFile).where(ToolFile.id == tool_file_id, ToolFile.agent_run_id.is_(None)).limit(1)
+                select(ToolFile)
+                .where(ToolFile.id == tool_file_id, ToolFile.agent_run_id.is_(None), public_file_allowed(ToolFile))
+                .limit(1)
             )
 
         if not tool_file:

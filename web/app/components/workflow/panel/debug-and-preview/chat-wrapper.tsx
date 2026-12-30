@@ -17,6 +17,7 @@ import { workflowAppIdentityAtom } from '@/app/components/workflow/editor-resour
 import { EVENT_WORKFLOW_STOP } from '@/app/components/workflow/variable-inspect/types'
 import { useEventEmitterSubscription } from '@/context/event-emitter'
 import { consoleClient, consoleQuery } from '@/service/console'
+import { useHooksStore } from '../../hooks-store/store'
 import { useStore, useWorkflowStore } from '../../store/workflow'
 import { BlockEnum, WorkflowRunningStatus } from '../../types'
 import { TestConnectionSetup } from '../test-connections'
@@ -59,6 +60,7 @@ const ChatWrapper = ({
     consoleQuery.apps.byAppId.chatMessages.byTaskId.stop.post.mutationOptions(),
   )
   const workflowStore = useWorkflowStore()
+  const canReadLogs = useHooksStore((s) => s.accessControl.canReadLogs !== false)
   const setMessageLogItem = useStore((state) => state.setMessageLogItem)
   const warning = useStore((s) => s.checklistItems[0])
   const inputs = useStore((s) => s.inputs)
@@ -281,7 +283,7 @@ const ChatWrapper = ({
           }
           noSpacing
           suggestedQuestions={suggestedQuestions}
-          onOpenLog={setMessageLogItem}
+          onOpenLog={canReadLogs ? setMessageLogItem : undefined}
           canOpenLog={canOpenWorkflowRunLog}
           chatAnswerContainerInner="pe-2!"
           switchSibling={doSwitchSibling}

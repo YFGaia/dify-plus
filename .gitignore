@@ -41,7 +41,6 @@ MANIFEST
 .cursor
 .gemini
 .github
-openspec
 
 # Installer logs
 pip-log.txt

@@ -46,6 +46,7 @@ RECENT_APP_MODES: tuple[RecentAppMode, ...] = (
 
 
 class AppListBaseParams(BaseModel):
+    machine: bool = False
     page: int = Field(default=1, ge=1)
     limit: int = Field(default=20, ge=1, le=100)
     mode: AppListMode = "all"

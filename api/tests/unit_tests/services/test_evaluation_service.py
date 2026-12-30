@@ -49,6 +49,7 @@ from models.evaluation import (
     EvaluationTargetType,
 )
 from models.model import App, AppMode
+from models.resource_access_extend import ResourcePolicyExtend
 from models.snippet import CustomizedSnippet
 from models.workflow import (
     Workflow,
@@ -2386,6 +2387,33 @@ def test_start_agent_run_persists_and_dispatches_agent_snapshot(
     assert dispatched_payload["target_agent_config_snapshot_id"] == "snapshot-7"
     assert dispatched_payload["evaluation_framework"] == "ragas"
     assert _dispatched_inputs(dispatched_payload)[0]["inputs"] == {"query": "hello"}
+
+
+def test_restricted_apps_are_hidden_from_evaluator_selection_and_pinned_runs(sqlite_session: Session) -> None:
+    app, account = _persist_service_app(sqlite_session)
+    sqlite_session.add(
+        ResourcePolicyExtend(
+            tenant_id=app.tenant_id,
+            app_id=app.id,
+            mode="all",
+            state="active",
+            revision=1,
+            updated_by=account.id,
+        )
+    )
+    sqlite_session.flush()
+    assert EvaluationService.get_console_target(sqlite_session, app.tenant_id, "apps", app.id) is None
+    assert not EvaluationService.get_workflow_app_names(sqlite_session, app.tenant_id, {app.id})
+    with pytest.raises(ValueError, match="not found"):
+        EvaluationService._run_single_target(
+            session=sqlite_session,
+            tenant_id=app.tenant_id,
+            target_type="apps",
+            target_id=app.id,
+            target_workflow_version_id="pinned",
+            item=EvaluationDatasetInput(index=1, inputs={}),
+            task_id="evaluation",
+        )
 
 
 @pytest.mark.usefixtures("evaluation_hit_testing")

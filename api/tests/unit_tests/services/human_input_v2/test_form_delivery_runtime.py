@@ -837,7 +837,10 @@ def test_submission_during_delivery_is_rejected_until_workflow_pauses(
         HumanInputSubmissionService,
     )
     from tasks.app_generate.workflow_execute_task import resume_app_execution
+    from tests.helpers.unit.model_factories import make_app
 
+    with context.sessions.begin() as session:
+        session.add(make_app(app_id=_APP, tenant_id=_TENANT))
     provider_accept = providers[1].on_send
     enqueue_calls: list[dict[str, object]] = []
 
@@ -1401,6 +1404,7 @@ def test_reentry_does_not_retry_failed_notifications(context: Context, providers
 
 @pytest.mark.usefixtures("providers")
 @pytest.mark.parametrize("recipient", [Initiator(), OnetimeEmail(email="person@example.com")])
+@pytest.mark.usefixtures("pause_app")
 def test_pause_persistence_and_reconnect_preserve_v2_form_and_initiator_only_token(
     context: Context, monkeypatch: pytest.MonkeyPatch, recipient: Initiator | OnetimeEmail
 ) -> None:
@@ -1625,8 +1629,16 @@ def test_pause_snapshot_resolves_mixed_versions_in_checkpoint_order(
     assert set(snapshot.v2_forms) == {created.form.id}
 
 
+@pytest.fixture
+def pause_app(context: Context) -> None:
+    from tests.helpers.unit.model_factories import make_app
+
+    with context.sessions.begin() as session:
+        session.add(make_app(app_id=_APP, tenant_id=_TENANT))
+
+
 @pytest.mark.parametrize("initiator", [False, True])
-@pytest.mark.usefixtures("providers")
+@pytest.mark.usefixtures("providers", "pause_app")
 def test_console_pause_details_follow_checkpoint_with_mixed_form_versions(
     context: Context, monkeypatch: pytest.MonkeyPatch, initiator: bool
 ) -> None:
@@ -1727,6 +1739,7 @@ def test_console_pause_details_follow_checkpoint_with_mixed_form_versions(
     assert service.get_pause_details(other_workspace, workflow_run_id=_RUN) is None
 
 
+@pytest.mark.usefixtures("pause_app")
 @pytest.mark.parametrize("checkpoint", ["invalid", "missing_form"])
 def test_console_pause_details_do_not_fall_back_when_checkpoint_is_invalid(
     context: Context, monkeypatch: pytest.MonkeyPatch, checkpoint: str
@@ -1882,6 +1895,7 @@ def test_card_send_failure_does_not_change_saved_auth_or_send_an_im_link(
 def console_approval(context: Context) -> tuple[str, str]:
     import hashlib
 
+    from models.model import App, AppMode
     from repositories.human_input_v2.delivery_repository import (
         DeliveryCreateParams,
         InitiatorSnapshot,
@@ -1899,6 +1913,11 @@ def console_approval(context: Context) -> tuple[str, str]:
     assert isinstance(created, CreatedForm)
     token = "console-approval-test-token"
     with context.sessions.begin() as session:
+        session.add(
+            App(
+                id=_APP, tenant_id=_TENANT, name="IM approval", mode=AppMode.WORKFLOW, enable_api=True, enable_site=True
+            )
+        )
         SQLAlchemyDeliveryRepository(session).create_delivery(
             tenant_id=_TENANT,
             form_id=created.form.id,
@@ -2022,7 +2041,6 @@ def created_im_cards(
 ) -> CreatedIMCards:
     from core.human_input_v2.im_integration.adapters.entities import MessageAccepted
     from core.human_input_v2.im_integration.adapters.message_locator import MessageLocator
-    from models.model import App, AppMode
     from repositories.human_input_v2.delivery_repository import IMUserTargetSnapshot
     from repositories.human_input_v2.sqlalchemy_recipient_repository import SQLAlchemyRecipientRepository
     from services.human_input_v2.delivery_service import HumanInputDeliveryService, ResolvedMessageTemplate
@@ -2030,12 +2048,6 @@ def created_im_cards(
     from tasks.human_input_im_card_tasks import update_human_input_im_card_task
 
     form_id, token = console_approval
-    with context.sessions.begin() as session:
-        session.add(
-            App(
-                id=_APP, tenant_id=_TENANT, name="IM approval", mode=AppMode.WORKFLOW, enable_api=True, enable_site=True
-            )
-        )
     _add_im(context)
     adapter, _ = providers
     adapter.dynamic_card_messaging.send_card.side_effect = [
@@ -3097,6 +3109,7 @@ def web_app_approval(
     from libs.external_api import ExternalApi
     from libs.passport import PassportService
     from models.model import App, AppMode, CustomizeTokenStrategy, Site
+    from models.model_extend import AppExtend
     from models.workflow import Workflow
     from repositories.human_input_v2.delivery_repository import (
         DeliveryCreateParams,
@@ -3109,6 +3122,8 @@ def web_app_approval(
 
     end_user_id = str(uuid4())
     with context.sessions.begin() as session:
+        # This fixture exercises the anonymous WebApp passport channel.
+        session.execute(sa.insert(AppExtend).values(app_id=_APP, webapp_auth_enabled=False))
         session.add_all(
             [
                 App(

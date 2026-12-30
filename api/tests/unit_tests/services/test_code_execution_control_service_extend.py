@@ -1,4 +1,4 @@
-"""CodeExecutionControlService 写路径单测（openspec p5-admin-decommission 任务 2.7）。
+"""CodeExecutionControlService 写路径单测。
 
 db.session 与 redis_client 均为 mock：验证规范化/校验/查重逻辑与
 「DB commit 后重建缓存、redis 失败不回滚只降级 cache_synced」的失败语义。

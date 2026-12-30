@@ -9,6 +9,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from graphon.variables import VariableBase
 from machinery.context import RequestContext
 from repositories.app.console_repository import require_console_app
+from repositories.resource_access_extend import app_is_restricted
+from services.app.console_service import ConsoleAppNotFoundError
 from services.workflow.dsl_import import DslImportStore, DslImportTarget, stored_secret_ids
 from services.workflow.graph_check import ResourceCheck, credential_check
 from services.workflow.graph_diff import draft_token
@@ -23,6 +25,8 @@ class DslImportRepository(DslImportStore):
     def load_target(self, context: RequestContext, app_id: str) -> DslImportTarget:
         with self._session_factory() as session:
             app = require_console_app(session, context, app_id)
+            if app_is_restricted(session, tenant_id=context.active_workspace_id, app_id=app.id):
+                raise ConsoleAppNotFoundError("App not found")
             draft = WorkflowService.get_draft_workflow(app, session=session)
             return DslImportTarget(
                 mode=app.mode,

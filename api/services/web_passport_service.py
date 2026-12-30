@@ -13,6 +13,7 @@ from services.entities.passport_entities import (
     WebAppGrant,
     WebAppLoginClaims,
     WebAppRecord,
+    WebAppResourceAccess,
     WebPassportEndUserResolution,
     WebPassportIdentity,
     WebPassportRequest,
@@ -87,6 +88,8 @@ class WebPassportAuthGateway(Protocol):
 
     def requires_console_login(self, app_id: str) -> bool: ...
 
+    def resource_access(self, app_id: str, account_id: str | None) -> WebAppResourceAccess: ...
+
     def get_configured_access_mode(self, *, app_id: str) -> WebAppAccessMode: ...
 
     def get_access_mode(self, *, app_id: str | None, app_code: str | None) -> WebAppAccessMode: ...
@@ -155,7 +158,7 @@ class WebPassportService[T]:
             identity = self._passports.get_identity(app_id, code, end_user_id if isinstance(end_user_id, str) else None)
             if identity is None:
                 raise WebPassportNotFoundError()
-            self._validate_actor(claims, identity, user_id, login_token)
+            self._validate_actor(claims, identity, user_id, login_token, console_account_id)
         except WebPassportUnauthorizedError:
             if enabled and self._auth.get_access_mode(app_id=None, app_code=app_code) != WebAppAccessMode.PUBLIC:
                 raise WebPassportAuthenticationRequiredError() from None
@@ -166,13 +169,18 @@ class WebPassportService[T]:
         if grant is not None:
             self._auth.require_passport_user(app_id=identity.app_id, grant=grant)
             identity = replace(identity, grant=grant)
-        self._require_console_login(identity.app_id, console_account_id, identity.account_id)
+        restricted = self._require_console_login(identity.app_id, console_account_id, identity.account_id)
+        if restricted and identity.account_id is None:
+            raise WebPassportUnauthorizedError("Please sign in to this web app again.")
+        if not restricted and claims.get("token_source") == "webapp_console":
+            raise WebPassportUnauthorizedError("Please sign in to this web app again.")
         return identity
 
-    def _require_console_login(self, app_id: str, console_account_id: str | None, account_id: str | None) -> None:
+    def _require_console_login(self, app_id: str, console_account_id: str | None, account_id: str | None) -> bool:
         """After official app admission, require the Console cookie unless explicitly public.
 
         A companion Web Account must not authorize a different Console account's spending.
+        Return whether an account-bound Passport is mandatory, or deny before provisioning.
         """
         if console_account_id is None:
             if self._auth.requires_console_login(app_id):
@@ -180,15 +188,27 @@ class WebPassportService[T]:
         elif account_id is not None and account_id != console_account_id:
             raise WebPassportUnauthorizedError("Web App login belongs to another account.")
 
+        access = self._auth.resource_access(app_id, console_account_id)
+        if access == WebAppResourceAccess.DENIED:
+            raise WebPassportAccessDeniedError()
+        return access == WebAppResourceAccess.GRANTED
+
     def _validate_actor(
-        self, claims: Mapping[str, Any], identity: WebPassportIdentity[T], user_id: str | None, login_token: str | None
+        self,
+        claims: Mapping[str, Any],
+        identity: WebPassportIdentity[T],
+        user_id: str | None,
+        login_token: str | None,
+        console_account_id: str | None,
     ) -> None:
         """Require the persisted session or matching companion login before consulting Enterprise."""
         if identity.account_id is None and user_id is not None and identity.session_id != user_id:
             raise WebPassportUnauthorizedError("Authentication has expired.")
         try:
-            self._identities.validate_passport(claims, account_id=identity.account_id)
-            if identity.account_id is not None:
+            self._identities.validate_passport(
+                claims, account_id=identity.account_id, console_account_id=console_account_id
+            )
+            if identity.account_id is not None and claims.get("token_source") != "webapp_console":
                 if not login_token:
                     raise WebIdentityError("Web App Account login required.")
                 self._identities.validate_account_login(
@@ -208,7 +228,7 @@ class WebPassportService[T]:
                 raise WebPassportUnauthorizedError("webapp token expired.")
             return None if mode is None else WebAppGrant(mode, None, None)
         user_id = account_id if account_id is not None else claims.get("user_id")
-        if source not in ("webapp", "webapp_account") or not isinstance(user_id, str) or not user_id:
+        if source not in ("webapp", "webapp_account", "webapp_console") or not isinstance(user_id, str) or not user_id:
             raise WebPassportAuthenticationRequiredError()
         if not claims.get("auth_type"):
             raise WebPassportAuthenticationRequiredError("Missing auth_type in the token.")
@@ -244,12 +264,15 @@ class WebPassportService[T]:
                 if login_claims is None:
                     raise WebPassportAuthenticationRequiredError("Web app authentication required.")
                 self._require_active_web_app(app)
-                self._require_console_login(app.app_id, request.console_account_id, login_claims.account_id)
-                return self._exchange_enterprise_token(app, login_claims, auth_type)
+                restricted = self._require_console_login(
+                    app.app_id, request.console_account_id, login_claims.account_id
+                )
+                return self._exchange_enterprise_token(app, login_claims, auth_type, restricted=restricted)
 
         # Preserve legacy anonymous restoration independently of Account capability.
         # Account-linked rows are excluded by the repository, not selected by user hints.
-        self._require_console_login(app.app_id, request.console_account_id, None)
+        if self._require_console_login(app.app_id, request.console_account_id, None):
+            return self._issue_bound_passport(app, request.console_account_id)
         end_user = self._resolve_standard_user(app, request.user_session_id)
         token = self._tokens.issue(
             {
@@ -274,7 +297,7 @@ class WebPassportService[T]:
         app, claims = self.authorize_account(
             app_code=app_code, access_token=access_token, console_account_id=console_account_id
         )
-        return self._exchange_account_token(app, claims)
+        return self._issue_bound_passport(app, claims.account_id, expires_at=claims.exp, internal=True, companion=True)
 
     def authorize_account(
         self, *, app_code: str, access_token: str, console_account_id: str | None = None
@@ -313,31 +336,6 @@ class WebPassportService[T]:
         except WebIdentityError as exc:
             raise WebPassportUnauthorizedError(str(exc)) from exc
 
-    def _exchange_account_token(self, app: WebAppRecord, claims: WebAppLoginClaims) -> WebPassportResult:
-        assert claims.account_id is not None
-        assert claims.exp is not None
-        resolution = self._passports.resolve_account_end_user(app, claims.account_id)
-        self._require_active_resolution(resolution)
-        if resolution.end_user is None:
-            raise WebPassportNotFoundError()
-        now = self._now()
-        expires_at = min(claims.exp, int((now + timedelta(minutes=self._access_token_expire_minutes)).timestamp()))
-        return WebPassportResult(
-            access_token=self._tokens.issue(
-                {
-                    "iss": app.app_id,
-                    "sub": "Web API Passport",
-                    "app_id": app.app_id,
-                    "app_code": app.app_code,
-                    "end_user_id": resolution.end_user.id,
-                    "token_source": "webapp_account",
-                    "auth_type": WebAppAuthType.INTERNAL.value,
-                    "granted_at": int(now.timestamp()),
-                    "exp": expires_at,
-                }
-            )
-        )
-
     def _resolve_standard_user(self, app: WebAppRecord, session_id: str | None) -> EndUserRecord:
         resolution = self._passports.resolve_standard_end_user(app, session_id)
         self._require_active_resolution(resolution)
@@ -345,11 +343,47 @@ class WebPassportService[T]:
             raise WebPassportNotFoundError()
         return resolution.end_user
 
+    def _issue_bound_passport(
+        self,
+        app: WebAppRecord,
+        account_id: str | None,
+        *,
+        expires_at: int | None = None,
+        internal: bool = False,
+        companion: bool = False,
+    ) -> WebPassportResult:
+        """Issue an account-bound Passport, retaining the companion requirement of Web Account login.
+
+        Never adopt a guest row from a caller's session hint.
+        """
+        if not account_id:
+            raise WebPassportAccessDeniedError()
+        resolution = self._passports.resolve_account_end_user(app, account_id)
+        self._require_active_resolution(resolution)
+        if resolution.end_user is None:
+            raise WebPassportNotFoundError()
+        now = self._now()
+        deadline = int((now + timedelta(minutes=self._access_token_expire_minutes)).timestamp())
+        payload: dict[str, str | int] = {
+            "iss": app.app_id,
+            "sub": "Web API Passport",
+            "app_id": app.app_id,
+            "app_code": app.app_code,
+            "end_user_id": resolution.end_user.id,
+            "token_source": "webapp_account" if companion else "webapp_console",
+            "exp": min(deadline, expires_at) if expires_at is not None else deadline,
+        }
+        if internal:
+            payload.update(auth_type=WebAppAuthType.INTERNAL.value, granted_at=int(now.timestamp()))
+        return WebPassportResult(access_token=self._tokens.issue(payload))
+
     def _exchange_enterprise_token(
         self,
         app: WebAppRecord,
         claims: WebAppLoginClaims,
         auth_type: WebAppAuthType,
+        *,
+        restricted: bool,
     ) -> WebPassportResult:
         user_auth_type = claims.auth_type
         if not user_auth_type:
@@ -364,6 +398,10 @@ class WebPassportService[T]:
             not claims.user_id or not self._auth.is_user_allowed(app_id=app.app_id, user_id=claims.user_id)
         ):
             raise WebPassportAccessDeniedError()
+        if restricted:
+            if auth_type != WebAppAuthType.INTERNAL:
+                raise WebPassportAccessDeniedError()
+            return self._issue_bound_passport(app, claims.account_id, expires_at=claims.exp, internal=True)
         resolution = self._passports.resolve_authenticated_end_user(
             app,
             end_user_id=claims.end_user_id,

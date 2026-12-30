@@ -85,6 +85,7 @@ from models.evaluation import (
 from models.model import UploadFile
 from repositories.agent.agent_evaluation_target_repository import AgentEvaluationTargetRepository
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
+from repositories.resource_access_extend import app_is_restricted, machine_app_filter
 from services.agent.evaluation_target_service import AgentEvaluationTargetService
 from services.agent.workspace_binding_store import CreatedWorkspaceBinding
 from services.errors.app import QuotaExceededError
@@ -149,7 +150,9 @@ def _evaluate_with_customized_workflow(
         raise ValueError("customized_metrics must contain 'evaluation_workflow_id' for customized evaluator")
 
     with session_factory.create_session() as session:
-        app = session.query(App).filter_by(id=workflow_id, tenant_id=tenant_id).first()
+        app = session.scalar(
+            select(App).where(App.id == workflow_id, App.tenant_id == tenant_id, machine_app_filter(tenant_id))
+        )
         if not app:
             raise ValueError(f"Evaluation workflow app {workflow_id} not found in tenant {tenant_id}")
         service_account = get_service_account_for_app(session, workflow_id, tenant_id)
@@ -173,6 +176,11 @@ def _evaluate_with_customized_workflow(
     for idx, node_run_result_mapping in enumerate(node_run_result_mapping_list):
         if cancellation_check is not None:
             cancellation_check()
+        if idx:
+            # A custom evaluator can be restricted while earlier rows are in progress.
+            with session_factory.create_session() as session:
+                if app_is_restricted(session, tenant_id=tenant_id, app_id=workflow_id):
+                    raise ValueError("Evaluation workflow app not found")
         try:
             workflow_inputs = evaluation_instance._build_workflow_inputs(
                 customized_metrics.input_fields,
@@ -1139,6 +1147,11 @@ def _resume_workflow_rows(
     lease: EvaluationRunLease,
 ) -> None:
     """Resume target execution and scoring without replaying durable row checkpoints."""
+    # Completed checkpoints bypass target invocation. Check before reusing stored node outputs.
+    if run_data.target_type == EvaluationTargetType.APPS.value and app_is_restricted(
+        session, tenant_id=run_data.tenant_id, app_id=run_data.target_id
+    ):
+        raise ValueError("Evaluation target app not found")
     checkpoint_by_index = {
         checkpoint.item_index: checkpoint
         for checkpoint in session.scalars(

@@ -59,6 +59,7 @@ from models.enums import WorkflowRunTriggeredFrom
 from models.model import App, AppMode, Conversation, EndUser, Message
 from models.workflow import Workflow, WorkflowNodeExecutionTriggeredFrom, WorkflowRun
 from repositories.end_user_connection_repository import EndUserConnectionRepository
+from repositories.resource_execution_extend import execution_allowed
 from repositories.sqlalchemy_api_workflow_run_repository import WorkflowRunNotPausedError
 from repositories.sqlalchemy_workflow_trigger_log_repository import SQLAlchemyWorkflowTriggerLogRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
@@ -72,7 +73,7 @@ from services.end_user_connections.errors import ConnectionError, ConnectionIden
 from services.file_adapters import build_file_service
 from services.human_input_v2.submission_service import HumanInputSubmissionService
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
-from services.webapp_actor_extend import admitted_webapp_actor
+from services.webapp_actor_extend import admitted_webapp_actor, verified_console_account
 from services.workflow.tool_credentials import requires_end_user_connections
 from services.workflow_execution_identity import build_workflow_execution_identity
 from services.workflow_run_account_extend import get_workflow_run_account_id
@@ -132,6 +133,7 @@ class AppExecutionParams(BaseModel):
     user: User
     args: Mapping[str, Any]
     billing: AppBillingIdentity | None = Field(default=None, repr=False)
+    web_account_id: str | None = Field(default=None, repr=False)
     connection_context: ConnectionExecutionContext | None = None
 
     invoke_from: InvokeFrom
@@ -182,6 +184,9 @@ class AppExecutionParams(BaseModel):
             tenant_id=app_model.tenant_id,
             app_mode=AppMode.value_of(app_model.mode),
             user=user_params,
+            web_account_id=verified_console_account(app_model.id, user.id)
+            if invoke_from == InvokeFrom.WEB_APP
+            else None,
             billing=billing,
             args=args,
             connection_context=connection_context,
@@ -322,6 +327,13 @@ class _AppRunner:
             or (exec_params.billing.app_token_id is not None and exec_params.invoke_from != InvokeFrom.SERVICE_API)
         ):
             raise ValueError("Billing identity does not match the admitted workflow scope.")
+        if (
+            exec_params.invoke_from == InvokeFrom.WEB_APP
+            and exec_params.web_account_id is not None
+            and exec_params.billing is not None
+            and exec_params.web_account_id != exec_params.billing.payer_account_id
+        ):
+            raise PermissionError("WebApp account mismatch.")
         if exec_params.invoke_from == InvokeFrom.SERVICE_API:
             require_service_api_end_user_workflow_access(workflow.graph_dict)
         if (
@@ -345,6 +357,17 @@ class _AppRunner:
                 workflow=workflow,
                 node_id=None,
             )
+        # A stream may stay open for minutes. Release the authorization read
+        # before calling the generator and before the first publish.
+        with self._session() as access_session:
+            if (
+                (app.id, app.tenant_id) != (exec_params.app_id, exec_params.tenant_id)
+                or (workflow.app_id, workflow.tenant_id) != (app.id, app.tenant_id)
+                or not execution_allowed(
+                    access_session, app, user, exec_params.invoke_from, web_account_id=exec_params.web_account_id
+                )
+            ):
+                raise PermissionError("Application access denied.")
         actor = None
         if (
             exec_params.app_mode == AppMode.ADVANCED_CHAT
@@ -354,7 +377,7 @@ class _AppRunner:
             account = session.get(Account, exec_params.billing.payer_account_id)
             if account is None or account.status not in {AccountStatus.ACTIVE, AccountStatus.UNINITIALIZED}:
                 raise ValueError("WebApp account is unavailable.")
-            actor = account.id
+            actor = exec_params.web_account_id or account.id
         with admitted_webapp_actor(app.id, user.id, actor):
             if exec_params.connection_context is not None:
                 validate_connection_execution(
@@ -447,7 +470,7 @@ def _publish_failed_workflow_terminal_events(exc: Exception, exec_params: AppExe
         data=WorkflowStartStreamResponse.Data(
             id=exec_params.workflow_run_id,
             workflow_id=exec_params.workflow_id,
-            inputs=exec_params.args.get("inputs", {}),
+            inputs={} if isinstance(exc, PermissionError) else exec_params.args.get("inputs", {}),
             created_at=timestamp,
             reason=WorkflowStartReason.INITIAL,
         ),
@@ -854,8 +877,29 @@ def _resume_saved_run(workflow_run_id: str, *, knowledge_retrieval: KnowledgeRet
         )
         return
 
+    # Check the original run, including workflows without personal connections,
+    # before claiming a pause, indexing its task or dispatching any side effects.
+    with session_factory() as access_session:
+        actor_id = (
+            get_workflow_run_account_id(
+                access_session,
+                workflow_run_id=workflow_run.id,
+                tenant_id=workflow_run.tenant_id,
+                app_id=workflow_run.app_id,
+            )
+            if generate_entity.invoke_from == InvokeFrom.WEB_APP
+            else None
+        )
+        denied = (
+            (workflow.app_id, workflow.tenant_id) != (app_model.id, app_model.tenant_id)
+            or (workflow_run.app_id, workflow_run.tenant_id) != (app_model.id, app_model.tenant_id)
+            or not execution_allowed(
+                access_session, app_model, user, generate_entity.invoke_from, web_account_id=actor_id
+            )
+        )
     if (
-        generate_entity.connection_context is not None
+        denied
+        or generate_entity.connection_context is not None
         or workflow_run.connection_context is not None
         or (generate_entity.invoke_from == InvokeFrom.EXPLORE and requires_end_user_connections(workflow.graph_dict))
         or (
@@ -863,6 +907,8 @@ def _resume_saved_run(workflow_run_id: str, *, knowledge_retrieval: KnowledgeRet
         )
     ):
         try:
+            if denied:
+                raise PermissionError("Application access denied.")
             if generate_entity.invoke_from == InvokeFrom.SERVICE_API:
                 require_service_api_end_user_workflow_access(workflow.graph_dict)
             if workflow_run.connection_context is not None:
@@ -903,7 +949,7 @@ def _resume_saved_run(workflow_run_id: str, *, knowledge_retrieval: KnowledgeRet
                     ),
                     repository=EndUserConnectionRepository(session_factory=session_factory),
                 )
-        except (ConnectionError, ServiceApiEndUserAuthError) as exc:
+        except (ConnectionError, ServiceApiEndUserAuthError, PermissionError) as exc:
             failed_run = workflow_run_repo.fail_workflow_pause(
                 tenant_id=workflow_run.tenant_id,
                 app_id=workflow_run.app_id,
@@ -912,9 +958,32 @@ def _resume_saved_run(workflow_run_id: str, *, knowledge_retrieval: KnowledgeRet
                 error=str(exc),
             )
             if failed_run is not None:
-                response = WorkflowResponseConverter.workflow_run_result_to_finish_response(
-                    task_id=generate_entity.task_id, workflow_run=failed_run, creator_user=user
-                )
+                if denied:
+                    # A stale subscriber may still receive this terminal event.
+                    # Do not serialize the run's partial results, files or actor.
+                    response = WorkflowFinishStreamResponse(
+                        task_id=generate_entity.task_id,
+                        workflow_run_id=workflow_run_id,
+                        data=WorkflowFinishStreamResponse.Data(
+                            id=workflow_run_id,
+                            workflow_id=workflow_run.workflow_id,
+                            status=WorkflowExecutionStatus.FAILED,
+                            outputs=None,
+                            files=[],
+                            created_by={},
+                            error=str(exc),
+                            elapsed_time=0,
+                            exceptions_count=1,
+                            total_steps=0,
+                            total_tokens=0,
+                            created_at=int(workflow_run.created_at.timestamp()),
+                            finished_at=int(naive_utc_now().timestamp()),
+                        ),
+                    )
+                else:
+                    response = WorkflowResponseConverter.workflow_run_result_to_finish_response(
+                        task_id=generate_entity.task_id, workflow_run=failed_run, creator_user=user
+                    )
                 app_mode = (
                     AppMode.ADVANCED_CHAT
                     if isinstance(generate_entity, AdvancedChatAppGenerateEntity)

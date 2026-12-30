@@ -69,11 +69,18 @@ class WebIdentityService:
         if self.resolve_webapp_account_login(decoded).account_id != account_id:
             raise WebIdentityError("Web App login belongs to another account.")
 
-    def validate_passport(self, decoded: Mapping[str, Any], *, account_id: str | None) -> None:
+    def validate_passport(
+        self, decoded: Mapping[str, Any], *, account_id: str | None, console_account_id: str | None = None
+    ) -> None:
+        """Validate source and account ownership. Only Console-bound Passports admit a Console cookie as proof."""
         if decoded.get("sub") != "Web API Passport":
             raise WebIdentityError("Invalid Passport purpose.")
         source = decoded.get("token_source")
-        if account_id is not None:
+        if source == "webapp_console":
+            if not account_id or account_id != console_account_id or not isinstance(decoded.get("exp"), int):
+                raise WebIdentityError("Console login required.")
+            self.require_account(account_id)
+        elif account_id is not None:
             if source != "webapp_account" or not isinstance(decoded.get("exp"), int):
                 raise WebIdentityError("Account Passport required.")
             self.require_account(account_id)

@@ -13,7 +13,7 @@ from typing import Any, TypedDict
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
-from sqlalchemy import delete, event, select
+from sqlalchemy import delete, event, or_, select
 from sqlalchemy.orm import Session
 
 from configs import dify_config
@@ -73,6 +73,7 @@ from models.model import App, AppMode, UploadFile
 from models.snippet import CustomizedSnippet
 from models.workflow import Workflow, WorkflowKind, WorkflowNodeExecutionTriggeredFrom, WorkflowRun, WorkflowType
 from repositories.agent.agent_evaluation_target_repository import AgentEvaluationTargetRepository
+from repositories.resource_access_extend import machine_app_filter
 from services.agent.evaluation_target_service import AgentEvaluationTargetService
 from services.app.access import can_run_app
 from services.app_generate_service import AppGenerateService
@@ -162,7 +163,12 @@ class EvaluationService:
         """Resolve a tenant-scoped target after the controller enforces its RBAC policy."""
         if target_type == EvaluationTargetType.APPS.value:
             return session.scalar(
-                select(App).where(App.id == target_id, App.tenant_id == tenant_id, App.status == "normal")
+                select(App).where(
+                    App.id == target_id,
+                    App.tenant_id == tenant_id,
+                    machine_app_filter(tenant_id),
+                    App.status == "normal",
+                )
             )
         if target_type == EvaluationTargetType.SNIPPETS.value:
             return session.scalar(
@@ -191,12 +197,18 @@ class EvaluationService:
     def get_workflow_app_names(session: Session, tenant_id: str, app_ids: set[str]) -> dict[str, str]:
         if not app_ids:
             return {}
-        apps = session.scalars(select(App).where(App.tenant_id == tenant_id, App.id.in_(app_ids))).all()
+        apps = session.scalars(
+            select(App).where(App.tenant_id == tenant_id, machine_app_filter(tenant_id), App.id.in_(app_ids))
+        ).all()
         return {app.id: app.name for app in apps}
 
     @staticmethod
     def get_published_evaluator_workflow(session: Session, tenant_id: str, app_id: str) -> Workflow | None:
-        app = session.scalar(select(App).where(App.id == app_id, App.tenant_id == tenant_id, App.status == "normal"))
+        app = session.scalar(
+            select(App).where(
+                App.id == app_id, App.tenant_id == tenant_id, machine_app_filter(tenant_id), App.status == "normal"
+            )
+        )
         if app is None:
             return None
         workflow = WorkflowService().get_published_workflow(app_model=app, session=session)
@@ -215,7 +227,9 @@ class EvaluationService:
         names: dict[tuple[str, str], str] = {}
         app_ids = ids_by_type.get(EvaluationTargetType.APPS.value, set())
         if app_ids:
-            for app in session.scalars(select(App).where(App.tenant_id == tenant_id, App.id.in_(app_ids))).all():
+            for app in session.scalars(
+                select(App).where(App.tenant_id == tenant_id, machine_app_filter(tenant_id), App.id.in_(app_ids))
+            ).all():
                 names[(EvaluationTargetType.APPS.value, app.id)] = app.name
         snippet_ids = ids_by_type.get(EvaluationTargetType.SNIPPETS.value, set())
         if snippet_ids:
@@ -536,7 +550,7 @@ class EvaluationService:
         tenant_id: str,
         customized_workflow_id: str,
     ) -> list[EvaluationConfiguration]:
-        """Return all evaluation configs that reference the given workflow as customized metrics."""
+        """Return linked configurations, hiding restricted target IDs as well as their names."""
         from sqlalchemy import select
 
         return list(
@@ -544,6 +558,10 @@ class EvaluationService:
                 select(EvaluationConfiguration).where(
                     EvaluationConfiguration.tenant_id == tenant_id,
                     EvaluationConfiguration.evaluator_app_id == customized_workflow_id,
+                    or_(
+                        EvaluationConfiguration.target_type != EvaluationTargetType.APPS,
+                        machine_app_filter(tenant_id, EvaluationConfiguration.target_id),
+                    ),
                 )
             ).all()
         )
@@ -665,6 +683,7 @@ class EvaluationService:
                     select(App).where(
                         App.id == target_id,
                         App.tenant_id == tenant_id,
+                        machine_app_filter(tenant_id),
                         App.status == "normal",
                     )
                 )
@@ -749,6 +768,7 @@ class EvaluationService:
                 select(App).where(
                     App.id == customized_metrics.evaluation_workflow_id,
                     App.tenant_id == tenant_id,
+                    machine_app_filter(tenant_id),
                     App.status == "normal",
                 )
             )
@@ -983,6 +1003,7 @@ class EvaluationService:
             select(App).where(
                 App.id == customized_metrics.evaluation_workflow_id,
                 App.tenant_id == tenant_id,
+                machine_app_filter(tenant_id),
                 App.status == "normal",
             )
         )
@@ -1044,6 +1065,7 @@ class EvaluationService:
                 select(App).where(
                     App.id == target_id,
                     App.tenant_id == tenant_id,
+                    machine_app_filter(tenant_id),
                     App.status == "normal",
                 )
             )
@@ -1333,6 +1355,7 @@ class EvaluationService:
                 select(App).where(
                     App.id == customized_metrics.evaluation_workflow_id,
                     App.tenant_id == tenant_id,
+                    machine_app_filter(tenant_id),
                     App.status == "normal",
                 )
             )
@@ -1540,6 +1563,7 @@ class EvaluationService:
             select(App).where(
                 App.id == run.target_id,
                 App.tenant_id == run.tenant_id,
+                machine_app_filter(run.tenant_id),
                 App.status == "normal",
             )
         )
@@ -2833,6 +2857,7 @@ class EvaluationService:
                 select(App).where(
                     App.id == target_id,
                     App.tenant_id == tenant_id,
+                    machine_app_filter(tenant_id),
                     App.status == "normal",
                 )
             )

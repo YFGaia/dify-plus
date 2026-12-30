@@ -101,6 +101,29 @@ describe('AppDetailLayout', () => {
     })
   })
 
+  it.each([true, false])(
+    'only renders a summary for restricted readers (publish %s)',
+    async (publish) => {
+      const detail = createAppDetail({
+        permission_keys: [
+          'plus.restricted',
+          AppACLPermission.ViewLayout,
+          ...(publish ? [AppACLPermission.ReleaseAndVersion] : []),
+        ],
+      })
+      mockAppResponse.mockResolvedValue(detail)
+      render(
+        <AppDetailLayout appId="app-1">
+          <div>App page content</div>
+        </AppDetailLayout>,
+        { cachedAppDetail: detail },
+      )
+      expect(await screen.findByRole('heading', { name: 'Demo App' })).toBeInTheDocument()
+      expect(screen.queryByText('App page content')).not.toBeInTheDocument()
+      expect(Boolean(screen.queryByRole('button'))).toBe(publish)
+    },
+  )
+
   it('unmounts personal statistics when monitor access is revoked', async () => {
     navigation.navigate('/app/app-1/user_overview_extend')
     const queryClient = createConsoleQueryClient()

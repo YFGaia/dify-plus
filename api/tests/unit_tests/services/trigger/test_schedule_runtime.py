@@ -19,6 +19,7 @@ from enums import DeploymentEdition, QuotaType
 from libs.datetime_utils import ensure_naive_utc
 from models.account import Account, TenantAccountJoin, TenantAccountRole
 from models.enums import AppTriggerStatus, AppTriggerType
+from models.resource_access_extend import ResourcePolicyExtend
 from models.trigger import AppTrigger, WorkflowSchedulePlan
 from repositories.trigger.app_repository import SQLAlchemyAppTriggerRepository
 from repositories.trigger.schedule_repository import TriggerScheduleRepository
@@ -93,6 +94,7 @@ def _plan(sessions: sessionmaker[Session], *, enabled: bool = True) -> WorkflowS
         session.add_all(
             [
                 plan,
+                make_app(tenant_id=plan.tenant_id, app_id=plan.app_id),
                 AppTrigger(
                     tenant_id=plan.tenant_id,
                     app_id=plan.app_id,
@@ -409,6 +411,25 @@ def test_execution_failure_preserves_quota_and_status_policy(
     assert [path for path, _ in billing.requests] == (
         ["/quota/reserve"] if failure == "quota" else ["/quota/reserve", "/quota/release"]
     )
+
+
+def test_queued_schedule_cannot_impersonate_owner_after_activation(
+    sqlite_session_factory: sessionmaker[Session], repository: TriggerScheduleRepository
+) -> None:
+    plan = _plan(sqlite_session_factory)
+    with sqlite_session_factory.begin() as session:
+        session.add(
+            ResourcePolicyExtend(
+                tenant_id=plan.tenant_id,
+                app_id=plan.app_id,
+                mode="all",
+                state="active",
+                revision=1,
+                updated_by=str(uuid4()),
+            )
+        )
+    with pytest.raises(ScheduleNotFoundError):
+        repository.get_for_execution(plan.id)
 
 
 def test_missing_schedule_or_membership_returns_precise_error(

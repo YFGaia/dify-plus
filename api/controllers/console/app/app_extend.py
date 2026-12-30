@@ -9,6 +9,7 @@ from controllers.common.rbac import AgentBehindApp, PlainApp, RBACCheck, RBACPer
 from controllers.common.schema import query_params_from_model, register_response_schema_models
 from controllers.console import api, console_ns
 from controllers.console.app.wraps import get_app_model
+from controllers.console.studio_access_extend import check_studio_access
 from controllers.console.wraps import (
     account_initialization_required,
     setup_required,
@@ -17,10 +18,11 @@ from extensions.ext_application_services import application_services
 from fields.app_fields_extend import InstalledSyncAppListResponse, SyncAppResponse
 from libs.helper import dump_response
 from libs.login import current_account_with_tenant, login_required
+from libs.token import is_admin_api_key_request
 from services.account_service_extend import TenantExtendService
 from services.recommended_app_service_extend import RecommendedAppService
 
-register_response_schema_models(api, InstalledSyncAppListResponse, SyncAppResponse)
+register_response_schema_models(api.default_namespace, InstalledSyncAppListResponse, SyncAppResponse)
 
 
 # ---------------- start sync app to
@@ -34,7 +36,9 @@ class InstalledSyncAppApi(Resource):
         account, tenant_id = current_account_with_tenant()
         management = application_services().installed_apps.management
         result = RecommendedAppService.installed_app_list(
-            tenant_id, visible_app_ids=lambda ids: management.visible_app_ids(user_id=account.id, app_ids=ids)
+            tenant_id,
+            account_id=None if is_admin_api_key_request(request) else account.id,
+            visible_app_ids=lambda ids: management.visible_app_ids(user_id=account.id, app_ids=ids),
         )
         return dump_response(InstalledSyncAppListResponse, result)
 
@@ -112,6 +116,7 @@ def _authorize_message_context(conversation_id: str, *, write: bool) -> tuple[st
         ],
         path_args={"app_id": app.id},
     )
+    check_studio_access(tenant_id=tenant_id, account_id=account.id, app_id=app.id, action="edit" if write else "logs")
     return tenant_id, app.id
 
 

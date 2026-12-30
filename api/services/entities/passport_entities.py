@@ -2,11 +2,20 @@
 
 from dataclasses import dataclass, field
 from datetime import datetime
+from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict
 
 from enums import WebAppAccessMode
 from services.entities.account_login_entities import LoginMode
+
+
+class WebAppResourceAccess(StrEnum):
+    """Local WebApp access never replaces publication, Enterprise login, or session ownership."""
+
+    INHERITED = "inherited"
+    GRANTED = "granted"
+    DENIED = "denied"
 
 
 @dataclass(frozen=True, slots=True)

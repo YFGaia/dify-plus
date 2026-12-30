@@ -10,6 +10,7 @@ from models.enums import AppTriggerStatus, AppTriggerType
 from models.trigger import AppTrigger, WorkflowPluginTrigger
 from repositories.trigger.subscription_repository import TriggerSubscriptionRepository
 from services.trigger.subscription_binding_service import TriggerSubscriber, TriggerSubscriptionBinding
+from tests.helpers.unit.model_factories import make_app
 
 
 @pytest.fixture
@@ -198,7 +199,7 @@ def test_subscriber_query_requires_complete_binding_scope_and_enabled_trigger(
     elif mismatch in {"disabled", "unauthorized", "rate_limited"}:
         decoy_trigger.status = AppTriggerStatus(mismatch)
     with sqlite_session_factory.begin() as session:
-        session.add_all([target, enabled, decoy])
+        session.add_all([make_app(tenant_id=tenant_id, app_id=app_id), target, enabled, decoy])
         if mismatch != "missing_trigger":
             session.add(decoy_trigger)
 
@@ -217,6 +218,7 @@ def test_subscribers_are_detached_immutable_values_and_release_connection(
     rows = [_row(tenant_id=tenant_id, app_id=str(uuid4()), binding=binding) for _ in range(2)]
     with sqlite_session_factory.begin() as session:
         session.add_all(rows)
+        session.add_all(make_app(tenant_id=tenant_id, app_id=row.app_id) for row in rows)
         session.add_all(
             _trigger(tenant_id=tenant_id, app_id=row.app_id, node_id=row.node_id, status=AppTriggerStatus.ENABLED)
             for row in rows

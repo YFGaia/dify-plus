@@ -4,7 +4,7 @@ Revision ID: 017_migrate_recommended_cats
 Revises: 016_drop_gva_admin_tables
 Create Date: 2026-07-06
 
-一次性数据迁移（DD3，openspec change `p3-merge-upstream-1-15-0`）：
+一次性数据迁移：
 把 fork 自建分类表 `recommended_category_extend` / `recommended_apps_category_join_extend`
 中的分类关系写入上游原生 `recommended_apps.categories` JSON 列
 （该列由上游迁移 `a4f2d8c9b731` 建立，1.14.2 已进库；本迁移必须在

@@ -1,5 +1,6 @@
 """Cookie-free, HMAC-signed streaming delivery for self-hosted log export CSVs."""
 
+from collections.abc import Generator
 from itertools import chain
 from uuid import UUID
 
@@ -83,6 +84,15 @@ class LogExportFileDownloadApi(Resource):
             case LogExportKind.AGENT:
                 export_service = services.agent_log_exports
 
+        def can_export() -> bool:
+            """Verify live application scope without retaining a transaction across storage reads."""
+            return services.log_export_email_repository.can_export(
+                tenant_id=workspace_id, app_id=app_id, export_kind=kind
+            )
+
+        if not can_export():
+            raise NotFound("Log export file not found.")
+
         try:
             first_chunk, stream = export_service.open_signed_csv(
                 tenant_id=workspace_id,
@@ -93,7 +103,18 @@ class LogExportFileDownloadApi(Resource):
             raise NotFound("Log export file not found.") from exc
 
         filename = f"{kind.value}-logs-{task_id_str}.csv"
-        response = Response(chain((first_chunk,), stream), mimetype="text/csv")
+
+        def authorized_chunks() -> Generator[bytes]:
+            """End a previously signed stream at the first denied chunk, releasing its storage handle."""
+            try:
+                for chunk in chain((first_chunk,), stream):
+                    if not can_export():
+                        return
+                    yield chunk
+            finally:
+                stream.close()
+
+        response = Response(authorized_chunks(), mimetype="text/csv")
         response.headers.set("Content-Disposition", "attachment", filename=filename)
         response.cache_control.no_store = True
         response.headers["X-Content-Type-Options"] = "nosniff"

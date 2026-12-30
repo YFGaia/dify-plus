@@ -12,6 +12,7 @@ from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.plugin.backwards_invocation.base import BaseBackwardsInvocation
 from models import Account, Tenant, TenantAccountJoin
 from models.model import App, AppMode, AppModelConfig, EndUser
+from models.resource_access_extend import ResourcePolicyExtend
 from models.workflow import Workflow
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.plugin.app_invocation import PluginAppInvocationService
@@ -537,6 +538,19 @@ class TestPluginAppInvocationService:
         result = self.service._get_app("app", "tenant")
         assert result.id == app_obj.id
         assert result.tenant_id == app_obj.tenant_id
+
+    def test_restricted_app_is_hidden_before_plugin_metadata_and_user_provisioning(self) -> None:
+        app = _app()
+        policy = ResourcePolicyExtend(
+            tenant_id=app.tenant_id, app_id=app.id, mode="all", state="active", revision=1, updated_by="owner"
+        )
+        self.session.add_all([app, policy])
+        self.session.commit()
+        with pytest.raises(ValueError, match="app not found"):
+            self.service.fetch_app_info(app.id, app.tenant_id)
+        with pytest.raises(ValueError, match="app not found"):
+            self.service.invoke_app(app.id, "", app.tenant_id, None, "hello", False, {}, [], self.session)
+        assert not self.end_users.calls
 
     def test_get_app_raises_when_missing(self) -> None:
         self.session.add(_app(app_id="app", tenant_id="other-tenant"))

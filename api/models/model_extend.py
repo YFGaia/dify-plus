@@ -72,6 +72,6 @@ class AppStatisticsExtend(db.Model):
     number = db.Column(db.Integer, nullable=False, default=0)
 
 
-# 注：fork 自建分类表 RecommendedCategoryExtend / RecommendedAppsCategoryJoinExtend 已退役（DD3，
-# openspec change p3-merge-upstream-1-15-0）：分类数据经 migrations_extend 017 迁入
+# 注：fork 自建分类表 RecommendedCategoryExtend / RecommendedAppsCategoryJoinExtend 已退役。
+# 分类数据经 migrations_extend 017 迁入
 # recommended_apps.categories，两表由 018 drop 迁移删除，模型类随之移除。

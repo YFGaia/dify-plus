@@ -1,4 +1,4 @@
-"""code-execution-control 端点单测（openspec p5-admin-decommission 任务 2.7）。
+"""code-execution-control 端点单测。
 
 采用与 test_extension.py 相同的模式：绕过/替身化 console 守卫的外部依赖后直接调用
 handler 方法。权限（403）分支通过真实的 `system_admin_required_extend` 装饰器覆盖

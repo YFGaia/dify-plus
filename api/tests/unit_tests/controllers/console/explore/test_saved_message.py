@@ -221,6 +221,7 @@ class TestSavedMessageListApi:
             installed_app_id=installed_app.id,
             tenant_id=_WORKSPACE_ID,
             account_id=_ACCOUNT_ID,
+            machine=False,
         )
         services.saved_messages.pagination_by_last_id.assert_not_called()
 

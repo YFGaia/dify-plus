@@ -99,6 +99,8 @@ class FakeTaskCache:
 
 
 class FakeBundleQuery:
+    blocked = False
+
     def __init__(self, records: tuple[WorkflowRunArchiveBundleRecord, ...]) -> None:
         self.records = records
 
@@ -112,8 +114,11 @@ class FakeBundleQuery:
         *,
         year: int,
         month: int,
+        for_download: bool = False,
     ) -> tuple[WorkflowRunArchiveBundleRecord, ...]:
         assert tenant_id == TENANT_ID
+        if for_download and self.blocked:
+            return ()
         return tuple(record for record in self.records if record.year == year and record.month == month)
 
 
@@ -219,7 +224,7 @@ def _parquet_bytes(records: list[dict[str, object]]) -> bytes:
     return buffer.getvalue()
 
 
-@pytest.mark.parametrize("after_upload", ["pending", "failed", "missing"])
+@pytest.mark.parametrize("after_upload", ["pending", "failed", "missing", "restricted"])
 def test_preparation_does_not_revive_archives_deleted_during_upload(
     after_upload: str, month_lease: WorkflowRunArchiveMonthLease, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -237,6 +242,9 @@ def test_preparation_does_not_revive_archives_deleted_during_upload(
 
     def upload(key: str, filename: str) -> None:
         original_upload(key, filename)
+        if after_upload == "restricted":
+            bundles.blocked = True
+            return
         bundles.records = (
             ()
             if after_upload == "missing"

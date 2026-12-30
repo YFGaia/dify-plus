@@ -17,6 +17,7 @@ import { useAtomValue } from 'jotai'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useReactFlow } from 'reactflow'
+import { getAppEditorPermissions } from '@/app/components/app/editor-permissions'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
 import { FILE_EXTS } from '@/app/components/base/prompt-editor/constants'
 import { Workflow } from '@/app/components/workflow'
@@ -35,7 +36,6 @@ import { SupportUploadFileTypes } from '@/app/components/workflow/types'
 import { permissionContextAtom } from '@/context/permission-state'
 import { consoleQuery } from '@/service/console'
 import { fetchAppWorkflowDraft } from '@/service/workflow'
-import { getAppACLCapabilities } from '@/utils/permission'
 import { useWorkflowDslExport } from '../dsl/use-workflow-dsl-export'
 import { WorkflowDslDialogs } from '../dsl/workflow-dsl-dialogs'
 import { useNodesSyncDraftByCanEdit } from '../hooks/use-nodes-sync-draft'
@@ -90,7 +90,7 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
     }),
   }))
   const permissionContext = useAtomValue(permissionContextAtom)
-  const appACLCapabilities = getAppACLCapabilities(appDetail, permissionContext)
+  const appACLCapabilities = getAppEditorPermissions(appDetail, permissionContext)
   const {
     startCursorTracking,
     stopCursorTracking,
@@ -498,6 +498,8 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
     accessControl: {
       canEdit: appACLCapabilities.canEdit,
       canRun: appACLCapabilities.canTestAndRun,
+      canReadLogs: appACLCapabilities.canReadLogs,
+      canUseTriggers: appACLCapabilities.canUseTriggers,
       canImportExportDSL: appACLCapabilities.canImportExportDSL,
       canReleaseAndVersion: appACLCapabilities.canReleaseAndVersion,
     },

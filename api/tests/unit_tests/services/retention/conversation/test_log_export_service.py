@@ -199,7 +199,9 @@ def test_prepare_export_records_only_claimed_work(
     if outcome == "busy":
         assert store.claim(task) is not None
         with pytest.raises(LogExportLeaseBusyError):
-            task_service.prepare_task(tenant_id=task.tenant_id, app_id=task.app_id, task_id=task.task_id)
+            task_service.prepare_task(
+                can_export=lambda: True, tenant_id=task.tenant_id, app_id=task.app_id, task_id=task.task_id
+            )
         log_export_storage.save_from_path.assert_not_called()
         return
     if outcome == "failed":
@@ -207,9 +209,13 @@ def test_prepare_export_records_only_claimed_work(
 
     if outcome == "failed":
         with pytest.raises(OSError, match="upload failed"):
-            task_service.prepare_task(tenant_id=task.tenant_id, app_id=task.app_id, task_id=task.task_id)
+            task_service.prepare_task(
+                can_export=lambda: True, tenant_id=task.tenant_id, app_id=task.app_id, task_id=task.task_id
+            )
     else:
-        task_service.prepare_task(tenant_id=task.tenant_id, app_id=task.app_id, task_id=task.task_id)
+        task_service.prepare_task(
+            can_export=lambda: True, tenant_id=task.tenant_id, app_id=task.app_id, task_id=task.task_id
+        )
 
     storage_key = f"conversation-log-exports/{task.tenant_id}/{task.app_id}/{task.task_id}/1.csv"
     assert log_export_storage.save_from_path.call_args.args[0] == storage_key
@@ -217,7 +223,9 @@ def test_prepare_export_records_only_claimed_work(
     assert current is not None
     assert current.status == outcome
     assert current.storage_key == (storage_key if outcome == "ready" else None)
-    task_service.prepare_task(tenant_id=task.tenant_id, app_id=task.app_id, task_id=task.task_id)
+    task_service.prepare_task(
+        can_export=lambda: True, tenant_id=task.tenant_id, app_id=task.app_id, task_id=task.task_id
+    )
     log_export_storage.save_from_path.assert_called_once()
 
 

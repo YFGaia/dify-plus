@@ -40,6 +40,8 @@ from models.human_input import (
     RecipientType,
     StandaloneWebAppRecipientPayload,
 )
+from models.model import App
+from repositories.resource_access_extend import app_access_filter
 from services.errors.human_input import FormAlreadyHandledError
 
 
@@ -643,7 +645,12 @@ class HumanInputFormSubmissionRepository:
         query = (
             select(HumanInputFormRecipient)
             .options(selectinload(HumanInputFormRecipient.form))
-            .where(HumanInputFormRecipient.access_token == form_token)
+            .join(HumanInputForm, HumanInputForm.id == HumanInputFormRecipient.form_id)
+            .join(App, (App.id == HumanInputForm.app_id) & (App.tenant_id == HumanInputForm.tenant_id))
+            .where(
+                HumanInputFormRecipient.access_token == form_token,
+                app_access_filter(tenant_id=None, account_id=None, action="machine", app_id=HumanInputForm.app_id),
+            )
         )
         with session_factory.create_session() as session:
             recipient_model = session.scalars(query).first()

@@ -14,6 +14,7 @@ from libs.datetime_utils import ensure_naive_utc
 from models.account import Account, TenantAccountJoin, TenantAccountRole
 from models.enums import AppTriggerStatus, AppTriggerType
 from models.trigger import AppTrigger, WorkflowSchedulePlan
+from repositories.resource_access_extend import app_is_restricted
 from services.account_errors import AccountNotFoundError
 from services.trigger.schedule_store import ClaimedSchedules, ScheduleExecution, TriggerSchedule
 
@@ -123,11 +124,12 @@ class TriggerScheduleRepository:
     def get_for_execution(self, schedule_id: str) -> ScheduleExecution:
         """Return a detached schedule and its tenant owner or admin account ID.
 
+        Hide restricted schedules before resolving an owner or reserving quota.
         Raise ScheduleNotFoundError or AccountNotFoundError when either is missing.
         """
         with self._session_factory() as session:
             schedule = session.get(WorkflowSchedulePlan, schedule_id)
-            if schedule is None:
+            if schedule is None or app_is_restricted(session, tenant_id=schedule.tenant_id, app_id=schedule.app_id):
                 raise ScheduleNotFoundError(f"Schedule {schedule_id} not found")
             membership = session.scalar(
                 select(TenantAccountJoin)

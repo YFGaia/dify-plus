@@ -25,6 +25,7 @@ from libs import helper
 from models.enums import EndUserType
 from models.model import App, AppMCPServer, AppMode, EndUser
 from repositories.app_scoped_end_user_repository import AppScopedEndUserRepo
+from repositories.resource_access_extend import machine_app_filter
 from services.app.mcp_server_service import AppMCPServerStatus
 from services.enterprise.base import MCPTokenError
 from services.enterprise.enterprise_service import EnterpriseService
@@ -245,7 +246,13 @@ class MCPAppApi(Resource):
             raise MCPServerNotFoundError()
 
         app = session.scalar(
-            select(App).where(App.id == mcp_server.app_id, App.tenant_id == mcp_server.tenant_id).limit(1)
+            select(App)
+            .where(
+                App.id == mcp_server.app_id,
+                App.tenant_id == mcp_server.tenant_id,
+                machine_app_filter(mcp_server.tenant_id),
+            )
+            .limit(1)
         )
         if not app:
             raise MCPServerNotFoundError()
@@ -717,7 +724,7 @@ def extract_answer_from_response(app: App, response: Any) -> str:
 def process_streaming_response(response: RateLimitGenerator) -> str:
     """Process streaming response for agent chat mode"""
     answer = ""
-    for item in response.generator:
+    for item in response:
         if isinstance(item, str) and item.startswith("data: "):
             try:
                 json_str = item[6:].strip()

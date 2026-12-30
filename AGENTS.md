@@ -6,11 +6,6 @@ Before starting backend development, read the [architecture](docs/BACKEND_ARCHIT
 
 See the [contribution guidelines](CONTRIBUTING.md#ai-assisted-contributions) for the open pull request limit and contributor exemptions.
 
-## OpenSpec
-
-- Use the [Dify OpenSpec skill](.agents/skills/dify-openspec/SKILL.md) when working on OpenSpec-covered capabilities or authoring OpenSpec changes. Use it before implementing a change to observable behavior in a covered capability.
-- Product behaviour for OpenSpec-covered capabilities lives in `openspec/specs/<capability>/`. Scoped implementation contracts live with their owning package (`api/AGENTS.md`, `web/AGENTS.md`, `packages/dify-ui/AGENTS.md`, and their linked docs/skills); do not duplicate them in `openspec/`.
-
 ## Repository Gotchas
 
 - Run backend commands through `uv run --project api <command>`.
@@ -20,7 +15,7 @@ See the [contribution guidelines](CONTRIBUTING.md#ai-assisted-contributions) for
 
 ## Dify-Plus feature boundaries
 
-- Start with [README](README.md) and the [current documentation index](docs/dify-plus/README.md). Current capability references are the frontend, backend, database and deployment guides linked there. Historical release notes and OpenSpec proposals are evidence, not the current product contract.
+- Start with [README](README.md) and the [current documentation index](docs/dify-plus/README.md). Current capability references are the frontend, backend, database and deployment guides linked there. Use historical release notes only as evidence of past releases.
 - Dify-Plus uses native Dify Console/API system management. There is no standalone GVA `admin/` service. Current management pages are `/system-manage-extend/system-integration`, `/system-manage-extend/quota-management`, and `/system-manage-extend/code-execution-control`.
 - Global system management requires the current workspace to be the database-bound instance initialization workspace and the real membership role to be `owner` or `admin`. Enforce this on the API as well as the navigation/page. Workspace names, fixed UUIDs, `CASDOOR_CONFIG_ADMIN_ACCOUNT_IDS`, Casdoor login targets and RBAC settings do not grant this permission.
 - Casdoor product scope is SSO integration: configuration, validation, automatic Discovery/JWKS verification, login callback, local session and required workspace role mapping. Do not expand current product documentation into additional Casdoor identity governance, lifecycle, avatar recovery or logout capabilities simply because related source files exist.
@@ -36,7 +31,7 @@ See the [contribution guidelines](CONTRIBUTING.md#ai-assisted-contributions) for
 - Use matching fork API images for API, workers, WebSocket, migration and secret-key initialization, and a matching fork Web image. Upstream image defaults do not contain fork extensions.
 - Execute both migration chains with one migration executor: `flask db upgrade`, then `flask extend_db upgrade`. Keep automatic migration disabled on business-service replicas. Preserve data and recovery artifacts before upgrades.
 - Configure the required `DIFY_AGENT_SERVER_SECRET_KEY`. Optional examples under `docker/envs/` are references; verify actual Compose environment wiring rather than assuming all files are loaded by the fork entry.
-- Follow the [current deployment guide](docs/dify-plus/二开部署配置与运维说明.md). Upgrade-specific evidence remains in the [runbook](openspec/changes/merge-upstream-1-17-1/runbook.md) and [execution graph](openspec/changes/merge-upstream-1-17-1/execution-graph.json). Source, tests, images, running services and production acceptance are separate forms of evidence.
+- Follow the [current deployment guide](docs/dify-plus/二开部署配置与运维说明.md). Source, tests, images, running services and production acceptance are separate forms of evidence.
 
 ## Documentation and screenshots
 

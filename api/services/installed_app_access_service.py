@@ -24,7 +24,9 @@ class InstalledAppRef:
 
 
 class InstalledAppAccessStore(Protocol):
-    def resolve(self, *, installed_app_id: str, tenant_id: str) -> InstalledAppRef | None: ...
+    def resolve(
+        self, *, installed_app_id: str, tenant_id: str, account_id: str | None = None
+    ) -> InstalledAppRef | None: ...
 
 
 class WebAppUserAccessCheck(Protocol):
@@ -53,8 +55,13 @@ class InstalledAppAccessService:
         self._get_access_modes: WebAppAccessModesQuery = get_access_modes
         self._get_user_permissions: WebAppUserPermissionsQuery = get_user_permissions
 
-    def get_access(self, *, installed_app_id: str, tenant_id: str, account_id: str) -> InstalledAppRef:
-        installed_app = self._installed_apps.resolve(installed_app_id=installed_app_id, tenant_id=tenant_id)
+    def get_access(
+        self, *, installed_app_id: str, tenant_id: str, account_id: str, machine: bool = False
+    ) -> InstalledAppRef:
+        """Admit an existing installation only after local and upstream checks. Machine callers get no user grant."""
+        installed_app = self._installed_apps.resolve(
+            installed_app_id=installed_app_id, tenant_id=tenant_id, account_id=None if machine else account_id
+        )
         if installed_app is None:
             raise InstalledAppNotFoundError("Installed app not found")
         if not self._is_user_allowed(user_id=account_id, app_id=installed_app.app_id):

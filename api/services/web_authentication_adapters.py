@@ -200,6 +200,7 @@ class PassportWebAppSessionGateway(WebAppSessionGateway):
         user_id: str | None,
         account_id: str | None = None,
         require_account: bool = False,
+        resource_account_id: str | None = None,
     ) -> bool:
         if not token:
             return False
@@ -220,12 +221,19 @@ class PassportWebAppSessionGateway(WebAppSessionGateway):
             )
             if session is None:
                 return False
-            # Incidental Account cookies must not invalidate legacy guest sessions.
-            if session.account_id is not None and session.account_id != account_id:
+            # A controlled session requires current workspace access and its original signed login source.
+            if resource_account_id is not None and session.account_id != resource_account_id:
+                return False
+            if decoded.get("token_source") == "webapp_console":
+                if require_account or not resource_account_id:
+                    return False
+            elif session.account_id is not None and session.account_id != account_id:
                 return False
             if require_account and session.account_id is None:
                 return False
-            self._identities.validate_passport(decoded, account_id=session.account_id)
+            self._identities.validate_passport(
+                decoded, account_id=session.account_id, console_account_id=resource_account_id
+            )
             if session.account_id is None and user_id is not None and session.end_user_session_id != user_id:
                 return False
             if session.account_id is not None:
@@ -239,7 +247,7 @@ class PassportWebAppSessionGateway(WebAppSessionGateway):
         expected_auth_type = resolve_web_app_auth_type(access_mode)
         source = decoded.get("token_source")
         if expected_auth_type != WebAppAuthType.PUBLIC:
-            if source not in {"webapp", "webapp_account"}:
+            if source not in {"webapp", "webapp_account", "webapp_console"}:
                 return False
             user_id = decoded.get("user_id")
             if not isinstance(user_id, str):

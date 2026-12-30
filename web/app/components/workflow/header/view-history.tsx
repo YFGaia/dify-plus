@@ -11,6 +11,7 @@ import { editorResourceAtom, isChatflowAtom } from '@/app/components/workflow/ed
 import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import { workflowRunHistoryQueryOptions } from '@/service/workflow-queries'
+import { useHooksStore } from '../hooks-store/store'
 import { useNodesInteractions } from '../hooks/use-nodes-interactions'
 import { useWorkflowInteractions } from '../hooks/use-workflow-panel-interactions'
 import { useWorkflowRun } from '../hooks/use-workflow-run'
@@ -40,10 +41,12 @@ const ViewHistory = ({ withText, onClearLogAndMessageModal }: ViewHistoryProps) 
   const { handleBackupDraft } = useWorkflowRun()
   const { closeAllInputFieldPanels } = useInputFieldPanel()
 
+  const canReadLogs = useHooksStore((s) => s.accessControl.canReadLogs !== false)
   const { data, isLoading } = useQuery({
     ...workflowRunHistoryQueryOptions(resource),
-    enabled: open,
+    enabled: canReadLogs && open,
   })
+  if (!canReadLogs) return null
 
   return (
     <Popover open={open} onOpenChange={setOpen}>

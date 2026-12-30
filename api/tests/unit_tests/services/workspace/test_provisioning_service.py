@@ -755,3 +755,36 @@ def test_activation_prepare_failure_rolls_back_membership_and_first_creation_tim
         assert owner.first_workspace_created_at is None
         assert session.scalar(select(Tenant.id)) is None
         assert session.scalar(select(TenantAccountJoin.id)) is None
+
+
+def test_managed_workspace_preserves_current_membership_and_rejects_replay(
+    gateway: tuple[WorkspaceProvisioningService, Signal],
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    service, _ = gateway
+    creation_allowed = service._policies.is_workspace_creation_allowed
+    assert isinstance(creation_allowed, Mock)
+    creation_allowed.return_value = False
+    with sqlite_session_factory.begin() as session:
+        owner = Account(name="Admin", email="creator@example.test")
+        initial = Tenant(name="Initial")
+        session.add_all([owner, initial])
+        session.flush()
+        account_id, initial_id = owner.id, initial.id
+        session.add(
+            TenantAccountJoin(tenant_id=initial_id, account_id=account_id, role=TenantAccountRole.ADMIN, current=True)
+        )
+    with pytest.raises(WorkSpaceNotAllowedCreateError):
+        service.create_owner_workspace(account_id)
+    new_id = str(uuid4())
+    workspace = service.create_managed_workspace(account_id=account_id, name="Operations", workspace_id=new_id)
+    assert workspace.id == new_id
+    with pytest.raises(WorkspaceIDConflictError):
+        service.create_managed_workspace(account_id=account_id, name="Duplicate", workspace_id=new_id)
+    with sqlite_session_factory() as session:
+        joins = session.scalars(select(TenantAccountJoin).where(TenantAccountJoin.account_id == account_id))
+        assert {item.tenant_id: (item.role, item.current) for item in joins} == {
+            initial_id: (TenantAccountRole.ADMIN, True),
+            new_id: (TenantAccountRole.OWNER, False),
+        }
+        assert session.scalar(select(func.count(Tenant.id))) == 2

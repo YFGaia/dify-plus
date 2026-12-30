@@ -1,6 +1,6 @@
 # Dify-Plus 合并 upstream 1.17.1 完整规划
 
-日期：2026-09-28。状态：**原始规划快照，已进入实施与验证阶段**。本文中的“尚未实施”、旧工作区状态和节点进度均为编写时记录；当前源码合并状态、证据和阻塞项以[执行图](../../openspec/changes/merge-upstream-1-17-1/execution-graph.md)及[执行任务清单](../../openspec/changes/merge-upstream-1-17-1/tasks.md)为准。目标：[官方 Dify 1.17.1](https://github.com/langgenius/dify/releases/tag/1.17.1)。
+日期：2026-09-28。状态：**原始规划快照，已进入实施与验证阶段**。本文中的“尚未实施”、旧工作区状态和节点进度均为编写时记录；当时的源码合并状态、证据和阻塞项以[执行图](https://github.com/YFGaia/dify-plus/blob/1.21.1-plus.2/openspec/changes/merge-upstream-1-17-1/execution-graph.md)及[执行任务清单](https://github.com/YFGaia/dify-plus/blob/1.21.1-plus.2/openspec/changes/merge-upstream-1-17-1/tasks.md)为准。目标：[官方 Dify 1.17.1](https://github.com/langgenius/dify/releases/tag/1.17.1)。
 
 ## 1. 建议与交付边界
 
@@ -10,17 +10,17 @@
 
 | 材料 | 用途 |
 |---|---|
-| [执行图与逐节点操作](../../openspec/changes/merge-upstream-1-17-1/execution-graph.md) | 从 A00 按依赖执行，含 Mermaid、负责人、命令和完成门槛 |
-| [机器可读 DAG](../../openspec/changes/merge-upstream-1-17-1/execution-graph.json) | 唯一节点 ID/依赖/状态来源，可交给后续执行者继续工作 |
-| [设计与决策](../../openspec/changes/merge-upstream-1-17-1/design.md) | 跨层契约、合并策略、已知债务与风险 |
-| [OpenSpec 任务清单](../../openspec/changes/merge-upstream-1-17-1/tasks.md) | 逐项核验与进度记录；未勾选代表尚未执行 |
-| [业务验收矩阵](../../openspec/changes/merge-upstream-1-17-1/verification-matrix.md) | 账号/登录、WebApp、计费、知识库、管理页、恢复等可观察标准 |
-| [环境升级与回滚手册](../../openspec/changes/merge-upstream-1-17-1/runbook.md) | 环境参数表、单一双迁移入口、向量分支、停写与恢复顺序 |
-| [完整 proposal](../../openspec/changes/merge-upstream-1-17-1/proposal.md) | 变更范围与四项 OpenSpec capability |
-| [后端分析](../../openspec/changes/merge-upstream-1-17-1/research/backend-analysis.md) | 十项 fork 挂点、17 迁移、注册/OAuth/计费断链 |
-| [前端分析](../../openspec/changes/merge-upstream-1-17-1/research/frontend-analysis.md) | 新 transport、卡片/导航迁移、API key、P6 过时项 |
-| [部署分析](../../openspec/changes/merge-upstream-1-17-1/research/deployment-analysis.md) | Compose/镜像/env/Agent/SSRF/Weaviate 对照 |
-| [冲突所有权表](../../openspec/changes/merge-upstream-1-17-1/research/conflict-ownership.tsv) | 91 个预测冲突逐路径分配解决节点与验收节点 |
+| [执行图与逐节点操作](https://github.com/YFGaia/dify-plus/blob/1.21.1-plus.2/openspec/changes/merge-upstream-1-17-1/execution-graph.md) | 从 A00 按依赖执行，含 Mermaid、负责人、命令和完成门槛 |
+| [机器可读 DAG](https://github.com/YFGaia/dify-plus/blob/1.21.1-plus.2/openspec/changes/merge-upstream-1-17-1/execution-graph.json) | 唯一节点 ID/依赖/状态来源，可交给后续执行者继续工作 |
+| [设计与决策](https://github.com/YFGaia/dify-plus/blob/1.21.1-plus.2/openspec/changes/merge-upstream-1-17-1/design.md) | 跨层契约、合并策略、已知债务与风险 |
+| [历史任务清单](https://github.com/YFGaia/dify-plus/blob/1.21.1-plus.2/openspec/changes/merge-upstream-1-17-1/tasks.md) | 逐项核验与进度记录；未勾选代表尚未执行 |
+| [业务验收矩阵](https://github.com/YFGaia/dify-plus/blob/1.21.1-plus.2/openspec/changes/merge-upstream-1-17-1/verification-matrix.md) | 账号/登录、WebApp、计费、知识库、管理页、恢复等可观察标准 |
+| [环境升级与回滚手册](https://github.com/YFGaia/dify-plus/blob/1.21.1-plus.2/openspec/changes/merge-upstream-1-17-1/runbook.md) | 环境参数表、单一双迁移入口、向量分支、停写与恢复顺序 |
+| [完整 proposal](https://github.com/YFGaia/dify-plus/blob/1.21.1-plus.2/openspec/changes/merge-upstream-1-17-1/proposal.md) | 变更范围与四项能力 |
+| [后端分析](https://github.com/YFGaia/dify-plus/blob/1.21.1-plus.2/openspec/changes/merge-upstream-1-17-1/research/backend-analysis.md) | 十项 fork 挂点、17 迁移、注册/OAuth/计费断链 |
+| [前端分析](https://github.com/YFGaia/dify-plus/blob/1.21.1-plus.2/openspec/changes/merge-upstream-1-17-1/research/frontend-analysis.md) | 新 transport、卡片/导航迁移、API key、P6 过时项 |
+| [部署分析](https://github.com/YFGaia/dify-plus/blob/1.21.1-plus.2/openspec/changes/merge-upstream-1-17-1/research/deployment-analysis.md) | Compose/镜像/env/Agent/SSRF/Weaviate 对照 |
+| [冲突所有权表](https://github.com/YFGaia/dify-plus/blob/1.21.1-plus.2/openspec/changes/merge-upstream-1-17-1/research/conflict-ownership.tsv) | 91 个预测冲突逐路径分配解决节点与验收节点 |
 
 ## 2. 已确认的源码事实
 
@@ -37,7 +37,7 @@
 | DB 新增主链迁移 | **17 项**，目标主 head `c3f1a9b2e6d4` |
 | fork 扩展链 | 目标 head `019_webapp_auth_switch` |
 
-统计使用 Git 2.53.0、50% rename detection、renameLimit=10000。上游 fetch 与 merge-tree 在临时 bare 对象库中进行，没有改变工作区或主仓分支。完整清单见 [source-inventory.json](../../openspec/changes/merge-upstream-1-17-1/research/source-inventory.json)、[upstream-files.tsv](../../openspec/changes/merge-upstream-1-17-1/research/upstream-files.tsv)、[fork-files.tsv](../../openspec/changes/merge-upstream-1-17-1/research/fork-files.tsv)、[merge-tree 原始输出](../../openspec/changes/merge-upstream-1-17-1/research/merge-tree.txt)。HEAD 或目标变化后须重算，不能把本次预测当未来实际结果。
+统计使用 Git 2.53.0、50% rename detection、renameLimit=10000。上游 fetch 与 merge-tree 在临时 bare 对象库中进行，没有改变工作区或主仓分支。完整清单见 [source-inventory.json](https://github.com/YFGaia/dify-plus/blob/1.21.1-plus.2/openspec/changes/merge-upstream-1-17-1/research/source-inventory.json)、[upstream-files.tsv](https://github.com/YFGaia/dify-plus/blob/1.21.1-plus.2/openspec/changes/merge-upstream-1-17-1/research/upstream-files.tsv)、[fork-files.tsv](https://github.com/YFGaia/dify-plus/blob/1.21.1-plus.2/openspec/changes/merge-upstream-1-17-1/research/fork-files.tsv)、[merge-tree 原始输出](https://github.com/YFGaia/dify-plus/blob/1.21.1-plus.2/openspec/changes/merge-upstream-1-17-1/research/merge-tree.txt)。HEAD 或目标变化后须重算，不能把本次预测当未来实际结果。
 
 工作区已有多组未跟踪工具配置、skills 和 `.tmp`；当前分析没有发现其与目标新增路径的精确重名，但实施前必须复查。本次规划文件也需单独提交或备份处理，禁止 broad stage、clean、reset 或全量 stash。
 
@@ -89,4 +89,4 @@ flowchart LR
 
 第一步是 A00：用户授权代码实施，并明确允许创建 `codex/merge-upstream-1.17.1` 执行分支后，执行 A01 基线保护。生产授权在完整环境操作包和演练完成后另行处理。当前规划已具备任务与验收结构，不代表这些授权已获得。
 
-规划自身的校验结果见 [planning-validation.md](../../openspec/changes/merge-upstream-1-17-1/research/planning-validation.md)。业务通过状态只认未来绑定具体候选版本的执行证据。
+规划自身的校验结果见 [planning-validation.md](https://github.com/YFGaia/dify-plus/blob/1.21.1-plus.2/openspec/changes/merge-upstream-1-17-1/research/planning-validation.md)。业务通过状态只认未来绑定具体候选版本的执行证据。

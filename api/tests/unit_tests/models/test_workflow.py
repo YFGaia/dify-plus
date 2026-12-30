@@ -1286,7 +1286,7 @@ def test_workflow_account_extension_migration_extends_only_fork_chain() -> None:
     main = ScriptDirectory(str(api_dir / "migrations"))
     assert main.get_heads() == ["2c85aed4013a"]
     extension = ScriptDirectory(str(api_dir / "migrations_extend"))
-    assert extension.get_heads() == ["027_billing_receipt"]
+    assert extension.get_heads() == ["028_resource_access"]
     assert "020_workflow_run_account" in {revision.revision for revision in extension.walk_revisions()}
     assert extension.get_revision("020_workflow_run_account").down_revision == "019_webapp_auth_switch"
 

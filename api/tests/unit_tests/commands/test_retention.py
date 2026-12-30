@@ -29,6 +29,7 @@ from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from models.agent import Agent, AgentScope, AgentSource
 from models.enums import ConversationFromSource, CreatorUserRole, InvokeFrom, WorkflowRunTriggeredFrom
 from models.model import AppMode
+from models.resource_access_extend import ResourcePolicyExtend
 from models.workflow import (
     WorkflowAppLog,
     WorkflowAppLogCreatedFrom,
@@ -37,6 +38,7 @@ from models.workflow import (
     WorkflowRun,
     WorkflowType,
 )
+from services.retention.conversation.log_export_csv import ConversationLogCsvWriter
 from services.retention.log_export_csv import write_log_export_csv
 from services.retention.workflow_run import bundle_archive_maintenance
 from services.retention.workflow_run.bundle_archive_maintenance import (
@@ -268,6 +270,44 @@ def test_export_app_logs_writes_new_agent_logs(
         message.id,
         "WebApp",
     )
+
+
+@pytest.mark.parametrize("activate_during_write", [False, True])
+def test_export_app_logs_does_not_publish_protected_logs(
+    log_export_cli: DifyApp,
+    sqlite_session_factory: sessionmaker[Session],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    activate_during_write: bool,
+) -> None:
+    app = make_app(app_id=str(uuid4()), tenant_id=str(uuid4()), mode=AppMode.COMPLETION)
+    policy = ResourcePolicyExtend(
+        tenant_id=app.tenant_id, app_id=app.id, mode="all", state="active", revision=1, updated_by=str(uuid4())
+    )
+    with sqlite_session_factory.begin() as session:
+        session.add(app)
+        if not activate_during_write:
+            session.add(policy)
+
+    def activate_policy(**_kwargs: object) -> int:
+        with sqlite_session_factory.begin() as session:
+            session.add(policy)
+        return 1
+
+    writer = Mock(side_effect=activate_policy)
+    monkeypatch.setattr(ConversationLogCsvWriter, "write_scoped_csv", writer)
+    path = tmp_path / "protected.csv"
+    path.write_text("previous export", encoding="utf-8")
+    with log_export_cli.app_context():
+        result = log_export_cli.test_cli_runner().invoke(
+            args=["export-app-logs", "--app-id", app.id, "--end-before", "2026-01-02", "--filename", str(path)]
+        )
+
+    assert result.exit_code == 1
+    assert "App not found." in result.output
+    assert writer.call_count == int(activate_during_write)
+    assert path.read_text(encoding="utf-8") == "previous export"
+    assert list(tmp_path.iterdir()) == [path]
 
 
 def test_export_app_logs_keeps_existing_file_when_the_app_is_missing(log_export_cli: DifyApp, tmp_path: Path) -> None:

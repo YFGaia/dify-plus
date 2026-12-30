@@ -17,6 +17,7 @@ from controllers.console.knowledge_fs.error import (
     knowledge_fs_space_call_errors,
 )
 from controllers.console.knowledge_fs.request_checks import knowledge_fs_enabled, knowledge_fs_validate
+from controllers.console.studio_access_extend import check_studio_access
 from enums.knowledge_fs import KnowledgeFSAppSpaceJoinType
 from extensions.ext_application_services import application_services
 from libs.external_api import error_responses
@@ -81,6 +82,12 @@ class KnowledgeFSSpaceAppBindingsApi(Resource):
     @knowledge_fs_validate(KnowledgeFSAppBindingPayload)
     def put(self, payload: KnowledgeFSAppBindingPayload, request_context: RequestContext, control_space_id: str):
         with _binding_errors():
+            check_studio_access(
+                tenant_id=request_context.active_workspace_id,
+                account_id=request_context.account_id,
+                app_id=payload.app_id,
+                action="machine",
+            )
             binding = application_services().knowledge_fs.app_bindings.enable(
                 workspace_id=request_context.active_workspace_id,
                 account_id=request_context.account_id,
@@ -108,6 +115,12 @@ class KnowledgeFSSpaceAppBindingApi(Resource):
         except ValueError as error:
             raise KnowledgeFSInvalidRequestHTTPError() from error
         with _binding_errors():
+            check_studio_access(
+                tenant_id=request_context.active_workspace_id,
+                account_id=request_context.account_id,
+                app_id=app_id,
+                action="machine",
+            )
             application_services().knowledge_fs.app_bindings.revoke(
                 workspace_id=request_context.active_workspace_id,
                 account_id=request_context.account_id,

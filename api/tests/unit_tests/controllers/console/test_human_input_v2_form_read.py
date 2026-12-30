@@ -38,6 +38,8 @@ from models.human_input_v2 import (
     HumanInputForm,
     HumanInputPlatformContactWorkspaceEntry,
 )
+from models.model import App
+from models.resource_access_extend import ResourcePolicyExtend
 from repositories.human_input_v2.delivery_repository import DeliveryCreateParams, InitiatorSnapshot, SubmissionAuthType
 from repositories.human_input_v2.form_repository import Form, FormCreateParams
 from repositories.human_input_v2.recipient_repository import ContactRecipientSubject, Recipient, RecipientCreateParams
@@ -45,7 +47,7 @@ from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchem
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
 from repositories.human_input_v2.sqlalchemy_recipient_repository import SQLAlchemyRecipientRepository
 from tests.helpers.unit.config_override import apply_config_overrides
-from tests.helpers.unit.model_factories import make_account, make_tenant
+from tests.helpers.unit.model_factories import make_account, make_app, make_tenant
 
 _NOW = datetime(2030, 1, 1)
 _TOKEN = "console-v2-read-token"
@@ -105,7 +107,9 @@ def console_form(
                 TenantAccountJoin(tenant_id=active_tenant.id, account_id=account.id, role=TenantAccountRole.NORMAL),
             ]
         )
-        form = SQLAlchemyFormRepository(session, TenantId(tenant.id), str(uuid4())).create_form(
+        owner = make_app(app_id=str(uuid4()), tenant_id=tenant.id)
+        session.add(owner)
+        form = SQLAlchemyFormRepository(session, TenantId(tenant.id), owner.id).create_form(
             FormCreateParams(
                 workflow_run_id=None,
                 node_execution_id=None,
@@ -180,6 +184,31 @@ def test_reads_frozen_form_from_its_workspace_without_mutating_it(console_form: 
         assert form.status == HumanInputFormStatus.WAITING
         assert form.updated_at == console_form.form.updated_at
         assert form.submitted_at is None
+
+
+@pytest.mark.parametrize("denial", ["restricted", "wrong_tenant", "deleted"])
+def test_stale_form_token_cannot_open_a_restricted_or_mismatched_application(
+    console_form: ConsoleForm, denial: str
+) -> None:
+    assert console_form.client.get(_PATH).status_code == 200
+    with console_form.sessions.begin() as session:
+        owner = session.get_one(App, console_form.form.app_id)
+        if denial == "restricted":
+            session.add(
+                ResourcePolicyExtend(
+                    app_id=owner.id,
+                    tenant_id=owner.tenant_id,
+                    mode="all",
+                    state="active",
+                    revision=1,
+                    updated_by=str(uuid4()),
+                )
+            )
+        elif denial == "wrong_tenant":
+            owner.tenant_id = str(uuid4())
+        else:
+            session.delete(owner)
+    assert console_form.client.get(_PATH).status_code == 404
 
 
 def test_requires_console_login(console_form: ConsoleForm) -> None:

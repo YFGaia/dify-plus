@@ -147,7 +147,7 @@ def form_repository(
                 access_token=record.access_token,
             )
             with sqlite_session_factory.begin() as session:
-                session.add_all([form, delivery, recipient])
+                session.add_all([_make_app(AppMode.WORKFLOW), form, delivery, recipient])
         repository = HumanInputFormSubmissionRepository()
         mocker.spy(repository, "get_by_token")
         mocker.spy(repository, "mark_submitted")

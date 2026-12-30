@@ -33,6 +33,7 @@ from libs.external_api import document_errors
 from libs.login import current_user
 from models import Account, Tenant, TenantAccountJoin, TenantStatus
 from models.model import ApiToken, EndUser
+from repositories.resource_access_extend import app_is_restricted
 from services.api_token_service import (
     ApiTokenCache,
     ApiTokenInvalidError,
@@ -184,7 +185,7 @@ def validate_app_token[**P, R](
                     # ORM-backed handlers load the entire App. Historical enum values can
                     # fail decoding before the status check and must stay out of HTTP and logs.
                     raise Forbidden("The app's status is abnormal.") from None
-            if not app_model:
+            if not app_model or app_is_restricted(session, tenant_id=app_model.tenant_id, app_id=app_model.id):
                 raise Forbidden("The app no longer exists.")
 
             if app_model.status != "normal":

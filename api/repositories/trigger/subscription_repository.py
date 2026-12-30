@@ -21,6 +21,7 @@ from extensions.ext_redis import RedisClientWrapper
 from models.enums import AppTriggerStatus
 from models.provider_ids import TriggerProviderID
 from models.trigger import AppTrigger, TriggerSubscription, WorkflowPluginTrigger
+from repositories.resource_access_extend import machine_app_filter
 from services.trigger.subscription_binding_service import TriggerSubscriber, TriggerSubscriptionBinding
 from services.trigger.subscription_refresh_service import TriggerSubscriptionRefreshJob, TriggerSubscriptionRefreshRef
 from services.trigger.subscription_service import (
@@ -151,6 +152,7 @@ class TriggerSubscriptionRepository(TriggerSubscriptionStore):
                     WorkflowPluginTrigger.subscription_id == subscription_id,
                     WorkflowPluginTrigger.event_name == event_name,
                     AppTrigger.status == AppTriggerStatus.ENABLED,
+                    machine_app_filter(tenant_id, WorkflowPluginTrigger.app_id),
                 )
             ).all()
             return tuple(

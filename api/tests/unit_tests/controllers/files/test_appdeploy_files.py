@@ -39,14 +39,17 @@ from extensions.storage.storage_type import StorageType
 from libs.datetime_utils import naive_utc_now
 from models.enums import EndUserType
 from models.model import EndUser, UploadFile
+from models.resource_access_extend import ResourcePolicyExtend
 from models.tools import ToolFile
 from repositories.file.file_grant_repository import FileGrantRepository
 from services.entities.file_grant_entities import FileGrantContext, FileGrantScope, FileKind, RemoteFile
 from services.errors.file import FileTooLargeError as FileTooLargeServiceError
+from services.errors.file_grant import EndUserNotFoundError
 from services.file_adapters import build_file_service
 from services.file_grant_gateways import FILE_CONTENT_AUDIENCE, FileGrantFileGateway
 from services.file_grant_service import MAX_FILE_GRANT_REFS, FileGrantService
 from tests.helpers.unit.file_grant_test_utils import issue_file_grant
+from tests.helpers.unit.model_factories import make_app
 
 CONTROLLER_MODULE = "controllers.files.appdeploy_files"
 
@@ -123,7 +126,7 @@ def end_user(sqlite_session: Session) -> EndUser:
         session_id="seeded",
         external_user_id="adp1.seeded",
     )
-    sqlite_session.add(record)
+    sqlite_session.add_all([make_app(tenant_id=TENANT_ID, app_id=APP_ID), record])
     sqlite_session.commit()
     return record
 
@@ -721,3 +724,57 @@ def test_content_rejects_a_file_grant_replayed_as_a_content_token(app: Flask, sq
 
     with pytest.raises(FileGrantInvalidError):
         _get_content(app, file_id=tool_file.id, token=grant)
+
+
+def test_appdeploy_rechecks_restricted_app_on_subject_and_content_access(
+    app: Flask,
+    sqlite_session: Session,
+    end_user: EndUser,
+    file_gateway: FileGrantFileGateway,
+    sqlite_db: FileGrantService,
+) -> None:
+    """Previously issued upload, resolve and content grants must stop working when an app is frozen."""
+    upload = _persist_upload_file(sqlite_session, owner_id=end_user.id)
+    tool = _persist_tool_file(sqlite_session, owner_id=end_user.id)
+    tokens = [
+        (f.id, _content_token(file_id=f.id, kind=kind))
+        for f, kind in ((upload, FileKind.UPLOAD), (tool, FileKind.TOOL))
+    ]
+
+    def freeze_during_read(limit: int) -> bytes:
+        """Simulate a freeze after initial admission but before the final storage write."""
+        sqlite_session.add(
+            ResourcePolicyExtend(
+                tenant_id=TENANT_ID, app_id=APP_ID, mode="inherit", state="frozen", revision=1, updated_by="admin"
+            )
+        )
+        sqlite_session.commit()
+        return b"note"[:limit]
+
+    stream = BytesIO()
+    with (
+        patch.object(stream, "read", side_effect=freeze_during_read),
+        patch.object(file_gateway._tool_files, "create_file_by_raw") as store,
+        pytest.raises(EndUserNotFoundError),
+    ):
+        sqlite_db.store_produced(
+            context=FileGrantContext(TENANT_ID, APP_ID, end_user.id),
+            filename="note.txt",
+            stream=stream,
+            mimetype="text/plain",
+        )
+    store.assert_not_called()
+    with patch.object(file_gateway, "open_content") as open_content:
+        for file_id, token in tokens:
+            with pytest.raises(GrantedFileNotFoundError):
+                _get_content(app, file_id=file_id, token=token)
+        open_content.assert_not_called()
+    with pytest.raises(GrantedFileNotFoundError):
+        _resolve(app, end_user_id=end_user.id, files=[])
+    for resource, scope in (
+        (GrantedFileUploadApi(), FileGrantScope.UPLOAD),
+        (ProducedFileApi(), FileGrantScope.PRODUCE),
+    ):
+        with pytest.raises(GrantedFileNotFoundError):
+            _post_form(app, resource, scope=scope, end_user_id=end_user.id, form={"file": (b"text", "note.txt")})
+    assert file_gateway._load_end_user(FileGrantContext(TENANT_ID, APP_ID, end_user.id)) is None

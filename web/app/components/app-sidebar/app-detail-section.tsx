@@ -27,7 +27,7 @@ import { usePrefetchOnIntent } from '@/hooks/use-prefetch-on-intent'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
 import { consoleQuery } from '@/service/console'
 import { appWorkflowQueryOptions } from '@/service/workflow-queries'
-import { getAppACLCapabilities } from '@/utils/permission'
+import { getAppACLCapabilities, hasPermission } from '@/utils/permission'
 import { AppInfoView } from './app-info'
 import { AppInfoHeader } from './app-info/app-info-header'
 import { getAppModeLabel } from './app-info/app-mode-labels'
@@ -131,7 +131,8 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
       }),
     }),
   )
-  const isEvaluationVisible = workspaceFeatures?.isEvaluationVisible ?? false
+  const restricted = hasPermission(detailQuery.data?.permission_keys, 'plus.restricted')
+  const isEvaluationVisible = !restricted && !!workspaceFeatures?.isEvaluationVisible
   const currentUserId = profileQuery.data?.profile.id
   const userTimezone = useDisplayTimezone()
   const permissionContext = useAtomValue(permissionContextAtom)
@@ -156,7 +157,10 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
         ? [
             {
               id: 'promptEng' as const,
-              name: t(($) => $['appMenus.promptEng'], { ns: 'common' }),
+              name:
+                restricted && !appACLCapabilities.canEdit
+                  ? t(($) => $['operation.viewDetails'], { ns: 'common' })
+                  : t(($) => $['appMenus.promptEng'], { ns: 'common' }),
               href: `/app/${resolvedAppId}/${isWorkflowApp ? 'workflow' : 'configuration'}`,
               icon: 'i-ri-terminal-window-line',
               selectedIcon: 'i-ri-terminal-window-fill',
@@ -241,7 +245,7 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
           ]
         : []),
     ]
-  }, [appACLCapabilities, appDetail, isEvaluationVisible, systemFeatures, t])
+  }, [appACLCapabilities, appDetail, isEvaluationVisible, restricted, systemFeatures, t])
 
   const getTabQueries = (tabId: AppDetailTabId): PrefetchQuery[] => {
     if (!appDetail || !systemFeatures || !appACLCapabilities) return []
@@ -257,7 +261,8 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
 
     switch (tabId) {
       case 'promptEng':
-        if (!appACLCapabilities.canAccessLayout) return []
+        if (!appACLCapabilities.canAccessLayout || (restricted && !appACLCapabilities.canEdit))
+          return []
         return isWorkflowApp
           ? [appWorkflowQueryOptions(resolvedAppId)]
           : [consoleQuery.files.upload.get.queryOptions()]
@@ -329,6 +334,7 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
             : []),
         ]
       case 'accessConfig': {
+        if (permissionContext.plusAccessConfigAvailable) return []
         if (appDetail.mode === 'agent' || !appACLCapabilities.canAccessConfig) return []
         const { accessPolicy, whitelist, whitelistConfig } =
           consoleQuery.workspaces.current.rbac.apps.byAppId

@@ -28,6 +28,7 @@ from models.workflow import Workflow
 from repositories.agent.agent_drafts import find_agent_snapshot
 from repositories.app.audio import speech_enabled, speech_settings, speech_source, workflow_speech_settings
 from repositories.installed_app_repository import find_installed_target
+from repositories.resource_access_extend import app_access_filter, machine_app_filter
 from repositories.web_passport_repository import find_web_audio_app
 from services.app.audio.contracts import (
     AudioAppRef,
@@ -306,7 +307,9 @@ class AppDefinitionQueryRepository(AppDefinitionQuery):
 
     def get_trigger_workflow(self, *, tenant_id: str, app_id: str, workflow_id: str | None) -> TriggerWorkflowSnapshot:
         with self._session_factory() as session:
-            app = session.scalar(select(App).where(App.id == app_id, App.tenant_id == tenant_id))
+            app = session.scalar(
+                select(App).where(App.id == app_id, App.tenant_id == tenant_id, machine_app_filter(tenant_id))
+            )
             if app is None:
                 raise WorkflowNotFoundError(f"App not found: {app_id}")
             selected_id = workflow_id or app.workflow_id
@@ -342,6 +345,7 @@ class AppDefinitionQueryRepository(AppDefinitionQuery):
                 .where(
                     App.id.in_(app_ids),
                     App.tenant_id == tenant_id,
+                    machine_app_filter(tenant_id),
                     Workflow.app_id == App.id,
                     Workflow.tenant_id == App.tenant_id,
                     Workflow.version != Workflow.VERSION_DRAFT,
@@ -375,7 +379,7 @@ class AppDefinitionQueryRepository(AppDefinitionQuery):
                 # error instead of failing enum deserialization before policy runs.
                 select(App.id, App.tenant_id, App.mode, sql_cast(App.status, String), App.enable_api, Tenant.status)
                 .outerjoin(Tenant, Tenant.id == App.tenant_id)
-                .where(App.id == app_id)
+                .where(App.id == app_id, app_access_filter(tenant_id=tenant_id, account_id=None, action="machine"))
             )
             if tenant_id is not None:
                 statement = statement.where(App.tenant_id == tenant_id)

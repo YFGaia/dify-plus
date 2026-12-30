@@ -137,8 +137,11 @@ def _make_user() -> Account:
 
 class _RealSessionTest:
     @pytest.fixture(autouse=True)
-    def _bind_unbound_session(self, unbound_session: Session) -> None:
-        self.session = unbound_session
+    def _bind_session(self, sqlite_session: Session) -> None:
+        # Generation rechecks the persisted application before any dispatch.
+        sqlite_session.add(_make_app(AppMode.CHAT))
+        sqlite_session.commit()
+        self.session = sqlite_session
         self.knowledge_retrieval = create_autospec(KnowledgeRetriever, instance=True, spec_set=True)
 
 

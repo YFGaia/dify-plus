@@ -33,6 +33,7 @@ from graphon.runtime import RuntimeState, VariablePool
 from graphon.variable_loader import VariableLoader
 from libs.datetime_utils import naive_utc_now
 from models.workflow import Workflow
+from repositories.workflow_node_access_extend import workflow_node_access
 
 if TYPE_CHECKING:
     from services.knowledge.retrieval.retrieval import KnowledgeRetriever
@@ -179,7 +180,17 @@ class WorkflowAppRunner(WorkflowBasedAppRunner):
             shutdown_state_getter=celery_warm_shutdown_started,
             abort_reason=WORKFLOW_WARM_SHUTDOWN_ABORT_REASON,
         )
-        attach_stop_aware_ready_queue(graph_runtime_state, task_id=task_id)
+        attach_stop_aware_ready_queue(
+            graph_runtime_state,
+            task_id=task_id,
+            check_access=workflow_node_access(
+                workflow=self._workflow,
+                source=invoke_from,
+                user_id=self.application_generate_entity.user_id,
+                user_from=user_from,
+                run_id=self.application_generate_entity.workflow_execution_id,
+            ),
+        )
         command_channel = CombinedCommandChannel(
             (
                 RedisChannel(redis_client, channel_key),

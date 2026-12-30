@@ -366,6 +366,7 @@ def test_workflow_events_requires_creator(app: Flask, monkeypatch: pytest.Monkey
 )
 def test_workflow_events_snapshot_can_continue_across_pauses(
     app: Flask,
+    sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
     rbac_domain: RBACDomain,
     rbac_enabled: bool,
@@ -377,6 +378,8 @@ def test_workflow_events_snapshot_can_continue_across_pauses(
 ) -> None:
     workflow_run = _workflow_run()
     app_model = _app()
+    with sqlite_session_factory.begin() as session:
+        session.add_all([app_model, workflow_run])
     apply_config_overrides(monkeypatch, RBAC_ENABLED=rbac_enabled)
     check_access = mocker.patch.object(RBACService.CheckAccess, "check", return_value=has_permission)
     monkeypatch.setattr(rbac_locators, "application_services", lambda: rbac_domain)
@@ -488,7 +491,7 @@ def _persist_console_form(
         access_token=access_token,
     )
     with sqlite_session_factory.begin() as session:
-        session.add_all([form, delivery, recipient])
+        session.add_all([make_app(app_id=form.app_id, tenant_id=tenant_id), form, delivery, recipient])
 
 
 def test_get_form_definition_reads_real_form_via_session_factory(

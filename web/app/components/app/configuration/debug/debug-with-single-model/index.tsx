@@ -20,7 +20,7 @@ import { useConfigFromDebugContext, useFormattingChangedSubscription } from '../
 
 type DebugWithSingleModelProps = {
   checkCanSend?: () => boolean
-  onOpenLog: (item: IChatItem) => void
+  onOpenLog?: (item: IChatItem) => void
   chatContainerRef: Ref<HTMLDivElement>
 }
 export type DebugWithSingleModelRefType = {
@@ -41,6 +41,7 @@ const DebugWithSingleModel = ({
   const {
     readonly,
     canTestAndRun = false,
+    canReadLogs = true,
     onOpenFeatures,
     modelConfig,
     appId,
@@ -50,7 +51,7 @@ const DebugWithSingleModel = ({
     // isShowVisionConfig,
   } = useDebugConfigurationContext()
   const debugInputReadonly = !canTestAndRun
-  const canManageAnnotation = !readonly && canTestAndRun
+  const canManageAnnotation = canReadLogs && !readonly && canTestAndRun
   const features = useFeatures((s) => s.features)
   const configTemplate = useConfigFromDebugContext()
   const config = {

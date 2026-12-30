@@ -12,6 +12,7 @@ import { usePrefetchQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
+import { PlusSettings } from '@/app/components/app/access-config/plus'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { resourceAccessConfigAvailableAtom } from '@/features/system-features/state'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
@@ -33,14 +34,16 @@ function CloudFeaturesPrefetch() {
   return null
 }
 
-export function RolesAndPermissionsPage({
-  tab,
-  onTabChange,
-}: {
+type RolesPageProps = {
   tab: RolesAndPermissionsTab
   onTabChange: (tab: RolesAndPermissionsTab) => void
-}) {
-  const { t } = useTranslation(['navigation', 'permission'])
+}
+
+export function PlusPermissionsPage(props: RolesPageProps) {
+  return <PermissionTabs {...props} roles={<PlusSettings />} sets={<PlusSettings catalog />} />
+}
+
+export function RolesAndPermissionsPage(props: RolesPageProps) {
   const language = getAccessControlTemplateLanguage(useLocale())
   const isResourceAccessConfigAvailable = useAtomValue(resourceAccessConfigAvailableAtom)
   const { data: isCloud } = useSuspenseQuery({
@@ -68,6 +71,16 @@ export function RolesAndPermissionsPage({
     )
   }
 
+  return <PermissionTabs {...props} roles={<RolesPanel />} sets={<PermissionSetsPanel />} />
+}
+
+function PermissionTabs({
+  tab,
+  onTabChange,
+  roles,
+  sets,
+}: RolesPageProps & { roles: ReactNode; sets: ReactNode }) {
+  const { t } = useTranslation(['navigation', 'permission'])
   return (
     <Tabs
       value={tab}
@@ -83,12 +96,8 @@ export function RolesAndPermissionsPage({
         </TabsTab>
         <TabsIndicator />
       </TabsList>
-      <ScrollPanel value={ACCOUNT_SETTING_TAB.ROLES_AND_PERMISSIONS}>
-        <RolesPanel />
-      </ScrollPanel>
-      <ScrollPanel value={ACCOUNT_SETTING_TAB.PERMISSION_SET}>
-        <PermissionSetsPanel />
-      </ScrollPanel>
+      <ScrollPanel value={ACCOUNT_SETTING_TAB.ROLES_AND_PERMISSIONS}>{roles}</ScrollPanel>
+      <ScrollPanel value={ACCOUNT_SETTING_TAB.PERMISSION_SET}>{sets}</ScrollPanel>
     </Tabs>
   )
 }

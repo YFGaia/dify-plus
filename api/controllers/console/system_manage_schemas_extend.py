@@ -1,9 +1,22 @@
 """Console contracts for existing global management operations."""
 
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Annotated
+
+from pydantic import UUID4, BaseModel, ConfigDict, Field, StringConstraints
 
 from controllers.common.fields import SimpleResultResponse
 from fields.base import ResponseModel
+
+
+class ManagedWorkspacePayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
+    request_id: UUID4
+
+
+class ManagedWorkspaceResponse(ResponseModel):
+    workspace_id: str
 
 
 class OAuth2IntegrationSettings(BaseModel):

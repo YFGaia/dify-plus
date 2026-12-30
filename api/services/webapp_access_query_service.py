@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Protocol
 
 from enums import WebAppAccessMode
-from services.entities.passport_entities import WebAppGrant
+from services.entities.passport_entities import WebAppGrant, WebAppResourceAccess
 from services.web_passport_service import WebAppAuthType, WebPassportAccessDeniedError, resolve_web_app_auth_type
 
 
@@ -15,6 +15,8 @@ class WebAppAccessQuery(Protocol):
     def is_app_available(self, app_id: str) -> bool: ...
 
     def requires_console_login(self, app_id: str) -> bool: ...
+
+    def resource_access(self, app_id: str, account_id: str | None) -> WebAppResourceAccess: ...
 
 
 class WebAppAccessPolicyGateway(Protocol):
@@ -101,6 +103,10 @@ class WebAppAccessQueryService:
     def requires_console_login(self, app_id: str) -> bool:
         """Require a Console session for an admitted app unless its own switch explicitly opts out."""
         return self._access.requires_console_login(app_id)
+
+    def resource_access(self, app_id: str, account_id: str | None) -> WebAppResourceAccess:
+        """Read the local grant using only a verified Console identity, independently of Enterprise settings."""
+        return self._access.resource_access(app_id, account_id)
 
     def requires_permission_check(self, app_id: str) -> bool:
         return resolve_web_app_auth_type(self._policy.get_access_mode(app_id)) == WebAppAuthType.INTERNAL

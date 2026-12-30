@@ -38,10 +38,12 @@ from core.workflow.nodes.human_input.entities import FormInputConfig
 from enums.creator import CreatorUserRole
 from libs.external_api import error_responses
 from libs.login import login_required
+from libs.token import is_admin_api_key_request
 from models import Account, App
 from models.model import AppMode
 from models.workflow import WorkflowRun
 from repositories.workflow.factory import WorkflowRepositoryFactory
+from services.app.studio_gateway_extend import StudioStream
 from services.human_input_service import (
     Form,
     FormExpiredError,
@@ -201,6 +203,15 @@ class ConsoleWorkflowEventsApi(Resource):
         with session_factory.create_session() as session:
             app = _retrieve_app_for_workflow_run(session, workflow_run)
 
+        scope = StudioStream(
+            tenant_id,
+            workflow_run.app_id,
+            None if is_admin_api_key_request(request) else user.id,
+            "debug",
+            workflow_run.id,
+        )
+        if not scope.allowed():
+            raise NotFoundError("WorkflowRun not found")
         if workflow_run.finished_at is not None:
             # TODO(QuantumGhost): should we modify the handling for finished workflow run here?
             response = WorkflowResponseConverter.workflow_run_result_to_finish_response(
@@ -265,8 +276,15 @@ class ConsoleWorkflowEventsApi(Resource):
 
             event_generator = _generate_stream_events
 
+        def authorized_events():
+            """Recheck the authenticated run owner before each result leaves a resumed stream."""
+            for event in event_generator():
+                if not scope.allowed():
+                    return
+                yield event
+
         return Response(
-            stream_with_context(event_generator()),  # pyrefly: ignore[no-matching-overload]
+            stream_with_context(authorized_events()),
             mimetype="text/event-stream",
             headers={
                 "Cache-Control": "no-cache",

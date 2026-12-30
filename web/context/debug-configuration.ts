@@ -37,6 +37,7 @@ import { ModelModeType, Resolution, RETRIEVE_TYPE, TransferMethod } from '@/type
 type IDebugConfiguration = {
   readonly?: boolean
   canTestAndRun?: boolean
+  canReadLogs?: boolean
   onOpenFeatures: () => void
   appId: string
   isTrailFinished: boolean

@@ -365,6 +365,7 @@ export const useConfiguration = (): ConfigurationViewModel => {
           onOpenFeatures: handleOpenFeatures,
           canReturnToSimpleMode,
           canTestAndRun: appACLCapabilities.canTestAndRun,
+          canReadLogs: appACLCapabilities.canReadLogs,
           collectionList,
           controlClearChatMessage,
           conversationId,
@@ -405,6 +406,7 @@ export const useConfiguration = (): ConfigurationViewModel => {
     [
       advancedPromptConfiguration,
       appACLCapabilities.canTestAndRun,
+      appACLCapabilities.canReadLogs,
       appId,
       canReturnToSimpleMode,
       collectionList,

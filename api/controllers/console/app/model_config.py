@@ -2,6 +2,7 @@ import json
 
 from flask_restx import Resource
 from sqlalchemy.orm import Session
+from werkzeug.exceptions import NotFound
 
 # Extend: 记忆上下文功能
 from configs import dify_config
@@ -30,6 +31,7 @@ from libs.datetime_utils import naive_utc_now
 from libs.login import login_required
 from models.model import App, AppMode, AppModelConfig
 from models.model_extend import AppExtend  # Extend: 记忆上下文功能
+from services.app.studio_gateway_extend import check_model_publication
 from services.app_model_config_service import AppModelConfigService
 
 register_schema_models(console_ns, AppModelConfigPayload)
@@ -60,6 +62,8 @@ class ModelConfigResource(Resource):
     @get_app_model(mode=[AppMode.AGENT_CHAT, AppMode.CHAT, AppMode.COMPLETION])
     def post(self, session: Session, current_tenant_id: str, current_user_id: str, app_model: App):
         """Modify the app model config and dataset joins in one request transaction."""
+        if current_tenant_id != app_model.tenant_id:
+            raise NotFound()
         payload = AppModelConfigPayload.model_validate(console_ns.payload or {})
         model_configuration = AppModelConfigService.validate_configuration(
             tenant_id=current_tenant_id,
@@ -68,6 +72,8 @@ class ModelConfigResource(Resource):
             app_mode=AppMode.value_of(app_model.mode),
             session=session,
         )
+
+        check_model_publication(session, app=app_model, account_id=current_user_id, config=model_configuration)
 
         new_app_model_config = AppModelConfig(
             app_id=app_model.id,

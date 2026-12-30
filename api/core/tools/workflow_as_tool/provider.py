@@ -29,6 +29,7 @@ from models.account import Account
 from models.model import App, AppMode
 from models.tools import WorkflowToolProvider
 from models.workflow import Workflow
+from repositories.resource_access_extend import machine_app_filter
 
 VARIABLE_TO_PARAMETER_TYPE_MAPPING = {
     VariableEntityType.TEXT_INPUT: ToolParameter.ToolParameterType.STRING,
@@ -99,7 +100,12 @@ class WorkflowToolProviderController(ToolProviderController[ToolProviderEntity, 
         """
         workflow: Workflow | None = session.scalar(
             select(Workflow)
-            .where(Workflow.app_id == db_provider.app_id, Workflow.version == db_provider.version)
+            .where(
+                Workflow.app_id == db_provider.app_id,
+                Workflow.tenant_id == db_provider.tenant_id,
+                Workflow.version == db_provider.version,
+                machine_app_filter(db_provider.tenant_id, Workflow.app_id),
+            )
             .limit(1)
         )
 

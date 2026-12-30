@@ -71,6 +71,7 @@ const Debug = ({
   const { t } = useTranslation(['appDebug', 'common', 'workflow', 'modelProvider'])
   const {
     canTestAndRun = false,
+    canReadLogs = true,
     appId,
     mode,
     modelModeType,
@@ -533,7 +534,7 @@ const Debug = ({
             onMultipleModelConfigsChange={onMultipleModelConfigsChange}
             onDebugWithMultipleModelChange={handleChangeToSingleModel}
             checkCanSend={checkCanSend}
-            onOpenLog={handleOpenLog}
+            onOpenLog={canReadLogs ? handleOpenLog : undefined}
           />
         </div>
       )}
@@ -569,7 +570,7 @@ const Debug = ({
               <DebugWithSingleModel
                 ref={debugWithSingleModelRef}
                 checkCanSend={checkCanSend}
-                onOpenLog={handleOpenLog}
+                onOpenLog={canReadLogs ? handleOpenLog : undefined}
                 chatContainerRef={singleChatContainerRef}
               />
             </div>
@@ -594,7 +595,7 @@ const Debug = ({
                       isError={false}
                       onRetry={noop}
                       siteInfo={null}
-                      onOpenLog={handleOpenLog}
+                      onOpenLog={canReadLogs ? handleOpenLog : undefined}
                     />
                   </div>
                 </>
@@ -618,14 +619,14 @@ const Debug = ({
         </div>
       )}
       <AgentLogModal
-        open={Boolean(selectedLogItem?.agent_thoughts?.length)}
+        open={canReadLogs && Boolean(selectedLogItem?.agent_thoughts?.length)}
         appId={appId}
         width={logModalWidth}
         currentLogItem={selectedLogItem}
         onCancel={() => setSelectedLogItem(undefined)}
       />
       <PromptLogModal
-        open={Boolean(selectedLogItem && !selectedLogItem.agent_thoughts?.length)}
+        open={canReadLogs && Boolean(selectedLogItem && !selectedLogItem.agent_thoughts?.length)}
         width={logModalWidth}
         currentLogItem={selectedLogItem}
         onCancel={() => setSelectedLogItem(undefined)}

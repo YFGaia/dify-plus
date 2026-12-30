@@ -108,6 +108,7 @@ def approval(
     context: Context, monkeypatch: pytest.MonkeyPatch, binding_scope: str, deployment_owned: bool
 ) -> tuple[str, IMChannelId]:
     from core.human_input_v2.im_integration.adapters.credentials import SlackCredentials
+    from tests.helpers.unit.model_factories import make_app
 
     key_provider = create_autospec(BaseKeyProvider, instance=True)
     key_provider.encrypt.side_effect = lambda _tenant, text: text.encode()
@@ -161,6 +162,7 @@ def approval(
     else:
         cipher = TenantBoundCredentialCipher(key_provider, str(created.form.tenant_id))
     with context.sessions.begin() as session:
+        session.add(make_app(app_id=created.form.app_id, tenant_id=created.form.tenant_id))
         writer = (
             DeploymentIMChannelWriter(session)
             if deployment_owned

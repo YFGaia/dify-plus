@@ -350,7 +350,7 @@ def _persist_service_api_form(
         access_token=access_token,
     )
     with sqlite_session_factory.begin() as session:
-        session.add_all([form, delivery, recipient])
+        session.add_all([_app(), form, delivery, recipient])
 
 
 def test_get_reads_real_form_via_session_factory(

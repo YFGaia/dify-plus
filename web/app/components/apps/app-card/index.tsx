@@ -75,7 +75,10 @@ export const AppCard = ({
     permissionContext.workspacePermissionKeys,
     'app.tag.manage',
   )
-  const canBindOrUnbindTags = !isPreviewOnly && (canManageAppTags || appACLCapabilities.canEdit)
+  const canBindOrUnbindTags =
+    !isPreviewOnly &&
+    ((canManageAppTags && !hasPermission(app.permission_keys, 'plus.restricted')) ||
+      appACLCapabilities.canEdit)
   const editTimeText = useMemo(() => {
     const timestamp = app.updated_at || app.created_at
     if (!timestamp) return ''

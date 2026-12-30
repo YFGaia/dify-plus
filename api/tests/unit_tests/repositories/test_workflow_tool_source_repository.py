@@ -7,10 +7,44 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.tools.workflow_as_tool.repository import WorkflowToolSource
 from core.workflow.workflow_tool_container_types import WorkflowToolContainerPayload
 from models.model import App, AppMode
+from models.resource_access_extend import ResourcePolicyExtend
 from models.tools import WorkflowToolProvider
 from models.workflow import Workflow, WorkflowKind, WorkflowType
 from repositories.workflow_tool_source_repository import SQLAlchemyWorkflowToolSourceRepository
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
+
+
+def test_frozen_app_cannot_be_loaded_by_provider_or_restored_from_a_snapshot(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    from services.workflow_tool_source_service import WorkflowToolSourceService
+
+    _save_source(sqlite_session_factory)
+    with sqlite_session_factory.begin() as session:
+        provider = WorkflowToolProvider(
+            tenant_id=_TENANT_ID,
+            app_id=_APP_ID,
+            version=_PUBLISHED_VERSION,
+            name="source",
+            label="Source",
+            icon="{}",
+            user_id=_ACCOUNT_ID,
+            description="Source",
+        )
+        session.add(provider)
+    graph = {"nodes": [{"data": {"type": "tool", "provider_type": "workflow", "provider_id": provider.id}}]}
+    service = WorkflowToolSourceService(SQLAlchemyWorkflowToolSourceRepository(sqlite_session_factory))
+    snapshot = service.load(tenant_id=_TENANT_ID, graph_config=graph).snapshot()
+    assert provider.id in snapshot.tools
+    with sqlite_session_factory.begin() as session:
+        session.add(
+            ResourcePolicyExtend(
+                tenant_id=_TENANT_ID, app_id=_APP_ID, mode="inherit", state="frozen", revision=1, updated_by=_ACCOUNT_ID
+            )
+        )
+    assert service.load(tenant_id=_TENANT_ID, graph_config=graph).sources == {}
+    with pytest.raises(ValueError, match="source was not found"):
+        service.load(tenant_id=_TENANT_ID, graph_config=graph, snapshot=snapshot)
 
 
 def test_materialized_tool_sources_keep_the_published_version_and_tenant(

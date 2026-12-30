@@ -13,9 +13,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from configs import dify_config
+from core.db.session_factory import session_factory
 from core.rbac import RBACPermission, RBACResourceScope
 from models.account import Account
 from models.model import App
+from repositories.resource_access_extend import app_is_restricted, machine_app_filter
 from repositories.workflow_collaboration_repository import WorkflowCollaborationRepository, WorkflowSessionInfo
 from services.account_avatar_service import AccountAvatarService
 from services.enterprise.rbac_service import RBACService
@@ -214,7 +216,10 @@ class WorkflowCollaborationService:
         with session.begin():
             app = session.execute(
                 select(App.id, App.maintainer).where(
-                    App.id == workflow_id, App.tenant_id == tenant_id, App.status == "normal"
+                    App.id == workflow_id,
+                    App.tenant_id == tenant_id,
+                    App.status == "normal",
+                    machine_app_filter(tenant_id),
                 )
             ).one_or_none()
         if app is None:
@@ -249,13 +254,19 @@ class WorkflowCollaborationService:
             self.handle_leader_disconnect(workflow_id, sid)
             self.broadcast_online_users(workflow_id)
 
+    @staticmethod
+    def _restricted_room(workflow_id: str) -> bool:
+        """Recheck the actual app before relaying from sockets opened prior to a policy change."""
+        with session_factory.create_session() as session:
+            return app_is_restricted(session, tenant_id=None, app_id=workflow_id)
+
     def relay_collaboration_event(self, sid: str, data: Mapping[str, object]) -> tuple[dict[str, object], int]:
         """Require current room admission to route collaboration control events.
 
         Select leaders for save and graph resync under the same lock that updates room membership.
         """
         mapping = self._repository.get_sid_mapping(sid)
-        if not mapping:
+        if not mapping or self._restricted_room(mapping["workflow_id"]):
             return {"msg": "unauthorized"}, 401
 
         workflow_id = mapping["workflow_id"]
@@ -398,7 +409,7 @@ class WorkflowCollaborationService:
 
     def relay_graph_event(self, sid: str, data: object) -> tuple[dict[str, str], int]:
         mapping = self._repository.get_sid_mapping(sid)
-        if not mapping:
+        if not mapping or self._restricted_room(mapping["workflow_id"]):
             return {"msg": "unauthorized"}, 401
 
         workflow_id = mapping["workflow_id"]

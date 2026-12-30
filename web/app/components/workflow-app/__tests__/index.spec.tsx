@@ -36,6 +36,7 @@ let appDetail: AppDetailWithSite
 
 const fetchDraft = vi.fn()
 const fetchFeatures = vi.fn()
+const fetchTriggers = vi.fn()
 
 let consoleState: {
   isLoadingCurrentWorkspace: boolean
@@ -61,6 +62,7 @@ const render = (
   ui: ReactElement,
   options?: {
     collaboration?: boolean | null
+    skipTriggerSeed?: boolean
   },
 ) => {
   const queryClient = createAccountProfileQueryClient(consoleState.userProfile)
@@ -70,21 +72,22 @@ const render = (
       workflow_collaboration_enabled: options?.collaboration ?? true,
     })
   seedAppDetail(queryClient, appDetail)
-  queryClient.setQueryData(
-    consoleQuery.apps.byAppId.triggers.get.queryKey({
-      input: { params: { app_id: appDetail.id } },
-    }),
-    {
-      data: (appTriggersState.data?.data ?? []).map((trigger) => ({
-        id: trigger.node_id,
-        icon: '',
-        provider_name: '',
-        title: trigger.node_id,
-        trigger_type: 'schedule',
-        ...trigger,
-      })),
-    },
-  )
+  if (!options?.skipTriggerSeed)
+    queryClient.setQueryData(
+      consoleQuery.apps.byAppId.triggers.get.queryKey({
+        input: { params: { app_id: appDetail.id } },
+      }),
+      {
+        data: (appTriggersState.data?.data ?? []).map((trigger) => ({
+          id: trigger.node_id,
+          icon: '',
+          provider_name: '',
+          title: trigger.node_id,
+          trigger_type: 'schedule',
+          ...trigger,
+        })),
+      },
+    )
   return {
     ...renderWithConsoleState(ui, { wrapper: createQueryClientWrapper(queryClient) }),
     queryClient,
@@ -126,6 +129,7 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'features.get': () => fetchFeatures(),
+      'apps.byAppId.triggers.get': () => fetchTriggers(),
       'files.upload.get': () => createFileUploadConfigFixture(),
       'apps.byAppId.workflows.defaultWorkflowBlockConfigs.get': () => [],
       'apps.byAppId.workflows.publish.get': () => createWorkflowResponseFixture(),
@@ -190,6 +194,7 @@ describe('WorkflowApp', () => {
     appTriggersState = {}
     navigation.navigate('?')
     fetchFeatures.mockReset()
+    fetchTriggers.mockReset().mockResolvedValue({ data: [] })
     mockFetchRunDetail.mockReset().mockResolvedValue({ inputs: null })
   })
 
@@ -201,6 +206,39 @@ describe('WorkflowApp', () => {
       expect(screen.getByLabelText('Collaboration enabled')).toHaveTextContent(String(enabled))
     },
   )
+
+  it('starts a restricted developer canvas without triggers, run replay or collaboration', async () => {
+    navigation.navigate('?replayRunId=old-run')
+    appDetail.permission_keys = [
+      'plus.restricted',
+      AppACLPermission.Edit,
+      AppACLPermission.TestAndRun,
+    ]
+    useTriggerStatusStore.getState().setTriggerStatuses({ old: 'enabled' })
+    render(<WorkflowApp />, { collaboration: true, skipTriggerSeed: true })
+    expect(await screen.findByRole('region', { name: 'Workflow canvas' })).toBeVisible()
+    expect(screen.getByLabelText('Collaboration enabled')).toHaveTextContent('false')
+    expect(useTriggerStatusStore.getState().triggerStatuses).toEqual({})
+    expect(fetchTriggers).not.toHaveBeenCalled()
+    expect(mockFetchRunDetail).not.toHaveBeenCalled()
+  })
+
+  it('turns off collaboration when an open app becomes restricted', async () => {
+    const { queryClient } = render(<WorkflowApp />, { collaboration: true, skipTriggerSeed: true })
+    expect(await screen.findByRole('region', { name: 'Workflow canvas' })).toBeVisible()
+    expect(screen.getByLabelText('Collaboration enabled')).toHaveTextContent('true')
+    expect(fetchTriggers).toHaveBeenCalledOnce()
+    await act(() =>
+      seedAppDetail(queryClient, {
+        ...appDetail,
+        permission_keys: ['plus.restricted', AppACLPermission.Edit],
+      }),
+    )
+    await waitFor(() =>
+      expect(screen.getByLabelText('Collaboration enabled')).toHaveTextContent('false'),
+    )
+    expect(fetchTriggers).toHaveBeenCalledOnce()
+  })
 
   it('opens the editor without collaboration when an older API omits the capability', async () => {
     const features = createFeaturesFixture()

@@ -57,6 +57,7 @@ from repositories.agent.agent_package_resources import (
 )
 from repositories.external_agents.workflow_bindings import _target
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
+from repositories.resource_access_extend import app_is_restricted
 from repositories.workflow.agent_package_export import read_workflow_agent_package_source
 from repositories.workflow.agent_package_import import SQLAlchemyWorkflowAgentPackageImportStore
 from services.agent.dependency_service import extract_agent_soul_dependencies, extract_package_dependencies
@@ -701,8 +702,11 @@ class AppDslService:
                 App.tenant_id == account.current_tenant_id,
                 App.status == "normal",
             )
+            .with_for_update()
             .execution_options(populate_existing=True)
         )
+        if app is not None and app_is_restricted(self._session, tenant_id=account.current_tenant_id, app_id=app.id):
+            return None
         if app is not None and not rbac_allowed and app.maintainer != account.id:
             raise NoPermissionError("You do not have permission to overwrite this app")
         return app

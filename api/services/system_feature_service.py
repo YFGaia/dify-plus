@@ -142,6 +142,16 @@ class SystemFeatureService:
             branding.favicon = branding_info.get("favicon", "")
         return branding
 
+    @staticmethod
+    def supports_resource_policy_management() -> bool:
+        """Expose Plus policy administration only on Community installations using workspace roles."""
+        return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.COMMUNITY and not dify_config.RBAC_ENABLED
+
+    @staticmethod
+    def supports_managed_workspace_creation() -> bool:
+        """Plus administrators can provision extra Community workspaces independently of signup."""
+        return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.COMMUNITY
+
     @classmethod
     def is_workspace_creation_allowed(cls) -> bool:
         """Resolve the backend workspace-creation policy, including the Enterprise override."""

@@ -8,9 +8,13 @@ from uuid import uuid4
 
 import pytest
 from flask import Flask
+from sqlalchemy.orm import Session, sessionmaker
 
 from controllers.files import bp as files_bp
 from libs.datetime_utils import utc_now
+from models.model import App, AppMode
+from models.resource_access_extend import ResourcePolicyExtend
+from repositories.log_export_email_repository import LogExportEmailRepository
 from services.agent.observability_contracts import AgentLogExportFilters
 from services.entities.conversation_entities import ConsoleConversationLogFilters
 from services.retention import log_export_storage
@@ -34,8 +38,15 @@ from tests.helpers.unit.log_export_fixtures import LogExportRedisIo, LogExportSt
 _SECRET = "log-export-signing-test-secret-at-least-32-bytes"
 
 
+class _InheritedExport:
+    @staticmethod
+    def can_export(**_scope: object) -> bool:
+        return True
+
+
 @dataclass(frozen=True)
 class _FileServices:
+    log_export_email_repository: LogExportEmailRepository | _InheritedExport
     conversation_log_exports: LogExportTaskService[ConsoleConversationLogFilters]
     workflow_log_exports: LogExportTaskService[WorkflowLogExportFilters]
     agent_log_exports: LogExportTaskService[AgentLogExportFilters]
@@ -45,11 +56,12 @@ def _unused_write(*_args: object, **_kwargs: object) -> int:
     raise AssertionError("File delivery tests must not generate CSVs.")
 
 
-def _build_files_app(redis: LogExportRedisIo) -> Flask:
+def _build_files_app(redis: LogExportRedisIo, policy: LogExportEmailRepository | None = None) -> Flask:
     app = Flask(__name__)
     app.config["TESTING"] = True
     app.register_blueprint(files_bp)
     app.extensions["application_services"] = _FileServices(
+        log_export_email_repository=policy or _InheritedExport(),
         conversation_log_exports=LogExportTaskService(
             task_type=ConversationLogExportTask,
             export_kind=LogExportKind.CONVERSATION,
@@ -351,3 +363,54 @@ def test_signed_file_endpoint_rejects_invalid_kind_signature_and_deleted_or_unre
         expires_in=60,
     )
     assert client.get(pending_link.download_url).status_code == 404
+
+
+def test_previous_signed_download_checks_live_policy_before_opening_and_between_chunks(
+    config_overrides: Callable[..., None],
+    log_export_redis: LogExportRedisIo,
+    log_export_storage: LogExportStorageIo,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    """Changing the policy invalidates an already issued URL and ends an in-progress download."""
+    config_overrides(SECRET_KEY=_SECRET, FILES_URL="")
+    workspace, app_id = str(uuid4()), str(uuid4())
+    policy = ResourcePolicyExtend(
+        tenant_id=workspace, app_id=app_id, mode="selected", state="shadow", revision=1, updated_by=str(uuid4())
+    )
+    access = LogExportEmailRepository(session_factory=sqlite_session_factory)
+    with sqlite_session_factory.begin() as session:
+        session.add_all(
+            [
+                policy,
+                App(
+                    id=app_id, tenant_id=workspace, name="CSV", mode=AppMode.WORKFLOW, enable_site=True, enable_api=True
+                ),
+            ]
+        )
+    kind = LogExportKind.WORKFLOW
+    key = f"workflow-log-exports/{workspace}/{app_id}/1.csv"
+    task_id = _store_ready_task(log_export_redis, kind=kind, workspace_id=workspace, app_id=app_id, storage_key=key)
+    url = sign_log_export_file_url(
+        workspace_id=workspace, export_kind=kind, app_id=app_id, task_id=task_id, expires_in=60
+    ).download_url
+    client = _build_files_app(log_export_redis, policy=access).test_client()
+
+    def chunks() -> Generator[bytes]:
+        yield b"initial"
+        with sqlite_session_factory.begin() as session:
+            session.add(policy)
+            policy.state = "frozen"
+        yield b"withheld"
+
+    log_export_storage.load.side_effect = lambda _key, **_kwargs: chunks()
+    with client.get(url) as response:
+        assert response.status_code == 200
+        assert response.data == b"initial"
+    assert client.get(url).status_code == 404
+    with sqlite_session_factory.begin() as session:
+        session.add(policy)
+        policy.state = "active"
+    assert client.get(url).status_code == 404
+    log_export_storage.load.assert_called_once()
+    assert not access.can_export(tenant_id=str(uuid4()), app_id=app_id, export_kind=kind)
+    assert access.can_export(tenant_id=workspace, app_id=app_id, export_kind=LogExportKind.AGENT)

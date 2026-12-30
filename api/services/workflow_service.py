@@ -116,6 +116,8 @@ from models.workflow import (
     resolve_workflow_kind,
 )
 from repositories.app.console_repository import require_console_app
+from repositories.app.studio_access_extend import check_studio_graph, lock_studio_write
+from repositories.resource_access_extend import app_access_filter
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 from repositories.workflow.version_repository import (
@@ -384,7 +386,10 @@ class WorkflowService:
             return {}
 
         stmt = select(App.id, App.maintainer).where(
-            App.id.in_(app_ids), App.tenant_id == tenant_id, App.status == "normal"
+            App.id.in_(app_ids),
+            App.tenant_id == tenant_id,
+            App.status == "normal",
+            app_access_filter(tenant_id=tenant_id, account_id=None, action="machine"),
         )
         return {str(app_id): maintainer for app_id, maintainer in session.execute(stmt)}
 
@@ -446,6 +451,7 @@ class WorkflowService:
                 Workflow.type == WorkflowType.WORKFLOW,
                 Workflow.kind == WorkflowKind.EVALUATION,
                 Workflow.version != Workflow.VERSION_DRAFT,
+                app_access_filter(tenant_id=tenant_id, account_id=None, action="machine"),
                 App.status == "normal",
             )
         )
@@ -550,6 +556,15 @@ class WorkflowService:
             else nullcontext()
         ):
             workflow = self.get_draft_workflow_for_update(app_model=app_model, session=session)
+            restricted = lock_studio_write(session, app=app_model, account_id=account.id, action="edit")
+            if restricted:
+                check_studio_graph(
+                    graph,
+                    workflow.features if graph_only and workflow else features,
+                    conversation_variables=workflow._conversation_variables
+                    if graph_only and workflow
+                    else [var.model_dump() for var in conversation_variables],
+                )
             previous_upload_file_payloads = (
                 (workflow.graph, workflow._conversation_variables) if workflow is not None else ()
             )
@@ -658,6 +673,7 @@ class WorkflowService:
         The transaction is committed before this method returns.
         """
         workflow = self.get_draft_workflow_for_update(app_model=app_model, session=session)
+        lock_studio_write(session, app=app_model, account_id=account.id, action="edit")
         if not workflow:
             raise ValueError("No draft workflow found.")
 
@@ -681,8 +697,8 @@ class WorkflowService:
         """
         Update draft workflow features
         """
-        # fetch draft workflow by app_model
-        workflow = self.get_draft_workflow(app_model=app_model, session=session)
+        workflow = self.get_draft_workflow_for_update(app_model=app_model, session=session)
+        restricted = lock_studio_write(session, app=app_model, account_id=account.id, action="edit")
 
         if not workflow:
             raise ValueError("No draft workflow found.")
@@ -690,6 +706,8 @@ class WorkflowService:
         # validate features structure
         self.validate_features_structure(app_model=app_model, features=features)
 
+        if restricted:
+            check_studio_graph(workflow.graph, features)
         workflow.features = json.dumps(features)
         workflow.updated_by = account.id
         workflow.updated_at = naive_utc_now()
@@ -728,6 +746,12 @@ class WorkflowService:
         self.validate_graph_structure(graph=source_workflow.graph_dict)
 
         draft_workflow = self.get_draft_workflow_for_update(app_model=app_model, session=session)
+        if lock_studio_write(session, app=app_model, account_id=account.id, action="edit"):
+            check_studio_graph(
+                source_workflow.graph,
+                source_workflow.features,
+                conversation_variables=source_workflow._conversation_variables,
+            )
         previous_upload_file_payloads = (
             (draft_workflow.graph, draft_workflow._conversation_variables) if draft_workflow is not None else ()
         )
@@ -873,11 +897,20 @@ class WorkflowService:
             if trigger_node_count > 2:
                 raise TriggerNodeLimitExceededError(count=trigger_node_count, limit=2)
 
-        if node_id := first_end_user_tool_node(draft_workflow.graph_dict):
-            # Finish external validation before serializing publication with Tool conversion.
-            session.scalar(
-                select(App.id).where(App.id == app_model.id, App.tenant_id == app_model.tenant_id).with_for_update()
+        # Finish external validation before serializing publication with policy and Tool changes.
+        restricted = lock_studio_write(
+            session,
+            app=app_model,
+            account_id=account.id,
+            action="machine" if workflow_kind == WorkflowKind.EVALUATION else "publish",
+        )
+        if restricted:
+            check_studio_graph(
+                draft_workflow.graph,
+                draft_workflow.features,
+                conversation_variables=draft_workflow._conversation_variables,
             )
+        if node_id := first_end_user_tool_node(draft_workflow.graph_dict):
             tool_id = session.scalar(
                 select(WorkflowToolProvider.id)
                 .where(

@@ -722,7 +722,10 @@ def test_prepare_conversation_log_export_includes_the_end_of_the_local_day(
     services: _Services = harness.app.extensions["application_services"]
     with config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY):
         prepared = services.conversation_log_exports.prepare_task(
-            tenant_id=harness.tenant.id, app_id=harness.target.id, task_id=response.get_json()["task_id"]
+            can_export=lambda: True,
+            tenant_id=harness.tenant.id,
+            app_id=harness.target.id,
+            task_id=response.get_json()["task_id"],
         )
 
     assert prepared is not None

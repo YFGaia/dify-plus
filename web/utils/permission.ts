@@ -37,6 +37,7 @@ export type PermissionContext = {
   workspacePermissionKeys: readonly PermissionKey[] | null | undefined
   appDeployEnabled: boolean
   resourceAccessConfigAvailable: boolean
+  plusAccessConfigAvailable?: boolean
 }
 
 export type PermissionResource = {
@@ -125,11 +126,10 @@ export const getAppACLCapabilities = (
   context: PermissionContext,
 ): AppACLCapabilities => {
   const permissionKeys = resource?.permission_keys
-  const hasMaintainerPermissions = shouldGrantMaintainerPermissions(
-    resource?.maintainer,
-    context,
-    'app.create_and_management',
-  )
+  const restricted = hasPermission(permissionKeys, 'plus.restricted')
+  const hasMaintainerPermissions =
+    !restricted &&
+    shouldGrantMaintainerPermissions(resource?.maintainer, context, 'app.create_and_management')
   const canViewLayout = hasResourcePermission(
     permissionKeys,
     AppACLPermission.ViewLayout,
@@ -160,7 +160,9 @@ export const getAppACLCapabilities = (
     canTestAndRun,
     canEdit,
     canAccessLayout: canViewLayout || canTestAndRun || canEdit,
-    canPreviewApp: canViewLayout || canTestAndRun,
+    canPreviewApp: restricted
+      ? hasPermission(permissionKeys, 'plus.use')
+      : canViewLayout || canTestAndRun,
     canImportExportDSL: hasResourcePermission(
       permissionKeys,
       AppACLPermission.ImportExportDSL,
@@ -193,12 +195,13 @@ export const getAppACLCapabilities = (
       hasMaintainerPermissions,
     ),
     canAccessConfig:
-      context.resourceAccessConfigAvailable &&
-      hasResourcePermission(
-        permissionKeys,
-        AppACLPermission.AccessConfig,
-        hasMaintainerPermissions,
-      ),
+      context.plusAccessConfigAvailable === true ||
+      (context.resourceAccessConfigAvailable &&
+        hasResourcePermission(
+          permissionKeys,
+          AppACLPermission.AccessConfig,
+          hasMaintainerPermissions,
+        )),
   }
 }
 

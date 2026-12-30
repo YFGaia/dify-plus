@@ -1964,6 +1964,19 @@ export const consoleRoutes: ConsoleRoutes = {
     byUrl: { get: 'GET /remote-files/{url}' },
   },
   resetPassword: { post: 'POST /reset-password' },
+  resourceAccessExtend: {
+    apps: {
+      get: 'GET /resource-access-extend/apps',
+      byAppId: {
+        get: 'GET /resource-access-extend/apps/{app_id}',
+        put: 'PUT /resource-access-extend/apps/{app_id}',
+        effective: { get: 'GET /resource-access-extend/apps/{app_id}/effective' },
+        preview: { post: 'POST /resource-access-extend/apps/{app_id}/preview' },
+        restore: { post: 'POST /resource-access-extend/apps/{app_id}/restore' },
+      },
+    },
+    batch: { post: 'POST /resource-access-extend/batch' },
+  },
   resourceAccessTokens: {
     get: 'GET /resource-access-tokens',
     post: 'POST /resource-access-tokens',
@@ -2165,6 +2178,7 @@ export const consoleRoutes: ConsoleRoutes = {
       get: 'GET /system-manage-extend/quota-management',
       set: { post: 'POST /system-manage-extend/quota-management/set' },
     },
+    workspaces: { post: 'POST /system-manage-extend/workspaces' },
   },
   tagBindings: { post: 'POST /tag-bindings', remove: { post: 'POST /tag-bindings/remove' } },
   tags: {

@@ -5,12 +5,13 @@ from uuid import uuid4
 
 import pytest
 from flask import Flask, request
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import Unauthorized
 
 from controllers.console import wraps as console_wraps
 from controllers.web import completion, login, workflow, wraps
-from controllers.web.error import WebAppNotFoundError
+from controllers.web.error import WebAppAuthAccessDeniedError, WebAppNotFoundError
+from controllers.web.passport import PassportResource
 from extensions.ext_application_services import ApplicationServices
 from extensions.ext_login import bind_account_loader
 from libs.passport import PassportService
@@ -19,7 +20,11 @@ from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, Te
 from models.enums import CustomizeTokenStrategy, EndUserType
 from models.model import App, AppMode, AppModelConfig, EndUser, Site
 from models.model_extend import AppExtend
+from models.resource_access_extend import ResourcePolicyExtend
 from models.workflow import Workflow, WorkflowType
+from repositories.app.console_repository import ConsoleAppRepository
+from services.consumer_service import ConsumerIdentity
+from services.entities.passport_entities import WebAppResourceAccess
 from services.webapp_actor_extend import verified_console_account
 from services.webapp_console_identity_extend import get_console_account_extend
 
@@ -255,3 +260,97 @@ def test_audio_access_uses_the_same_verified_console_actor(
     with app.test_request_context("/", method="POST", headers=headers):
         assert _admit_audio(lambda ref, _: verified_console_account(ref.app_id, ref.end_user_id))() == persisted.id
         assert verified_console_account(model.id, user.id) is None
+
+
+def test_controlled_passport_rechecks_membership_and_never_adopts_guest(
+    app: Flask,
+    persisted: Account,
+    sqlite_session: Session,
+    account_application_services: ApplicationServices,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Shadow preserves anonymous restoration. Activation requires the live, matching Console actor on every read."""
+    model, guest = _publish(sqlite_session, persisted.id, AppMode.CHAT, "controlled", True)
+    membership = sqlite_session.query(TenantAccountJoin).filter_by(account_id=persisted.id).one()
+    model.tenant_id = guest.tenant_id = membership.tenant_id
+    policy = ResourcePolicyExtend(
+        tenant_id=model.tenant_id, app_id=model.id, mode="all", state="shadow", revision=1, updated_by=persisted.id
+    )
+    sqlite_session.add(policy)
+    sqlite_session.commit()
+    headers = {"X-App-Code": "controlled", "Cookie": _cookie(persisted.id)}
+
+    def issue() -> str:
+        with app.test_request_context("/passport?user_id=browser", headers=headers):
+            return PassportResource().get()["access_token"]
+
+    def status() -> bool:
+        with app.test_request_context("/login/status?app_code=controlled", headers=headers):
+            return login.LoginStatusApi().get()["app_logged_in"]
+
+    headers["X-App-Passport"] = issue()
+    with app.test_request_context("/site", headers=headers):
+        assert wraps.decode_jwt_token()[1].id == guest.id
+    policy.state = "active"
+    sqlite_session.commit()
+    assert not status()
+    with app.test_request_context("/site", headers=headers), pytest.raises(Unauthorized):
+        wraps.decode_jwt_token()
+    headers["X-App-Passport"] = issue()
+    assert status()
+    with app.test_request_context("/site", headers=headers):
+        _, bound = wraps.decode_jwt_token()
+        assert bound.id != guest.id
+        assert bound.account_id == persisted.id
+
+    def generate(**kwargs) -> dict[str, bool]:
+        assert verified_console_account(model.id, bound.id) == persisted.id
+        assert kwargs["payer_account_id"] == persisted.id
+        assert kwargs["user"].id == bound.id
+        return {"ok": True}
+
+    monkeypatch.setattr(account_application_services.app_generation, "generate", generate)
+    monkeypatch.setattr(completion.AppGenerateServiceExtend, "calculate_cumulative_usage", lambda **_kwargs: None)
+    with app.test_request_context("/", method="POST", headers=headers, json={"inputs": {}, "query": "hello"}):
+        assert wraps.validate_jwt_token(completion.ChatApi().post)().get_json() == {"ok": True}
+        assert verified_console_account(model.id, bound.id) is None
+    assert PassportService().verify(issue())["end_user_id"] == bound.id
+    assert persisted.id not in str(PassportService().verify(headers["X-App-Passport"]))
+    with app.test_request_context("/site", headers={**headers, "Cookie": ""}), pytest.raises(Unauthorized):
+        wraps.decode_jwt_token()
+    other = Account(name="Second", email="second@example.com", status=AccountStatus.ACTIVE)
+    sqlite_session.add_all(
+        [
+            other,
+            TenantAccountJoin(
+                account_id=other.id, tenant_id=model.tenant_id, role=TenantAccountRole.NORMAL, current=True
+            ),
+        ]
+    )
+    sqlite_session.commit()
+    with (
+        app.test_request_context("/site", headers={**headers, "Cookie": _cookie(other.id)}),
+        pytest.raises(Unauthorized),
+    ):
+        wraps.decode_jwt_token()
+    history = ConsoleAppRepository(session_factory=sqlite_session_factory)
+    identity = ConsumerIdentity(persisted.id)
+    assert [record.id for record in history.by_ids(identity, [model.id])] == [model.id]
+    membership.current = False
+    sqlite_session.commit()
+    assert not history.by_ids(identity, [model.id])
+    assert (
+        account_application_services.webapp_access.resource_access(model.id, persisted.id)
+        == WebAppResourceAccess.DENIED
+    )
+    membership.current = True
+    policy.mode = "selected"
+    sqlite_session.commit()
+    with app.test_request_context("/site", headers=headers), pytest.raises(WebAppAuthAccessDeniedError):
+        wraps.decode_jwt_token()
+    assert not status()
+    with pytest.raises(WebAppAuthAccessDeniedError):
+        issue()
+    sqlite_session.refresh(guest)
+    assert guest.account_id is None

@@ -10,6 +10,7 @@ from models.account import Account
 from models.model import App
 from models.tools import WorkflowToolProvider
 from models.workflow import Workflow
+from repositories.resource_access_extend import machine_app_filter
 
 
 class SQLAlchemyWorkflowToolSourceRepository:
@@ -31,6 +32,7 @@ class SQLAlchemyWorkflowToolSourceRepository:
                 .outerjoin(Account, Account.id == WorkflowToolProvider.user_id)
                 .where(
                     App.tenant_id == tenant_id,
+                    machine_app_filter(tenant_id),
                     Workflow.tenant_id == tenant_id,
                     WorkflowToolProvider.tenant_id == tenant_id,
                     WorkflowToolProvider.id.in_(provider_ids),
@@ -71,6 +73,7 @@ class SQLAlchemyWorkflowToolSourceRepository:
             .where(
                 App.id == app_id,
                 App.tenant_id == tenant_id,
+                machine_app_filter(tenant_id),
                 Workflow.id == workflow_id,
                 Workflow.tenant_id == tenant_id,
                 Workflow.app_id == app_id,

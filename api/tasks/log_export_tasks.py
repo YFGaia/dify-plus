@@ -57,12 +57,16 @@ def prepare_log_export_task(*, tenant_id: str, app_id: str, task_id: str, export
         case LogExportKind.AGENT:
             exports = services.agent_log_exports
 
+    def can_export() -> bool:
+        """Require the live policy for each step, even for a redelivered task queued before activation."""
+        return services.log_export_email_repository.can_export(tenant_id=tenant_id, app_id=app_id, export_kind=kind)
+
     logger.info("Preparing %s log export: tenant=%s app=%s task=%s", export_kind, tenant_id, app_id, task_id)
     try:
-        ready_task = exports.prepare_task(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
+        ready_task = exports.prepare_task(tenant_id=tenant_id, app_id=app_id, task_id=task_id, can_export=can_export)
     finally:
         dispatch_log_export_head(tenant_id, redis=redis_client)
-    if ready_task is None:
+    if ready_task is None or not can_export():
         return
 
     try:

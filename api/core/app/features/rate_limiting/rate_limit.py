@@ -192,6 +192,7 @@ class RateLimitGenerator:
         self.generator = generator
         self.request_id = request_id
         self.closed = False
+        self.allow_delivery: Callable[[], bool] | None = None
 
     def __iter__(self):
         return self
@@ -200,7 +201,11 @@ class RateLimitGenerator:
         if self.closed:
             raise StopIteration
         try:
-            return next(self.generator)
+            item = next(self.generator)
+            # Check after a possibly blocking read, before yielding the frame.
+            if self.allow_delivery is not None and not self.allow_delivery():
+                raise StopIteration
+            return item
         except Exception:
             self.close()
             raise

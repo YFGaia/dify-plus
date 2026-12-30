@@ -62,7 +62,12 @@ class _FakeAccounts:
 @dataclass
 class _FakeEmailRepository:
     app_name: str
+    allowed: bool = True
     read_calls: list[dict[str, object]] = field(default_factory=list)
+
+    def can_export(self, *, tenant_id: str, app_id: str, export_kind: LogExportKind) -> bool:
+        assert self.read_calls[-1] == {"tenant_id": tenant_id, "app_id": app_id, "export_kind": export_kind}
+        return self.allowed
 
     def read_app_name(self, *, tenant_id: str, app_id: str, export_kind: LogExportKind) -> str:
         self.read_calls.append({"tenant_id": tenant_id, "app_id": app_id, "export_kind": export_kind})
@@ -286,3 +291,24 @@ def test_email_availability_requires_console_web_url() -> None:
         patch("controllers.console.app.log_export_response.is_mail_enabled", return_value=True),
     ):
         assert _log_export_email_is_available()
+
+
+def test_queued_email_rechecks_policy_before_delivery() -> None:
+    services = _fake_services()
+    services.log_export_email_repository.allowed = False
+    with (
+        config_overrides_context(CONSOLE_WEB_URL="https://console.example.com/"),
+        patch.object(mail_log_export_task.mail, "is_inited", return_value=True),
+        patch("extensions.ext_application_services.application_services", return_value=services),
+        patch.object(mail_log_export_task, "get_email_i18n_service") as email,
+    ):
+        mail_log_export_task.send_log_export_ready_email_task.run(
+            tenant_id="tenant-1",
+            app_id="app-1",
+            task_id="task-1",
+            export_kind=LogExportKind.WORKFLOW.value,
+            requested_by="account-1",
+            expires_at="2027-01-01T00:00:00+00:00",
+        )
+    assert len(services.log_export_email_notifications.claim_calls) == 1
+    email.assert_not_called()

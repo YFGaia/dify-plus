@@ -13,6 +13,7 @@ from models import Account, Tenant
 from models.account import TenantAccountJoin
 from models.model import App
 from models.tools import MCPToolProvider
+from repositories.resource_access_extend import machine_app_filter
 from services.app_dsl_service import AppDslService
 from services.data_migration.dependency_discovery_service import DependencyDiscoveryService, DiscoveredDependency
 from services.data_migration.entities import (
@@ -241,8 +242,15 @@ class MigrationExportService:
             if not selection.app_ids:
                 return []
             query = query.where(App.id.in_(selection.app_ids))
-        apps = list(session.scalars(query).all())
-        if not selection.export_all_apps and len(apps) != len(set(selection.app_ids)):
+        visible = machine_app_filter(tenant_id)
+        if selection.export_all_apps:
+            # Use a single snapshot. Never present a partial migration as a complete backup.
+            rows = session.execute(query.add_columns(visible)).all()
+            if any(not allowed for _, allowed in rows):
+                raise MigrationDataError("Cannot export every app while resource restrictions are active.")
+            return [app for app, _ in rows]
+        apps = list(session.scalars(query.where(visible)).all())
+        if len(apps) != len(set(selection.app_ids)):
             found_ids = {app.id for app in apps}
             missing_ids = [app_id for app_id in selection.app_ids if app_id not in found_ids]
             raise MigrationDataError(

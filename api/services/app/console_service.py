@@ -209,6 +209,25 @@ class AppLifecycle(Protocol):
     def present(self, context: RequestContext, app: AppRecord, *, mask_credentials: bool = False) -> AppRecord: ...
 
 
+def _project_app(app: AppRecord, mode: str | None, keys: list[str], *, detail: bool = False) -> AppRecord:
+    """Materialize the permission intersection. Summary readers never receive prompts, site codes or tools."""
+    record = replace(app, access_mode=mode, permission_keys=keys)
+    if "plus.restricted" not in keys:
+        return record
+    if "app.acl.view_layout" not in keys:
+        raise ConsoleAppNotFoundError("App not found")
+    editing = "app.acl.edit" in keys
+    return replace(
+        record,
+        desc_or_prompt=app.description,
+        app_model_config=app.app_model_config if editing and detail else None,
+        site=app.site if "plus.use" in keys else None,
+        tracing=None,
+        deleted_tools=app.deleted_tools if editing else [],
+        tool_references=app.tool_references if editing else (),
+    )
+
+
 class ConsoleAppService:
     def __init__(
         self,
@@ -418,22 +437,24 @@ class ConsoleAppService:
         keys = permissions.keys_for(app_ids)
         return replace(
             page,
-            data=[
-                replace(app, access_mode=modes.get(app.id), permission_keys=keys.get(app.id, [])) for app in page.data
-            ],
+            data=[_project_app(app, modes.get(app.id), keys.get(app.id, [])) for app in page.data],
         )
 
     def recent(self, context: RequestContext, limit: int) -> list[RecentAppListItem]:
         permissions = self._access.permissions(context)
         apps = self._apps.recent(context, permissions.filter_list(AppListParams(limit=limit)))
         keys = permissions.keys_for([app.id for app in apps])
-        return [replace(app, permission_keys=keys.get(app.id, [])) for app in apps]
+        return [
+            replace(app, permission_keys=keys.get(app.id, []))
+            for app in apps
+            if "plus.restricted" not in keys.get(app.id, []) or "app.acl.view_layout" in keys[app.id]
+        ]
 
     def get(self, context: RequestContext, app_id: str) -> AppRecord:
         app = self._lifecycle.present(context, self._apps.get(context, app_id), mask_credentials=True)
         access_mode = self._access.access_mode(app.id)
         keys = self._access.permissions(context, app_id=app.id).keys_for([app.id])
-        return replace(app, access_mode=access_mode, permission_keys=keys.get(app.id, []))
+        return _project_app(app, access_mode, keys.get(app.id, []), detail=True)
 
     def create(self, context: RequestContext, params: CreateAppParams) -> AppRecord:
         settings = self._lifecycle.prepare_creation(context, params)

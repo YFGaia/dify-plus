@@ -666,6 +666,7 @@ class TestWorkflowServiceCases:
             The draft is validated before creation to ensure graph and features are valid.
             """
             app = TestWorkflowAssociatedDataFactory.create_app()
+            sqlite_session.add(app)
             account = TestWorkflowAssociatedDataFactory.create_account()
             graph = TestWorkflowAssociatedDataFactory.create_valid_workflow_graph()
             features = {"file_upload": {"enabled": False}}
@@ -709,6 +710,7 @@ class TestWorkflowServiceCases:
             The unique_hash is used for optimistic locking to prevent conflicts.
             """
             app = TestWorkflowAssociatedDataFactory.create_app()
+            sqlite_session.add(app)
             account = TestWorkflowAssociatedDataFactory.create_account()
             graph = TestWorkflowAssociatedDataFactory.create_valid_workflow_graph()
             features = {"file_upload": {"enabled": False}}
@@ -740,6 +742,7 @@ class TestWorkflowServiceCases:
         ) -> None:
             """A collaborative graph-only save locks the draft and keeps server environment values."""
             app = TestWorkflowAssociatedDataFactory.create_app()
+            sqlite_session.add(app)
             account = TestWorkflowAssociatedDataFactory.create_account()
             workflow = TestWorkflowAssociatedDataFactory.create_workflow()
             remote_variable = StringVariable(
@@ -787,6 +790,7 @@ class TestWorkflowServiceCases:
         ) -> None:
             """Graph changes and a per-ID environment patch commit without replacing untouched aliases."""
             app = TestWorkflowAssociatedDataFactory.create_app()
+            sqlite_session.add(app)
             account = TestWorkflowAssociatedDataFactory.create_account()
             workflow = TestWorkflowAssociatedDataFactory.create_workflow()
             remote_variable = StringVariable(id="env-a", name="a", value="remote-a", selector=["env", "a"])
@@ -827,6 +831,7 @@ class TestWorkflowServiceCases:
         ) -> None:
             """Legacy full-draft saves retain their full environment replacement contract."""
             app = TestWorkflowAssociatedDataFactory.create_app()
+            sqlite_session.add(app)
             account = TestWorkflowAssociatedDataFactory.create_account()
             workflow = TestWorkflowAssociatedDataFactory.create_workflow()
             workflow.environment_variables = [
@@ -854,6 +859,7 @@ class TestWorkflowServiceCases:
             self, workflow_service: WorkflowService, sqlite_session: Session
         ):
             app = TestWorkflowAssociatedDataFactory.create_app()
+            sqlite_session.add(app)
             account = TestWorkflowAssociatedDataFactory.create_account()
             existing_features = {"file_upload": {"enabled": True}}
             existing_environment_variables = [
@@ -911,6 +917,7 @@ class TestWorkflowServiceCases:
             self, workflow_service: WorkflowService, sqlite_session: Session
         ):
             app = TestWorkflowAssociatedDataFactory.create_app()
+            sqlite_session.add(app)
             account = TestWorkflowAssociatedDataFactory.create_account()
             graph = TestWorkflowAssociatedDataFactory.create_valid_workflow_graph()
             features = {"file_upload": {"enabled": True}}
@@ -955,6 +962,7 @@ class TestWorkflowServiceCases:
             This prevents overwriting concurrent changes.
             """
             app = TestWorkflowAssociatedDataFactory.create_app()
+            sqlite_session.add(app)
             account = TestWorkflowAssociatedDataFactory.create_account()
             graph = TestWorkflowAssociatedDataFactory.create_valid_workflow_graph()
             features = {}
@@ -978,6 +986,7 @@ class TestWorkflowServiceCases:
             self, workflow_service: WorkflowService, sqlite_session: Session
         ):
             app = TestWorkflowAssociatedDataFactory.create_app()
+            sqlite_session.add(app)
             account = TestWorkflowAssociatedDataFactory.create_account()
             legacy_features = {
                 "file_upload": {
@@ -1238,6 +1247,7 @@ class TestWorkflowServiceCases:
         ) -> None:
             """A patch preserves untouched variables while applying ordered upserts and deletions."""
             app = TestWorkflowAssociatedDataFactory.create_app()
+            sqlite_session.add(app)
             account = TestWorkflowAssociatedDataFactory.create_account()
             workflow = TestWorkflowAssociatedDataFactory.create_workflow()
             workflow.environment_variables = [
@@ -1274,6 +1284,7 @@ class TestWorkflowServiceCases:
         ) -> None:
             """The merge reads the draft with a row lock before applying a partial update."""
             app = TestWorkflowAssociatedDataFactory.create_app()
+            sqlite_session.add(app)
             account = TestWorkflowAssociatedDataFactory.create_account()
             workflow = TestWorkflowAssociatedDataFactory.create_workflow()
             sqlite_session.add(workflow)
@@ -1301,6 +1312,7 @@ class TestWorkflowServiceCases:
         ) -> None:
             """A patch cannot both upsert and delete the same variable ID."""
             app = TestWorkflowAssociatedDataFactory.create_app()
+            sqlite_session.add(app)
             account = TestWorkflowAssociatedDataFactory.create_account()
             variable = StringVariable(id="env-a", name="a", value="a", selector=["env", "a"])
             sqlite_session.add(TestWorkflowAssociatedDataFactory.create_workflow())
@@ -1320,6 +1332,7 @@ class TestWorkflowServiceCases:
         ) -> None:
             """A patch fails when the app has no draft workflow to lock."""
             app = TestWorkflowAssociatedDataFactory.create_app()
+            sqlite_session.add(app)
             account = TestWorkflowAssociatedDataFactory.create_account()
 
             with pytest.raises(ValueError, match="No draft workflow found."):
@@ -1462,6 +1475,7 @@ class TestWorkflowServiceCases:
             - Continue editing draft without affecting published version
             """
             app = TestWorkflowAssociatedDataFactory.create_app()
+            sqlite_session.add(app)
             account = TestWorkflowAssociatedDataFactory.create_account()
             graph = TestWorkflowAssociatedDataFactory.create_valid_workflow_graph()
 
@@ -1494,6 +1508,7 @@ class TestWorkflowServiceCases:
             would make two different workflows share an identity.
             """
             app = TestWorkflowAssociatedDataFactory.create_app()
+            sqlite_session.add(app)
             account = TestWorkflowAssociatedDataFactory.create_account()
             graph = TestWorkflowAssociatedDataFactory.create_valid_workflow_graph()
 
@@ -1527,6 +1542,7 @@ class TestWorkflowServiceCases:
             published: list[Workflow] = []
             for app_id in ("app-first", "app-second"):
                 app = TestWorkflowAssociatedDataFactory.create_app(app_id=app_id)
+                sqlite_session.add(app)
                 draft = TestWorkflowAssociatedDataFactory.create_workflow(
                     workflow_id=f"draft-{app_id}",
                     app_id=app_id,
@@ -1624,6 +1640,7 @@ class TestWorkflowServiceCases:
             """Cloud Sandbox may publish up to two trigger nodes; a third one is rejected."""
             config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
             app = TestWorkflowAssociatedDataFactory.create_app()
+            sqlite_session.add(app)
             account = TestWorkflowAssociatedDataFactory.create_account()
             graph = {
                 "nodes": [
@@ -2164,6 +2181,7 @@ class TestWorkflowServiceCases:
             credential_settings: dict[str, object],
         ) -> None:
             app = TestWorkflowAssociatedDataFactory.create_app()
+            sqlite_session.add(app)
             account = TestWorkflowAssociatedDataFactory.create_account()
             graph = {
                 "nodes": [
@@ -2201,6 +2219,8 @@ class TestWorkflowServiceCases:
         def test_malformed_tool_credentials_do_not_replace_the_saved_graph(
             self, workflow_service: WorkflowService, sqlite_session: Session
         ) -> None:
+            app = TestWorkflowAssociatedDataFactory.create_app()
+            sqlite_session.add(app)
             workflow = TestWorkflowAssociatedDataFactory.create_workflow()
             sqlite_session.add(workflow)
             sqlite_session.commit()
@@ -2209,7 +2229,7 @@ class TestWorkflowServiceCases:
 
             with pytest.raises(ValueError, match="personal.*credential_source"):
                 workflow_service.sync_draft_workflow(
-                    app_model=TestWorkflowAssociatedDataFactory.create_app(),
+                    app_model=app,
                     graph=invalid,
                     features={},
                     unique_hash=workflow.unique_hash,
@@ -3653,6 +3673,7 @@ class TestWorkflowServiceCases:
             self, service: WorkflowService, sqlite_session: Session
         ) -> None:
             app_model = _app()
+            sqlite_session.add(app_model)
             account = _account()
             graph: dict[str, Any] = {
                 "nodes": [
@@ -3718,6 +3739,7 @@ class TestWorkflowServiceCases:
             self, service: WorkflowService, sqlite_session: Session
         ) -> None:
             app_model = _app()
+            sqlite_session.add(app_model)
             account = _account()
             original_graph: dict[str, Any] = {
                 "nodes": [{"id": "start", "data": {"type": "start", "title": "Start", "variables": []}}],

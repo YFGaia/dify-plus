@@ -27,6 +27,7 @@ from models.model import (
     load_annotation_reply_config,
 )
 from models.workflow import Workflow
+from repositories.resource_access_extend import machine_app_filter
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.workflow_execution_identity import build_workflow_execution_identity
 
@@ -312,7 +313,11 @@ class PluginAppInvocationService:
         """
         try:
             with self._sessions() as session:
-                app = session.scalar(select(App).where(App.id == app_id, App.tenant_id == tenant_id).limit(1))
+                app = session.scalar(
+                    select(App)
+                    .where(App.id == app_id, App.tenant_id == tenant_id, machine_app_filter(tenant_id))
+                    .limit(1)
+                )
                 if app:
                     session.expunge(app)
         except Exception as e:

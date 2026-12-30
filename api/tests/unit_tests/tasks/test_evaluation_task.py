@@ -1651,6 +1651,9 @@ def test_resume_workflow_rows_reuses_target_checkpoint(
     with sqlite_session_factory() as session:
         session.add_all(
             [
+                make_app(
+                    tenant_id="30000000-0000-0000-0000-000000000002", app_id="30000000-0000-0000-0000-000000000003"
+                ),
                 EvaluationRun(
                     id=run_id,
                     tenant_id="30000000-0000-0000-0000-000000000002",
@@ -1740,6 +1743,7 @@ def test_resume_workflow_rows_checkpoints_new_targets_and_persists_row_errors(
         ],
     )
     with sqlite_session_factory() as session:
+        session.add(make_app(tenant_id=run_data.tenant_id, app_id=run_data.target_id))
         session.add(
             EvaluationRun(
                 id=run_id,
@@ -1880,7 +1884,7 @@ def test_failed_workflow_target_details_survive_checkpoint_and_xlsx_export(
         for index, (node_id, node_type, title, status, offset) in enumerate(node_runs)
     ]
     with sqlite_session_factory() as session:
-        session.add_all([workflow_run, *executions])
+        session.add_all([make_app(tenant_id=run_data.tenant_id, app_id=run_data.target_id), workflow_run, *executions])
         session.add(
             EvaluationRun(
                 id=lease.run_id,

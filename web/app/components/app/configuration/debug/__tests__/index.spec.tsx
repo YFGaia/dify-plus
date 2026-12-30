@@ -652,6 +652,14 @@ it('hides image upload when no comparison model supports vision', () => {
   })
   expect(screen.queryByLabelText('common.imageUploader.uploadFromComputer')).not.toBeInTheDocument()
 })
+it('keeps completion debug available without the log action when logs are restricted', async () => {
+  const { user } = setup({ context: { mode: 'completion', canReadLogs: false } })
+  await user.click(screen.getByRole('button', { name: 'appDebug.inputs.run' }))
+  await deliver()
+  expect(api.stream).toHaveBeenCalledOnce()
+  expect(screen.queryByRole('button', { name: 'common.operation.log' })).not.toBeInTheDocument()
+})
+
 it('keeps completion logs within their mounted debug session and clears them on remount', async () => {
   const first = setup({ context: { mode: 'completion' } })
   const second = setup({ context: { mode: 'completion' } })

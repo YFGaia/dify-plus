@@ -44,6 +44,7 @@ const Panel = ({ id }: NodePanelProps<CommonNodeType>) => {
   const { t } = useTranslation(['workflow'])
   const [searchText, setSearchText] = useState('')
   const [tags, setTags] = useState<string[]>([])
+  const canUseTriggers = useHooksStore((s) => s.accessControl.canUseTriggers !== false)
   const availableNodesMetaData = useHooksStore((s) => s.availableNodesMetaData)
   const setHasSelectedStartNode = useWorkflowStore((s) => s.setHasSelectedStartNode)
   const setShouldAutoOpenStartNodeSelector = useWorkflowStore(
@@ -122,26 +123,32 @@ const Panel = ({ id }: NodePanelProps<CommonNodeType>) => {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="px-3 py-2">
-        <PluginSearchInput
-          value={searchText}
-          onValueChange={setSearchText}
-          tags={tags}
-          onTagsChange={setTags}
-          placeholder={t(($) => $['tabs.searchTrigger'], { ns: 'workflow' })}
-        />
-      </div>
+      {canUseTriggers && (
+        <div className="px-3 py-2">
+          <PluginSearchInput
+            value={searchText}
+            onValueChange={setSearchText}
+            tags={tags}
+            onTagsChange={setTags}
+            placeholder={t(($) => $['tabs.searchTrigger'], { ns: 'workflow' })}
+          />
+        </div>
+      )}
       <div className="min-h-0 flex-1 overflow-hidden">
         <AllStartBlocks
           className="max-w-none min-w-0"
           searchText={searchText}
           onSelect={handleSelectStartNode}
-          availableBlocksTypes={[
-            BlockEnum.Start,
-            BlockEnum.TriggerSchedule,
-            BlockEnum.TriggerWebhook,
-            BlockEnum.TriggerPlugin,
-          ]}
+          availableBlocksTypes={
+            canUseTriggers
+              ? [
+                  BlockEnum.Start,
+                  BlockEnum.TriggerSchedule,
+                  BlockEnum.TriggerWebhook,
+                  BlockEnum.TriggerPlugin,
+                ]
+              : [BlockEnum.Start]
+          }
           tags={tags}
           allowUserInputSelection
           variant="panel"

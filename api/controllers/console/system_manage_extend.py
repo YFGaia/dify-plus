@@ -6,6 +6,7 @@ Extend: 系统管理功能 — Controller 路由与权限装饰器
 import logging
 from collections.abc import Callable
 from functools import wraps
+from uuid import UUID, uuid5
 
 from flask import abort, make_response, request
 from flask_restx import Resource
@@ -39,10 +40,13 @@ from controllers.console.system_manage_schemas_extend import (
     ForwardTokenListResponse,
     ForwardTokenPayload,
     ForwardTokenResponse,
+    ManagedWorkspacePayload,
+    ManagedWorkspaceResponse,
     OAuth2IntegrationPayload,
     OAuth2IntegrationResponse,
 )
 from controllers.console.wraps import account_initialization_required, setup_required, validate_payload
+from extensions.ext_application_services import application_services
 from extensions.ext_database import db
 from libs.helper import dump_response
 from libs.login import current_user, login_required
@@ -50,6 +54,13 @@ from libs.token import extract_refresh_token
 from models.system_extend import CodeExecutionControlExtend
 from services.dingtalk_auth_service_extend import DingTalkAuthError, DingTalkAuthService
 from services.dingtalk_email_lookup_extend import lookup_email
+from services.errors.workspace import (
+    WorkspaceIDConflictError,
+    WorkSpaceNotAllowedCreateError,
+    WorkspacePostCommitNotificationError,
+    WorkspacesLimitExceededError,
+)
+from services.system_feature_service import SystemFeatureService
 from services.system_manage_extend import (
     CodeExecutionControlService,
     QuotaManageService,
@@ -61,6 +72,7 @@ logger = logging.getLogger(__name__)
 
 register_schema_models(
     api,
+    ManagedWorkspacePayload,
     OAuth2IntegrationPayload,
     ForwardTokenPayload,
     AccountQuotaPayload,
@@ -72,6 +84,7 @@ register_schema_models(
 )
 register_response_schema_models(
     api,
+    ManagedWorkspaceResponse,
     SimpleResultResponse,
     OAuth2IntegrationResponse,
     ForwardTokenListResponse,
@@ -103,6 +116,39 @@ def system_admin_required_extend[**P, R](f: Callable[P, R]) -> Callable[P, R]:
         return f(*args, **kwargs)
 
     return decorated
+
+
+class ManagedWorkspaceExtend(Resource):
+    @setup_required
+    @login_required
+    @account_initialization_required
+    @system_admin_required_extend
+    @api.expect(api.models[ManagedWorkspacePayload.__name__])
+    @api.response(200, "Workspace created", api.models[ManagedWorkspaceResponse.__name__])
+    @api.response(403, "Workspace creation forbidden")
+    @api.response(409, "Request already processed")
+    def post(self):
+        """Create an additional workspace owned by the current initialization-workspace administrator."""
+        if not SystemFeatureService.supports_managed_workspace_creation():
+            abort(403, "Managed workspace creation is unavailable.")
+        payload = validate_payload(ManagedWorkspacePayload, request.get_json())
+        account_id = current_user.id
+        workspace_id = str(uuid5(UUID(account_id), f"managed-workspace:{payload.request_id}"))
+        try:
+            application_services().workspaces.provisioning.create_managed_workspace(
+                account_id=account_id, name=payload.name, workspace_id=workspace_id
+            )
+        except (WorkSpaceNotAllowedCreateError, WorkspacesLimitExceededError):
+            abort(403, "Workspace creation is not allowed.")
+        except WorkspaceIDConflictError:
+            abort(409, "Workspace request already processed. Refresh the workspace list.")
+        except WorkspacePostCommitNotificationError:
+            # The aggregate is durable. Retrying creation would duplicate it.
+            logger.exception("Workspace created but notification failed: %s", workspace_id)
+        return dump_response(ManagedWorkspaceResponse, {"workspace_id": workspace_id}), 200
+
+
+api.add_resource(ManagedWorkspaceExtend, "/system-manage-extend/workspaces")
 
 
 # ==================== 钉钉配置 ====================

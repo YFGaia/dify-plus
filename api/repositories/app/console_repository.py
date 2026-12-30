@@ -55,9 +55,12 @@ from repositories.agent.agent_runtime_app import sync_backing_agent_identity
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from repositories.app.audio import draft_speech_settings, speech_source
 from repositories.app.response import app_record, app_summary
+from repositories.app.studio_access_extend import lock_studio_write
 from repositories.app_definition_query_repository import audio_asr_enabled, load_app_parameter_config
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
+from repositories.resource_access_extend import app_access_filter
 from repositories.tag_repository import TagRepository
+from repositories.webapp_access_query_repository import webapp_member_filter
 from repositories.workflow.draft_variable_repository import find_draft_workflow_id
 from services.agent.agent_app_contracts import (
     AgentAppAccessNotReadyError,
@@ -249,7 +252,11 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
     def get_log_export_target(self, app_id: str) -> AppLogExportTarget:
         """Load a trusted server operator's visible App and any bound Agent in its actual workspace."""
         with self._session_factory() as session:
-            workspace_id = session.scalar(select(App.tenant_id).where(App.id == app_id))
+            workspace_id = session.scalar(
+                select(App.tenant_id).where(
+                    App.id == app_id, app_access_filter(tenant_id=None, account_id=None, action="machine")
+                )
+            )
             if workspace_id is None:
                 raise ConsoleAppNotFoundError("App not found.")
             app = find_console_app(session, workspace_id=workspace_id, app_id=app_id)
@@ -282,6 +289,10 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
             .where(
                 App.status == AppStatus.NORMAL,
                 App.mode.in_(CONSUMER_APP_MODES),
+                sa.or_(
+                    app_access_filter(tenant_id=None, account_id=None, action="machine"),
+                    webapp_member_filter(identity.account_id),
+                ),
                 App.enable_site.is_(True),
                 Site.status == AppStatus.NORMAL,
                 Site.code.is_not(None),
@@ -584,13 +595,21 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
         if not app_ids:
             return []
         with self._session_factory() as session:
-            apps = session.scalars(select(App).where(App.tenant_id == tenant_id, App.id.in_(app_ids))).all()
+            apps = session.scalars(
+                select(App).where(
+                    App.tenant_id == tenant_id,
+                    App.id.in_(app_ids),
+                    app_access_filter(tenant_id=tenant_id, account_id=None, action="machine"),
+                )
+            ).all()
             records = {app.id: app_record(app, session=session) for app in apps}
             return [records[app_id] for app_id in app_ids if app_id in records]
 
     @override
     def list_apps(self, context: RequestContext, params: AppListParams | StarredAppListParams) -> AppPage:
         with self._session_factory() as session:
+            if context.is_admin_api_key:
+                params = params.model_copy(update={"machine": True})
             if isinstance(params, StarredAppListParams):
                 page = self.get_paginate_starred_apps(
                     context.account_id,
@@ -650,6 +669,8 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
     @override
     def recent(self, context: RequestContext, params: AppListParams) -> list[RecentAppListItem]:
         with self._session_factory() as session:
+            if context.is_admin_api_key:
+                params = params.model_copy(update={"machine": True})
             return self.get_recent_apps(context.account_id, context.active_workspace_id, params, session)
 
     @override
@@ -800,7 +821,14 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
         Both Studio lists match a publication filter only for workflow and
         advanced-chat apps, using the snapshot returned on the app record.
         """
-        filters = [App.tenant_id == tenant_id, App.is_universal.is_(False)]
+        machine = (
+            params.machine or isinstance(params, AppListParams) and (params.openapi_visible or params.for_selection)
+        )
+        filters = [
+            App.tenant_id == tenant_id,
+            App.is_universal.is_(False),
+            app_access_filter(tenant_id=tenant_id, account_id=None if machine else user_id, action="view"),
+        ]
 
         if params.mode == "all":
             filters.append(App.mode != AppMode.AGENT)
@@ -1218,6 +1246,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
         Both callers resolve ownership before changing the App. An omitted role
         preserves the Agent's current role, while an empty string clears it.
         """
+        lock_studio_write(session, app=app, account_id=account_id, action="edit")
         previous_icon_id = app.icon if app.icon_type == IconType.IMAGE else None
         app.name = params.name
         app.description = params.description
@@ -1248,6 +1277,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
         """Write only the fields in `changes`; the others keep their stored values."""
         app = cls._lock_app_for_update(app, session=session)
         previous_icon_id = app.icon if app.icon_type == IconType.IMAGE else None
+        lock_studio_write(session, app=app, account_id=account_id, action="edit")
         app.name = changes.get("name", app.name)
         app.description = changes.get("description", app.description)
         app.icon_type = changes.get("icon_type", app.icon_type)
@@ -1280,6 +1310,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
         :param name: new name
         :return: App instance
         """
+        lock_studio_write(session, app=app, account_id=account_id, action="edit")
         app.name = name
         app.updated_by = account_id
         app.updated_at = naive_utc_now()
@@ -1314,6 +1345,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
         """
         app = cls._lock_app_for_update(app, session=session)
         previous_icon_id = app.icon if app.icon_type == IconType.IMAGE else None
+        lock_studio_write(session, app=app, account_id=account_id, action="edit")
         app.icon = icon
         app.icon_background = icon_background
         if icon_type is not None:

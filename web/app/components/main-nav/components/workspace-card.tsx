@@ -35,6 +35,7 @@ import { getErrorMessage } from '@/utils/error-message'
 import { hasPermission } from '@/utils/permission'
 import { basePath } from '@/utils/var'
 import { formatCredits } from '../utils'
+import { CreateManagedWorkspace } from './create-managed-workspace'
 import { WorkspaceMenuItemContent } from './workspace-menu-content'
 import WorkspacePlanBadge from './workspace-plan-badge'
 import { WorkspaceSwitcher } from './workspace-switcher'
@@ -357,6 +358,7 @@ export function WorkspaceCard() {
               void handleSwitchWorkspace(workspaceId)
             }}
           />
+          {deploymentEdition === 'COMMUNITY' && <CreateManagedWorkspace />}
         </PopoverContent>
       </>
     </Popover>

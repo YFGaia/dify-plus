@@ -2,10 +2,12 @@
 
 from typing import override
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from models.model import App
 from repositories.app.console_repository import ConsoleAppRepository
+from repositories.resource_access_extend import machine_app_filter
 from services.app.export_service import AppExportStore
 from services.app_dsl_service import AppDslService
 from services.entities.app_entities import AppExportOptions
@@ -22,12 +24,12 @@ class AppExportRepository(AppExportStore):
         """Read all DSL data before serialization performs external plugin I/O.
 
         The trusted inner API passes no tenant and can export across workspaces,
-        including apps hidden from OpenAPI. Account callers require both tenant
+        including unrestricted apps hidden from OpenAPI. Account callers require both tenant
         ownership and OpenAPI visibility.
         """
         with self._session_factory() as session:
             app = (
-                session.get(App, app_id)
+                session.scalar(select(App).where(App.id == app_id, machine_app_filter(tenant_id=None)))
                 if tenant_id is None
                 else ConsoleAppRepository.get_visible_app_by_id(app_id, session, tenant_id=tenant_id)
             )

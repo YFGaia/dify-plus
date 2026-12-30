@@ -38,6 +38,27 @@ describe('permission', () => {
   })
 
   describe('getAppACLCapabilities', () => {
+    it('keeps policy repair separate from restricted app content even for the creator', () => {
+      const capabilities = getAppACLCapabilities(
+        { permission_keys: ['plus.restricted', AppACLPermission.ViewLayout], maintainer: 'owner' },
+        createPermissionContext({
+          currentUserId: 'owner',
+          workspacePermissionKeys: ['app.create_and_management'],
+          plusAccessConfigAvailable: true,
+        }),
+      )
+
+      expect(capabilities).toMatchObject({
+        canAccessConfig: true,
+        canViewLayout: true,
+        canEdit: false,
+        canDelete: false,
+        canPreviewApp: false,
+        canTestAndRun: false,
+        canReleaseAndVersion: false,
+      })
+    })
+
     it('allows test-and-run users to access layout without edit', () => {
       const capabilities = getAppACLCapabilities(
         { permission_keys: [AppACLPermission.TestAndRun] },

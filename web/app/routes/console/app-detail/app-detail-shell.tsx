@@ -4,16 +4,19 @@ import type { PermissionContext } from '@/utils/permission'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
+import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Navigate, useLocation } from 'react-router'
 import { BlankLoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { toast } from '@/app/notifications'
 import { permissionContextAtom, permissionContextLoadingAtom } from '@/context/permission-state'
 import { currentWorkspaceAtom, currentWorkspaceLoadingAtom } from '@/context/workspace-state'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { consoleQuery } from '@/service/console'
-import { isNotFoundError } from '@/service/http-error'
+import { getHttpErrorStatus, isNotFoundError } from '@/service/http-error'
 import { getRedirectionPath } from '@/utils/app-redirection'
-import { getAppACLCapabilities } from '@/utils/permission'
+import { getAppACLCapabilities, hasPermission } from '@/utils/permission'
+import { RestrictedSummary } from './restricted-summary'
 
 type IAppDetailLayoutProps = {
   children: ReactNode
@@ -47,6 +50,7 @@ const getAppDetailRedirectPath = (
     return appDetail.bound_agent_id ? `/agents/${appDetail.bound_agent_id}/access` : '/agents'
 
   const appACLCapabilities = getAppACLCapabilities(appDetail, permissionContext)
+  const restricted = hasPermission(appDetail.permission_keys, 'plus.restricted')
   const isWorkflowApp = appDetail.mode === 'workflow' || appDetail.mode === 'advanced-chat'
   const isLayoutPath = pathname.endsWith('configuration') || pathname.endsWith('workflow')
   const isLogsPath = pathname.endsWith('logs')
@@ -64,7 +68,8 @@ const getAppDetailRedirectPath = (
     (isOverviewPath && !appACLCapabilities.canMonitor) ||
     (isAccessConfigPath && (appDetail.mode === 'agent' || !appACLCapabilities.canAccessConfig)) ||
     (isAccessPointPath && !appACLCapabilities.canViewAccessPoint) ||
-    (isEvaluationPath && (appDetail.mode !== 'workflow' || !appACLCapabilities.canViewLayout)) ||
+    (isEvaluationPath &&
+      (restricted || appDetail.mode !== 'workflow' || !appACLCapabilities.canViewLayout)) ||
     (isDeployPath && (!isWorkflowApp || !appACLCapabilities.canDeploy))
   )
     return getRedirectionPath(appDetail, permissionContext)
@@ -77,17 +82,19 @@ const AppDetailLayout = (props: IAppDetailLayoutProps) => {
     children,
     appId, // get appId in path
   } = props
-  const { t } = useTranslation(['common', 'navigation', 'evaluation'])
+  const { t } = useTranslation(['common', 'navigation', 'evaluation', 'app'])
   const pathname = useLocation().pathname.replace(/\/+$/, '').toLowerCase()
   const isLoadingCurrentWorkspace = useAtomValue(currentWorkspaceLoadingAtom)
   const isLoadingPermissionContext = useAtomValue(permissionContextLoadingAtom)
   const currentWorkspace = useAtomValue(currentWorkspaceAtom)
   const permissionContext = useAtomValue(permissionContextAtom)
-  const pageTitle = appDetailPageTitle(pathname, t)
   // Not useSuspenseQuery: a missing app has to stay a returned error so it can redirect to /apps.
   const { data: appDetail, error: appDetailError } = useQuery(
     consoleQuery.apps.byAppId.get.queryOptions({
       input: { params: { app_id: appId } },
+      refetchOnWindowFocus: 'always',
+      refetchInterval: (query) =>
+        hasPermission(query.state.data?.permission_keys, 'plus.restricted') ? 15_000 : false,
     }),
   )
   const isPermissionContextReady =
@@ -97,17 +104,35 @@ const AppDetailLayout = (props: IAppDetailLayoutProps) => {
       ? getAppDetailRedirectPath(appDetail, pathname, permissionContext)
       : undefined
 
+  const isWorkflowPage = pathname.endsWith('/workflow')
+  const capabilities = getAppACLCapabilities(appDetail, permissionContext)
+  const summaryOnly =
+    hasPermission(appDetail?.permission_keys, 'plus.restricted') &&
+    !capabilities.canEdit &&
+    (isWorkflowPage || pathname.endsWith('/configuration'))
+  const pageTitle = summaryOnly
+    ? t(($) => $['operation.viewDetails'])
+    : appDetailPageTitle(pathname, t)
+  const denied = isNotFoundError(appDetailError) || getHttpErrorStatus(appDetailError) === 403
+  const revoked = denied && !!appDetail
+
+  useEffect(() => {
+    if (revoked) toast.warning(t(($) => $.noAccessResourcePermission, { ns: 'app' }))
+  }, [revoked, t])
+
   useDocumentTitle(
     `${pageTitle} · ${appDetail?.name || t(($) => $['menus.appDetail'], { ns: 'navigation' })}`,
   )
 
-  if (appDetailError && !appDetail) {
-    if (isNotFoundError(appDetailError)) return <Navigate to="/apps" replace />
+  if (denied) return <Navigate to="/apps" replace />
+  if (
+    appDetailError &&
+    (!appDetail || hasPermission(appDetail.permission_keys, 'plus.restricted'))
+  ) {
     throw appDetailError
   }
   if (redirectPath) return <Navigate to={redirectPath} replace />
 
-  const isWorkflowPage = pathname.endsWith('/workflow')
   const content =
     !appDetail || !isPermissionContextReady ? (
       <BlankLoadingPlaceholder
@@ -129,7 +154,15 @@ const AppDetailLayout = (props: IAppDetailLayoutProps) => {
             !isWorkflowPage && 'rounded-lg shadow-xs shadow-shadow-shadow-3',
           )}
         >
-          {children}
+          {summaryOnly ? (
+            <RestrictedSummary
+              key={appId}
+              app={appDetail}
+              publish={capabilities.canReleaseAndVersion}
+            />
+          ) : (
+            children
+          )}
         </div>
       </div>
     )

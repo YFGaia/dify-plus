@@ -328,6 +328,15 @@ export type AccountQuotaPayload = {
   quota: number
 }
 
+export type ManagedWorkspacePayload = {
+  name: string
+  request_id: string
+}
+
+export type ManagedWorkspaceResponse = {
+  workspace_id: string
+}
+
 export type CodeExecutionControlItem = {
   created_at: string | null
   created_by: string | null
@@ -1520,3 +1529,26 @@ export type PostSystemManageExtendQuotaManagementSetResponses = {
 
 export type PostSystemManageExtendQuotaManagementSetResponse =
   PostSystemManageExtendQuotaManagementSetResponses[keyof PostSystemManageExtendQuotaManagementSetResponses]
+
+export type PostSystemManageExtendWorkspacesData = {
+  body: ManagedWorkspacePayload
+  path?: never
+  query?: never
+  url: '/system-manage-extend/workspaces'
+}
+
+export type PostSystemManageExtendWorkspacesErrors = {
+  403: ErrorResponse
+  409: ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostSystemManageExtendWorkspacesError =
+  PostSystemManageExtendWorkspacesErrors[keyof PostSystemManageExtendWorkspacesErrors]
+
+export type PostSystemManageExtendWorkspacesResponses = {
+  200: ManagedWorkspaceResponse
+}
+
+export type PostSystemManageExtendWorkspacesResponse =
+  PostSystemManageExtendWorkspacesResponses[keyof PostSystemManageExtendWorkspacesResponses]

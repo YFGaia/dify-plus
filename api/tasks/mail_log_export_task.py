@@ -37,6 +37,8 @@ def send_log_export_ready_email_task(
     url = log_export_download_url(console_url, tenant_id=tenant_id, app_id=app_id, task_id=task_id, export_kind=kind)
     app_name = services.log_export_email_repository.read_app_name(tenant_id=tenant_id, app_id=app_id, export_kind=kind)
     expiration = ensure_naive_utc(datetime.fromisoformat(expires_at))
+    if not services.log_export_email_repository.can_export(tenant_id=tenant_id, app_id=app_id, export_kind=kind):
+        return
     get_email_i18n_service().send_email(
         email_type=EmailType.LOG_EXPORT_READY,
         language_code=account.interface_language or "en-US",

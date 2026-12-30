@@ -11,6 +11,7 @@ from controllers.common.rbac import AgentId, RBACCheck, Workspace, enforce_rbac_
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.flask_admission import console_account_admission
+from controllers.console.studio_access_extend import check_studio_access
 from controllers.console.wraps import (
     RBACPermission,
     model_validate,
@@ -189,6 +190,13 @@ def _require_binding_permission(context: RequestContext, payload: TagBindingPayl
     else:
         _require_tag_binding_edit_permission()
         _enforce_snippet_tag_rbac_if_needed(payload.type, context)
+        if payload.type == TagType.APP:
+            check_studio_access(
+                tenant_id=context.active_workspace_id,
+                account_id=context.account_id,
+                app_id=payload.target_id,
+                action="edit",
+            )
 
 
 @console_ns.route("/tags")

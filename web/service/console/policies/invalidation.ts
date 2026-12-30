@@ -48,6 +48,8 @@ export const READ_ONLY_POSTS = [
   'knowledgeFs.spaces.byControlSpaceId.sources.bySourceId.test.post',
   'knowledgeFs.tasks.byTaskId.streamCapability.post',
   'rag.pipelines.byPipelineId.workflows.published.datasource.nodes.byNodeId.preview.post',
+  'resourceAccessExtend.apps.byAppId.preview.post',
+  'resourceAccessExtend.batch.post',
   'snippets.bySnippetId.workflows.draft.nodes.byNodeId.agentComposer.validate.post',
   'trialApps.byAppId.audioToText.post',
   'trialApps.byAppId.textToAudio.post',

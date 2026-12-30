@@ -199,6 +199,20 @@ class WorkspaceProvisioningService:
         assert workspace is not None
         return workspace
 
+    def create_managed_workspace(self, *, account_id: str, name: str, workspace_id: str) -> CreatedWorkspace:
+        """Provision for an admitted instance administrator and keep their current workspace.
+
+        The caller supplies the authenticated account and a stable, account-scoped
+        request ID. The store reserves that ID before preparing keys or defaults.
+        The signup policy applies only to self-service creation.
+        """
+        owner = self._owners.get(account_id)
+        if owner is None or owner.status != "active":
+            raise WorkSpaceNotAllowedCreateError()
+        workspace = self._create(name=name, owner_id=account_id, enforce_capacity=True, workspace_id=workspace_id)
+        assert workspace is not None
+        return workspace
+
     def create_owner_workspace(
         self, account_id: str, *, name: str | None = None, is_setup: bool = False, if_missing: bool = False
     ) -> CreatedWorkspace | None:

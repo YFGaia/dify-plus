@@ -12,6 +12,7 @@ import { getAccessControlTemplateLanguage } from '@/i18n/language'
 import { consoleQuery } from '@/service/console'
 import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import { getAppACLCapabilities } from '@/utils/permission'
+import { PlusAppAccessPage } from './plus'
 
 type AppAccessConfigPageProps = {
   appId: string
@@ -239,6 +240,7 @@ const AppAccessConfigPage = ({ appId }: AppAccessConfigPageProps) => {
 
   if (appDetail.mode === 'agent' || !appACLCapabilities.canAccessConfig) return null
 
+  if (permissionContext.plusAccessConfigAvailable) return <PlusAppAccessPage appId={appId} />
   return <AppAccessConfigContent appId={appId} maintainerId={appDetail.maintainer} />
 }
 

@@ -67,6 +67,7 @@ def get_installed_app[T, **P, R](
                 installed_app_id=str(installed_app_id),
                 tenant_id=request_context.active_workspace_id,
                 account_id=request_context.account_id,
+                machine=request_context.is_admin_api_key,
             )
         return view(self, request_context, installed_app, *args, **kwargs)
 

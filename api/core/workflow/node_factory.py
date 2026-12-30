@@ -331,7 +331,7 @@ class DefaultWorkflowCodeExecutor:
     `control_mail` allowlist). `tenant_id=None` (e.g. contexts without a tenant)
     always yields purview=False, i.e. the regular sandbox. Only code nodes get
     this wiring; Jinja2 template rendering paths stay on the regular sandbox by
-    design (see openspec p5-admin-decommission D-3).
+    design.
     """
 
     _tenant_id: str | None

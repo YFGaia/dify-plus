@@ -1,6 +1,5 @@
 # SECRET_KEY 轮换 Runbook
 
-> 所属 change：`openspec/changes/archive/2026-07-05-p5-admin-decommission`（任务 11.1，对应 design.md D-6 决策）
 > 性质：**不可逆运维操作**（BREAKING），MUST 经人工确认后在计划维护窗口内执行，原则上不回滚。
 
 ## 1. 背景与目标

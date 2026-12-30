@@ -49,6 +49,7 @@ export function systemManageExtendPolicies(
   const updateTokens = refreshAfterSuccess(() => [query.systemManageExtend.forwardTokens.get.key()])
 
   return {
+    workspaces: { post: refreshAfterSuccess(() => [query.workspaces.get.key()]) },
     codeExecutionControl: { post: updateControl, byRecordId: { delete: updateControl } },
     forwardTokens: { post: updateTokens, bySeq: { delete: updateTokens } },
     quotaManagement: {

@@ -122,12 +122,14 @@ api.document_error_handler(WorkflowRunArchiveDownloadNotReadyError, status=HTTPS
 console_ns = Namespace("console", description="Console management API operations", path="/")
 
 RESOURCE_MODULES = (
+    "controllers.console.studio_access_extend",
     "controllers.console.app.app_import",
     "controllers.console.auth.casdoor_extend",
     "controllers.console.auth.casdoor_rp_logout_extend",
     "controllers.console.auth.casdoor_display_extend",
     "controllers.console.casdoor_config_extend",
     "controllers.console.system_management_permissions_extend",
+    "controllers.console.resource_access_extend",
     "controllers.console.explore.audio",
     "controllers.console.explore.completion",
     "controllers.console.explore.conversation",

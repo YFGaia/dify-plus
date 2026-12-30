@@ -260,6 +260,7 @@ export function BlockSelectorContent({
 }: BlockSelectorContentProps) {
   const nodes = useNodes()
   const resourceKind = useAtomValue(editorResourceKindAtom)
+  const canUseTriggers = useHooksStore((s) => s.accessControl.canUseTriggers !== false)
   const availableNodesMetaData = useHooksStore((state) => state.availableNodesMetaData)
   const fallbackDataSources = useStore((state) => state.dataSourceList)
   const blocks = useMemo(() => {
@@ -309,7 +310,7 @@ export function BlockSelectorContent({
     noSources: !dataSources.length,
     noTools,
     noSnippets: resourceKind === 'snippet',
-    noStart: !showStartTab,
+    noStart: !showStartTab || (!canUseTriggers && hasUserInputNode),
     defaultActiveTab,
     hasStartPlaceholderNode,
     disableStartTab,
@@ -323,13 +324,22 @@ export function BlockSelectorContent({
       defaultTab={initialTab}
       standalonePanel={standalonePanel}
       searchInputRef={searchInputRef}
-      blocks={blocks}
+      blocks={
+        canUseTriggers
+          ? blocks
+          : blocks.filter(
+              ({ metaData }) =>
+                !isTriggerNode(metaData.type) &&
+                metaData.type !== BlockEnum.HumanInput &&
+                metaData.type !== BlockEnum.HumanInputV2,
+            )
+      }
       allowStartNodeSelection={allowStartNodeSelection}
       hasUserInputNode={hasUserInputNode}
       hasTriggerNode={hasTriggerNode}
       onSelect={onSelect}
       onRequestClose={onRequestClose}
-      availableBlocksTypes={availableBlocksTypes}
+      availableBlocksTypes={canUseTriggers ? availableBlocksTypes : [BlockEnum.Start]}
       dataSources={dataSources}
       snippetInsertPayload={snippetInsertPayload}
     />

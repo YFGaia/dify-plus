@@ -4,6 +4,7 @@ from typing import Any
 from uuid import UUID
 
 from dateutil.parser import isoparse
+from flask import g
 from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from werkzeug.exceptions import NotFound
@@ -194,6 +195,18 @@ class WorkflowAppLogApi(Resource):
             raise WorkflowLogValidationError(
                 exc.json(include_url=False, include_input=False, include_context=False)
             ) from None
+        restricted = g.get("studio_restricted", False)
+        if restricted:
+            req_data = req_data.model_copy(
+                update={
+                    "detail": False,
+                    "keyword": None,
+                    "created_by_account": None,
+                    "created_by_end_user_session_id": None,
+                    "end_user_ids": [],
+                    "account_ids": [],
+                }
+            )
         result = application_services().workflow_app_logs.list_logs(
             tenant_id=app_model.tenant_id,
             app_id=app_model.id,
@@ -209,7 +222,13 @@ class WorkflowAppLogApi(Resource):
             end_user_ids=tuple(map(str, req_data.end_user_ids)),
             account_ids=tuple(map(str, req_data.account_ids)),
         )
-        return dump_response(WorkflowAppLogPaginationResponse, result)
+        page = dump_response(WorkflowAppLogPaginationResponse, result)
+        if restricted:
+            for item in page["data"]:
+                item.update(created_by_account=None, created_by_end_user=None, details=None, evaluation=[])
+                if run := item.get("workflow_run"):
+                    run["error"] = None
+        return page
 
 
 class WorkflowAppLogIdentityQuery(BaseModel):

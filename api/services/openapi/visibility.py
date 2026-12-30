@@ -13,6 +13,7 @@ from __future__ import annotations
 from typing import Any
 
 from models.model import App
+from repositories.resource_access_extend import app_access_filter
 
 
 def apply_openapi_gate(query: Any) -> Any:
@@ -21,4 +22,4 @@ def apply_openapi_gate(query: Any) -> Any:
     Works with both legacy ``Query.filter`` and 2.0-style ``Select.filter``
     (alias of ``.where``).
     """
-    return query.filter(App.enable_api.is_(True))
+    return query.filter(App.enable_api.is_(True), app_access_filter(tenant_id=None, account_id=None, action="machine"))

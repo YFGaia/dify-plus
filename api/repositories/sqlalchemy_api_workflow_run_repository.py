@@ -78,6 +78,7 @@ from repositories.api_workflow_run_repository import (
     WorkflowRunCleanupRef,
 )
 from repositories.entities.workflow_pause import WorkflowPauseEntity
+from repositories.resource_access_extend import machine_app_filter
 from repositories.types import (
     AverageInteractionStats,
     DailyRunsStats,
@@ -1511,6 +1512,12 @@ class DifyAPISQLAlchemyWorkflowRunRepository(APIWorkflowRunRepository):
             .where(
                 WorkflowRun.tenant_id == workspace_id,
                 WorkflowRun.id == workflow_run_id,
+                # Pause checkpoints contain external form tokens. They cannot
+                # be opened through any restricted application, even by editors.
+                or_(
+                    WorkflowRun.type.in_(("rag-pipeline", "snippet")),
+                    machine_app_filter(workspace_id, WorkflowRun.app_id),
+                ),
             )
         )
         workflow_run = session.scalar(stmt)

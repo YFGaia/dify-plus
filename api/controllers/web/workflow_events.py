@@ -4,6 +4,7 @@ Web App Workflow Resume APIs.
 
 import json
 from collections.abc import Generator
+from contextlib import closing
 
 from flask import Response, request
 
@@ -23,7 +24,10 @@ from enums.creator import CreatorUserRole
 from libs.external_api import error_responses
 from models.model import App, AppMode, EndUser
 from repositories.conversation_access import may_read_conversation_run, original_run_creator
+from repositories.webapp_access_query_repository import WebAppAccessQueryRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
+from services.entities.passport_entities import WebAppResourceAccess
+from services.webapp_actor_extend import verified_console_account
 from services.workflow_event_snapshot_service import build_workflow_event_stream
 
 register_response_schema_model(web_ns, EventStreamResponse)
@@ -124,8 +128,25 @@ class WorkflowEventsApi(WebApiResource):
 
             event_generator = _generate_stream_events
 
+        # Capture verified scalars before the request context ends. A reconnect may survive a revocation.
+        app_id = app_model.id
+        actor = verified_console_account(app_id, end_user.id)
+        account_id = actor if actor == end_user.account_id else None
+        access = WebAppAccessQueryRepository(session_factory=session_maker)
+
+        def _authorized_events() -> Generator[str]:
+            """Release the read session before each yield and close the source immediately on denial."""
+            events = event_generator()
+            if isinstance(events, dict):
+                raise TypeError("Workflow reconnection requires a streaming event source.")
+            with closing(events) as stream:
+                for event in stream:
+                    if access.resource_access(app_id, account_id) == WebAppResourceAccess.DENIED:
+                        return
+                    yield event
+
         return Response(
-            event_generator(),
+            _authorized_events(),
             mimetype="text/event-stream",
             headers={
                 "Cache-Control": "no-cache",

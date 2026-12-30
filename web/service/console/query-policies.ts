@@ -19,6 +19,7 @@ import { knowledgeFsPolicies } from './policies/knowledge-fs'
 import { mergePolicies } from './policies/merge'
 import { onboardingPolicies } from './policies/onboarding'
 import { ragPipelinePolicies } from './policies/rag-pipelines'
+import { resourceAccessExtendPolicies } from './policies/resource-access-extend'
 import { resourceAccessTokenPolicies } from './policies/resource-access-tokens'
 import { snippetPolicies } from './policies/snippets'
 import { systemManageExtendPolicies } from './policies/system-manage-extend'
@@ -48,6 +49,7 @@ export function createConsolePolicies(query: RouterUtils<ConsoleClient>) {
       ...externalAgentPolicies(query),
       apiBasedExtension: apiBasedExtensionPolicies(query),
       fileScan: fileScanPolicies(query),
+      resourceAccessExtend: resourceAccessExtendPolicies(query),
       resourceAccessTokens: resourceAccessTokenPolicies(query),
       tags: tagPolicies(query),
       enterprise: enterprisePolicies(query),

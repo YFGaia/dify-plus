@@ -13,6 +13,7 @@ from services.entities.authentication_entities import (
     WebAppSessionRecord,
     WebLoginStatus,
 )
+from services.entities.passport_entities import WebAppResourceAccess
 from services.webapp_access_query_service import WebAppAccessAppNotFoundError
 
 _BANNED_ACCOUNT_STATUS = "banned"
@@ -65,6 +66,8 @@ class WebAppAccessGateway(Protocol):
 
     def requires_console_login(self, app_id: str) -> bool: ...
 
+    def resource_access(self, app_id: str, account_id: str | None) -> WebAppResourceAccess: ...
+
     def get_access_mode(self, *, app_id: str | None, app_code: str | None) -> WebAppAccessMode: ...
 
     def is_user_allowed(self, *, user_id: str, app_id: str) -> bool: ...
@@ -79,6 +82,7 @@ class WebAppSessionGateway(Protocol):
         user_id: str | None,
         account_id: str | None = None,
         require_account: bool = False,
+        resource_account_id: str | None = None,
     ) -> bool: ...
 
 
@@ -200,6 +204,11 @@ class WebAuthenticationService:
         if app_code and app_id is None:
             raise WebAppAccessAppNotFoundError(f"App with code {app_code} not found")
         console_required = self._app_access.requires_console_login(app_id) if app_id else True
+        access = (
+            self._app_access.resource_access(app_id, console_account_id) if app_id else WebAppResourceAccess.INHERITED
+        )
+        console_required = console_required or access != WebAppResourceAccess.INHERITED
+        resource_account_id = console_account_id if access == WebAppResourceAccess.GRANTED else None
         console_logged_in = console_account_id is not None
         account_id = self._tokens.account_id(account_login_token)
         if mode == LoginMode.END_USER:
@@ -213,6 +222,7 @@ class WebAuthenticationService:
                     user_id=user_id,
                     account_id=account_id,
                     require_account=True,
+                    resource_account_id=resource_account_id,
                 )
             )
         elif app_code and app_id:
@@ -223,13 +233,16 @@ class WebAuthenticationService:
                 app_code=app_code,
                 user_id=user_id,
                 account_id=account_id,
+                resource_account_id=resource_account_id,
             )
         else:
             logged_in = self._tokens.verify_access_token(access_token)
             app_logged_in = False
         return WebLoginStatus(
             logged_in=logged_in,
-            app_logged_in=app_logged_in and (not console_required or console_logged_in),
+            app_logged_in=access != WebAppResourceAccess.DENIED
+            and app_logged_in
+            and (not console_required or console_logged_in),
             console_logged_in=console_logged_in,
             webapp_auth_enabled_extend=console_required,
         )

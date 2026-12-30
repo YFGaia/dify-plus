@@ -350,6 +350,23 @@ it('restores the last successful publication after cancelling an earlier restore
   expect(api.publish).toHaveBeenCalledTimes(1)
 })
 
+it.each([
+  [AppACLPermission.Edit, AppACLPermission.TestAndRun],
+  [AppACLPermission.ViewLayout, AppACLPermission.ReleaseAndVersion],
+])(
+  'hides combined configuration publishing for restricted access with %s and %s',
+  async (first, second) => {
+    const app = createApp({ permission_keys: ['plus.restricted', first, second] })
+    api.app.mockResolvedValue(app)
+    setup({ app })
+    await waitForPage()
+    expect(
+      screen.queryByRole('button', { name: 'workflow.common.publish' }),
+    ).not.toBeInTheDocument()
+    expect(api.publish).not.toHaveBeenCalled()
+  },
+)
+
 async function setupAppForPermission(
   permission: (typeof AppACLPermission)[keyof typeof AppACLPermission],
 ) {

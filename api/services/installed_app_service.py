@@ -115,6 +115,7 @@ class InstalledAppStore(Protocol):
         name: str | None,
         mode: InstalledAppListMode,
         sort_by: AppListSortBy | None = None,
+        account_id: str | None = None,
     ) -> tuple[InstalledAppRecord, ...]:
         """Return detached published installations in tenant scope, filtered before pagination.
 
@@ -170,6 +171,7 @@ class InstalledAppService:
         name: str | None,
         mode: InstalledAppListMode,
         sort_by: AppListSortBy | None = None,
+        machine: bool = False,
     ) -> InstalledAppPage:
         """Return a filtered page for an admitted account in the given workspace.
 
@@ -190,6 +192,7 @@ class InstalledAppService:
             # before the optional Enterprise request.
             candidate_rows = self._installed_apps.get_candidates(
                 tenant_id=tenant_id,
+                account_id=None if machine else user_id,
                 cursor=scan_cursor,
                 limit=scan_size,
                 app_id=app_id,

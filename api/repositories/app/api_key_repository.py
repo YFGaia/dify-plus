@@ -14,6 +14,7 @@ from models.api_token_money_extend import ApiTokenMoneyExtend
 from models.enums import ApiTokenType
 from models.model import ApiToken, App, AppMode
 from repositories.agent.agent_app_queries import active_app_backed_agent_filter, find_roster_agent_app_id
+from repositories.resource_access_extend import app_is_restricted
 from services.app.api_key_service import (
     DEFAULT_APP_API_KEY_QUOTA,
     AppApiKeyAccessState,
@@ -191,7 +192,7 @@ class AppApiKeyRepository(AppApiKeyStore):
             binding = app.agent_app_binding_with_session(session=session, include_archived=True)
             if binding is not None and binding.scope == AgentScope.WORKFLOW_ONLY:
                 app = None
-        if app is None:
+        if app is None or app_is_restricted(session, tenant_id=workspace_id, app_id=app_id):
             raise ApiKeyResourceNotFoundError("App not found.")
         return app
 

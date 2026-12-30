@@ -9,6 +9,7 @@ from sqlalchemy.pool import QueuePool
 from enums import CloudPlan, DeploymentEdition
 from extensions.ext_database import db
 from models.model import App, AppMode
+from models.resource_access_extend import ResourcePolicyExtend
 from models.tools import WorkflowToolProvider
 from models.workflow import Workflow, WorkflowType
 from services.feature_service import WorkflowPublishEntitlement
@@ -105,6 +106,36 @@ def test_convert_published_workflow(
         )
     provider = sqlite_session.scalar(select(WorkflowToolProvider))
     assert (provider is None) == (source == "end_user")
+
+
+def test_restricted_app_cannot_be_converted_to_tool(
+    sqlite_session: Session, sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = _app_and_workflow(sqlite_session, "workspace")
+    sqlite_session.add(
+        ResourcePolicyExtend(
+            tenant_id=app.tenant_id,
+            app_id=app.id,
+            mode="all",
+            state="active",
+            revision=1,
+            updated_by="user",
+        )
+    )
+    sqlite_session.commit()
+    monkeypatch.setattr(type(db), "engine", property(lambda _: sqlite_engine))
+    with pytest.raises(ValueError, match="not found"):
+        WorkflowToolManageService.create_workflow_tool(
+            user_id="user",
+            tenant_id=app.tenant_id,
+            workflow_app_id=app.id,
+            name="tool",
+            label="Tool",
+            icon={},
+            description="",
+            parameters=[],
+        )
+    assert sqlite_session.scalar(select(WorkflowToolProvider)) is None
 
 
 def test_publish_personal_credentials_rejected_for_existing_tool(

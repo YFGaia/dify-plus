@@ -128,13 +128,17 @@ class _ModelConfigHttp:
 def model_config_http(sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> _ModelConfigHttp:
     app_model = App(
         id="app-1",
+        name="Config",
+        tenant_id="t1",
+        enable_site=True,
+        enable_api=True,
         mode=AppMode.CHAT,
         app_model_config_id="config-0",
         updated_by=None,
     )
     original_config = AppModelConfig(app_id=app_model.id, created_by="u1", updated_by="u1")
     original_config.id = "config-0"
-    sqlite_session.add(original_config)
+    sqlite_session.add_all([app_model, original_config])
     sqlite_session.commit()
     validate_configuration = MagicMock(
         wraps=model_config_module.AppModelConfigService.validate_configuration,
@@ -155,6 +159,14 @@ def model_config_http(sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) 
     http_app.config.update(TESTING=True)
     ExternalApi(http_app).add_resource(ModelConfigHttpResource, "/apps/app-1/model-config")
     return _ModelConfigHttp(http_app.test_client(), app_model, sqlite_session, validate_configuration, signal)
+
+
+def test_publication_rejects_another_tenant_before_model_validation(model_config_http: _ModelConfigHttp) -> None:
+    model_config_http.app_model.tenant_id = "other"
+    response = model_config_http.client.post("/apps/app-1/model-config", json=_model_config_payload())
+    assert response.status_code == 404
+    model_config_http.validate_configuration.assert_not_called()
+    model_config_http.signal.assert_not_called()
 
 
 @pytest.fixture
@@ -678,6 +690,10 @@ def test_post_updates_non_agent_model_config_without_implicit_properties(
 
     app_model = App(
         id="app-1",
+        name="Config",
+        tenant_id="t1",
+        enable_site=True,
+        enable_api=True,
         mode=app_mode,
         app_model_config_id="config-0",
         updated_by=None,
@@ -685,7 +701,7 @@ def test_post_updates_non_agent_model_config_without_implicit_properties(
     original_config = AppModelConfig(app_id="app-1", created_by="u1", updated_by="u1")
     original_config.id = "config-0"
     original_config.agent_mode = None
-    sqlite_session.add(original_config)
+    sqlite_session.add_all([app_model, original_config])
     sqlite_session.commit()
     _assert_no_implicit_app_config_properties()
     monkeypatch.setattr(
@@ -829,6 +845,10 @@ def test_post_encrypts_agent_tool_parameters(
 
     app_model = App(
         id="app-1",
+        name="Config",
+        tenant_id="t1",
+        enable_site=True,
+        enable_api=True,
         mode=AppMode.AGENT_CHAT,
         app_model_config_id="config-0",
         updated_by=None,
@@ -853,7 +873,7 @@ def test_post_encrypts_agent_tool_parameters(
         }
     )
 
-    sqlite_session.add(original_config)
+    sqlite_session.add_all([app_model, original_config])
     sqlite_session.commit()
 
     monkeypatch.setattr(

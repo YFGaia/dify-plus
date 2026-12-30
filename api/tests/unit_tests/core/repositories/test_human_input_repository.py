@@ -57,7 +57,9 @@ from models.human_input import (
     RecipientType,
     StandaloneWebAppRecipientPayload,
 )
+from models.resource_access_extend import ResourcePolicyExtend
 from services.errors.human_input import FormAlreadyHandledError
+from tests.helpers.unit.model_factories import make_app
 
 """Unit tests for HumanInputFormRepositoryImpl private helpers."""
 
@@ -450,6 +452,7 @@ def _persist_form(
     *,
     form_id: str = "form-1",
     tenant_id: str = "tenant",
+    app_id: str = "app",
     workflow_run_id: str | None = "run",
     node_id: str = "node",
     status: HumanInputFormStatus = HumanInputFormStatus.WAITING,
@@ -457,7 +460,7 @@ def _persist_form(
     form = HumanInputForm(
         id=form_id,
         tenant_id=tenant_id,
-        app_id="app",
+        app_id=app_id,
         workflow_run_id=workflow_run_id,
         conversation_id=None,
         form_kind=HumanInputFormKind.RUNTIME,
@@ -734,11 +737,40 @@ class TestHumanInputRepositoryCases:
         assert repo.get_by_token("orphan-token") is None
 
     @staticmethod
+    def test_token_requires_same_tenant_unrestricted_parent(repository_session: Session) -> None:
+        _persist_form(repository_session)
+        _persist_recipient(repository_session, form_id="form-1")
+        repo = HumanInputFormSubmissionRepository()
+        assert repo.get_by_token("token-1") is None
+        owner = make_app(app_id="app", tenant_id="other")
+        repository_session.add(owner)
+        repository_session.commit()
+        assert repo.get_by_token("token-1") is None
+        owner.tenant_id = "tenant"
+        policy = ResourcePolicyExtend(
+            app_id="app", tenant_id="tenant", mode="all", state="shadow", revision=1, updated_by="owner"
+        )
+        repository_session.add(policy)
+        repository_session.commit()
+        assert repo.get_by_token("token-1") is not None
+        policy.state = "active"
+        repository_session.commit()
+        assert repo.get_by_token("token-1") is None
+
+    @staticmethod
     def test_submission_lookups_return_the_matching_form_and_recipient(repository_session: Session) -> None:
         owners = (("form-1", "tenant-1", None), ("form-2", "tenant-2", "run"))
         recipient_types = (RecipientType.STANDALONE_WEB_APP, RecipientType.CONSOLE)
         for form_id, tenant_id, workflow_run_id in owners:
-            _persist_form(repository_session, form_id=form_id, tenant_id=tenant_id, workflow_run_id=workflow_run_id)
+            owner = make_app(app_id=f"app-{tenant_id}", tenant_id=tenant_id)
+            repository_session.add(owner)
+            _persist_form(
+                repository_session,
+                form_id=form_id,
+                tenant_id=tenant_id,
+                app_id=owner.id,
+                workflow_run_id=workflow_run_id,
+            )
             for recipient_type in recipient_types:
                 _persist_recipient(
                     repository_session,

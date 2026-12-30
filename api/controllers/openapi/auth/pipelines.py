@@ -31,6 +31,7 @@ from extensions.ext_application_services import application_services
 from machinery.context import AppRequestContext
 from models.account import Account
 from models.model import EndUser
+from services.app.studio_gateway_extend import accepts_machine
 from services.web_passport_service import WebPassportAccessDeniedError
 from services.webapp_access_query_service import WebAppAccessUnavailableError
 
@@ -62,6 +63,8 @@ class Pipeline:
         requirements = spec.requirements + self.fixed
         for requirement in sorted(requirements, key=lambda item: item.rank):
             requirement.run(subject, ctx, session)
+        if ctx._app is not None and not accepts_machine(session, tenant_id=ctx.app.tenant_id, app_id=ctx.app.id):
+            raise Forbidden("resource_not_authorized")
         with mounted(subject, auth, ctx):
             # Bind handler arguments while the admission Session is still open.
             handler_call: Callable[[], Any]

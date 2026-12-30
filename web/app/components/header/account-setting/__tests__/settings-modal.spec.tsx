@@ -66,6 +66,11 @@ vi.mock('@/service/console', async (importOriginal) => {
       'workspaces.current.rbac.rolePermissions.catalog.app.get': async () => ({ groups: [] }),
       'workspaces.current.rbac.rolePermissions.catalog.dataset.get': async () => ({ groups: [] }),
       'workspaces.current.rbac.rolePermissions.catalog.agent.get': async () => ({ groups: [] }),
+      'resourceAccessExtend.apps.get': async () => ({
+        workspace_id: 'local',
+        items: [],
+        templates: [{ template: 'publisher', actions: ['view', 'publish'] }],
+      }),
       'resourceAccessTokens.get': async () => ({ data: [], total: 0, page: 1, limit: 20 }),
       'workspaces.current.tools.api.get': async () => [],
       'workspaces.current.tools.workflow.get': async () => [],
@@ -253,6 +258,31 @@ it('opens a permission set link on its tab of the roles page and links the roles
       TAB.ROLES_AND_PERMISSIONS,
     ),
   )
+})
+
+it.each(['owner', 'admin'] as const)(
+  'opens local permission sets for a Community %s without RBAC',
+  async (role) => {
+    renderSettings(TAB.PERMISSION_SET, {
+      currentWorkspace: { id: 'local', role },
+      workspacePermissionKeys: [],
+      systemFeatures: { deployment_edition: 'COMMUNITY', rbac_enabled: false },
+    })
+    const dialog = await findSettings()
+    expect(await within(dialog).findByText('permission.plus.publisher')).toBeInTheDocument()
+    expect(
+      within(dialog).getByRole('tab', { name: 'navigation.settings.permissionSet' }),
+    ).toHaveAttribute('aria-selected', 'true')
+  },
+)
+
+it('rejects the direct local settings tab for a Community member', async () => {
+  renderSettings(TAB.PERMISSION_SET, {
+    currentWorkspace: { role: 'normal' },
+    systemFeatures: { deployment_edition: 'COMMUNITY', rbac_enabled: false },
+  })
+  expect(await expectMembers()).toBeInTheDocument()
+  expect(screen.queryByText('permission.plus.publisher')).not.toBeInTheDocument()
 })
 
 it('hides the permission set tab and falls back to roles on Cloud', async () => {

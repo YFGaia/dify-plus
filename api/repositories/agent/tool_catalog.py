@@ -14,6 +14,7 @@ from libs.uuid_utils import canonical_uuid_or_none
 from models.model import App
 from models.tools import ApiToolProvider, MCPToolProvider, WorkflowToolProvider
 from models.workflow import Workflow
+from repositories.resource_access_extend import machine_app_filter
 from services.agent.tool_validation import ToolDeclarations
 
 
@@ -68,7 +69,11 @@ class AgentToolCatalogRepository:
                         & (Workflow.tenant_id == WorkflowToolProvider.tenant_id)
                     ),
                 )
-                .where(WorkflowToolProvider.tenant_id == tenant_id, WorkflowToolProvider.id == provider_uuid)
+                .where(
+                    WorkflowToolProvider.tenant_id == tenant_id,
+                    WorkflowToolProvider.id == provider_uuid,
+                    machine_app_filter(tenant_id, WorkflowToolProvider.app_id),
+                )
             ).first()
             if row is None:
                 return None

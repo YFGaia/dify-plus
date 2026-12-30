@@ -19,8 +19,10 @@ from models.agent import (
 )
 from models.agent_config_entities import AgentSoulConfig
 from models.enums import CustomizeTokenStrategy
-from models.model import App, AppMode, RecommendedApp, Site
+from models.model import App, AppMode, RecommendedApp, Site, TrialApp
+from models.resource_access_extend import ResourcePolicyExtend
 from repositories.recommended_app_catalog_repository import DatabaseRecommendedAppCatalogRepository
+from repositories.trial_app_repository import TrialAppRepository
 from services.recommended_app_query_service import RecommendedAppDetailRecord
 
 
@@ -406,3 +408,28 @@ def test_list_recommended_preserves_string_order_in_mixed_category_arrays(
     page = _repository(sqlite_session_factory, redis=redis).list_recommended("en-US")
 
     assert page.categories == ("其他", "B", "其他")
+
+
+def test_controlled_app_hidden_from_catalog_export_and_trial(
+    redis_transport: tuple[RedisClientWrapper, MagicMock], sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    """A stale recommendation cannot expose a restricted app's DSL, trial or metadata."""
+    repository = _repository(sqlite_session_factory, redis=redis_transport[0])
+    trials = TrialAppRepository(sqlite_session_factory)
+    with sqlite_session_factory() as session:
+        app = _add_catalog_app(session)
+        account_id = str(uuid4())
+        policy = ResourcePolicyExtend(
+            tenant_id=app.tenant_id, app_id=app.id, mode="all", state="shadow", revision=1, updated_by=account_id
+        )
+        session.add_all([policy, TrialApp(app_id=app.id, tenant_id=app.tenant_id)])
+        session.commit()
+        assert repository.contains(app.id)
+        assert trials.resolve(app_id=app.id, account_id=account_id) is not None
+        policy.state = "active"
+        session.commit()
+        assert repository.get_detail(app.id) is None
+        assert not repository.contains(app.id)
+        assert not repository.list_recommended("en-US").recommended_apps
+        assert not trials.existing_ids([app.id])
+        assert trials.resolve(app_id=app.id, account_id=account_id) is None

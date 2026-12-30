@@ -23,6 +23,7 @@ from enums import DeploymentEdition
 from models.engine import db
 from models.enums import EndUserType
 from models.model import App, AppMCPServer, AppModelConfig, EndUser, IconType
+from models.resource_access_extend import ResourcePolicyExtend
 from models.workflow import Workflow, WorkflowType
 from tests.helpers.unit.model_factories import make_end_user
 
@@ -455,6 +456,20 @@ def test_identity_query_does_not_accept_a_server_bound_to_another_tenants_app() 
     with sessionmaker(db.engine).begin() as session:
         with pytest.raises(module.MCPServerNotFoundError):
             module.MCPAppApi(request_namespace=_fake_mcp_namespace)._get_mcp_server_and_app("server-1", session)
+
+
+@pytest.mark.usefixtures("app")
+@pytest.mark.parametrize("state", ["active", "frozen"])
+def test_old_mcp_server_cannot_resolve_controlled_app(state: str) -> None:
+    target = _app(module.AppMode.CHAT)
+    db.session.add(
+        ResourcePolicyExtend(
+            tenant_id=target.tenant_id, app_id=target.id, mode="all", state=state, revision=1, updated_by=str(uuid4())
+        )
+    )
+    _publish(target)
+    with sessionmaker(db.engine).begin() as session, pytest.raises(module.MCPServerNotFoundError):
+        module.MCPAppApi(request_namespace=_fake_mcp_namespace)._get_mcp_server_and_app("server-1", session)
 
 
 class TestMCPProtocolVersionNegotiationApi:

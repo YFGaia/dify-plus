@@ -274,6 +274,14 @@ class TestAppAccessMode:
 # AppWebAuthPermission
 # ---------------------------------------------------------------------------
 class TestAppWebAuthPermission:
+    @pytest.fixture(autouse=True)
+    def inherited_app(self, real_application_services: ApplicationServices, monkeypatch: pytest.MonkeyPatch) -> None:
+        from services.entities.passport_entities import WebAppResourceAccess
+
+        monkeypatch.setattr(
+            real_application_services.webapp_access, "resource_access", lambda *_: WebAppResourceAccess.INHERITED
+        )
+
     def test_returns_true_without_reading_passport_when_no_permission_check_required(
         self,
         real_application_services: ApplicationServices,

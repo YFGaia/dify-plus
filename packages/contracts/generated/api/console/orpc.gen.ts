@@ -89,6 +89,10 @@ export const contractLoaders = {
     import('./remote-files/orpc.gen.ts').then(({ remoteFiles }) => ({ remoteFiles })),
   resetPassword: () =>
     import('./reset-password/orpc.gen.ts').then(({ resetPassword }) => ({ resetPassword })),
+  resourceAccessExtend: () =>
+    import('./resource-access-extend/orpc.gen.ts').then(({ resourceAccessExtend }) => ({
+      resourceAccessExtend,
+    })),
   resourceAccessTokens: () =>
     import('./resource-access-tokens/orpc.gen.ts').then(({ resourceAccessTokens }) => ({
       resourceAccessTokens,

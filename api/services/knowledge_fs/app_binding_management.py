@@ -17,6 +17,7 @@ from models.knowledge_fs import (
     KnowledgeFSAuthorizationRevision,
 )
 from models.model import App, AppMode
+from repositories.resource_access_extend import app_is_restricted
 from services.knowledge_fs.errors import (
     KnowledgeFSAppBindingManagementError,
 )
@@ -65,19 +66,17 @@ class SQLKnowledgeFSAppCatalog:
         app_id: str,
         caller_kind: KnowledgeFSAppSpaceJoinType,
     ) -> bool:
-        return (
-            session.scalar(
-                sa.select(App.id)
-                .where(
-                    App.id == app_id,
-                    App.tenant_id == tenant_id,
-                    App.status == AppStatus.NORMAL,
-                    App.mode.in_(self._MODES_BY_CALLER[caller_kind]),
-                )
-                .limit(1)
+        return session.scalar(
+            sa.select(App.id)
+            .where(
+                App.id == app_id,
+                App.tenant_id == tenant_id,
+                App.status == AppStatus.NORMAL,
+                App.mode.in_(self._MODES_BY_CALLER[caller_kind]),
             )
-            is not None
-        )
+            .limit(1)
+            .with_for_update()
+        ) is not None and not app_is_restricted(session, tenant_id=tenant_id, app_id=app_id)
 
 
 class KnowledgeFSAppBindingManagementService:

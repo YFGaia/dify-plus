@@ -36,12 +36,14 @@ from services.app_definition_query_service import (
     AppDefinitionUnavailableError,
     WebAppConnectionRequirement,
 )
+from services.entities.passport_entities import WebAppResourceAccess
 from services.web_passport_service import WebAppAuthType
 from services.webapp_access_query_service import (
     WebAppAccessAppNotFoundError,
     WebAppAccessReferenceRequiredError,
     WebAppAccessUnavailableError,
 )
+from services.webapp_console_identity_extend import get_console_account_extend
 
 logger = logging.getLogger(__name__)
 
@@ -285,6 +287,11 @@ class AppWebAuthPermission(Resource):
 
         webapp_access = application_services().webapp_access
         try:
+            access = webapp_access.resource_access(app_id, get_console_account_extend(request))
+            if access == WebAppResourceAccess.DENIED or (
+                access == WebAppResourceAccess.GRANTED and webapp_access.find_app_id_by_code(app_code) != app_id
+            ):
+                return dump_response(BooleanResultResponse, {"result": False})
             requires_permission_check = webapp_access.requires_permission_check(app_id)
         except WebAppAccessUnavailableError:
             raise WebAppAccessServiceUnavailableError() from None

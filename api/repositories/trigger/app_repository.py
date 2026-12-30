@@ -14,6 +14,7 @@ from models.model import App, AppMode
 from models.trigger import AppTrigger, WorkflowWebhookTrigger
 from models.workflow import NodeNotFoundError, Workflow
 from repositories.app.console_repository import require_console_app
+from repositories.resource_access_extend import app_is_restricted
 from services.app.console_service import ConsoleAppNotFoundError
 from services.trigger.app_trigger_store import (
     AppTriggerNotFoundError,
@@ -28,6 +29,8 @@ from services.trigger.webhook_service import UnavailableWebhook, WebhookContext,
 
 def _require_workflow_app(session: Session, context: RequestContext, app_id: str) -> None:
     app = require_console_app(session, context, app_id)
+    if app_is_restricted(session, tenant_id=app.tenant_id, app_id=app.id):
+        raise ConsoleAppNotFoundError("App not found")
     if app.mode != AppMode.WORKFLOW:
         raise ConsoleAppNotFoundError(f"App mode is not in the supported list: {{{AppMode.WORKFLOW.value!r}}}")
 
@@ -54,7 +57,7 @@ class SQLAlchemyAppTriggerRepository(AppTriggerStore):
             webhook = session.scalar(
                 select(WorkflowWebhookTrigger).where(WorkflowWebhookTrigger.webhook_id == webhook_id).limit(1)
             )
-            if webhook is None:
+            if webhook is None or app_is_restricted(session, tenant_id=webhook.tenant_id, app_id=webhook.app_id):
                 raise WebhookNotFoundError(f"Webhook not found: {webhook_id}")
             status = None
             if debug:
@@ -139,7 +142,7 @@ class SQLAlchemyAppTriggerRepository(AppTriggerStore):
     ) -> None:
         """Retain URLs across draft undo; published deletion joins the publisher transaction."""
         app = session.scalar(select(App).where(App.tenant_id == tenant_id, App.id == app_id).with_for_update())
-        if app is None:
+        if app is None or (node_ids and app_is_restricted(session, tenant_id=tenant_id, app_id=app_id)):
             raise WebhookNotFoundError(f"App not found: {app_id}")
         rows = session.scalars(
             select(WorkflowWebhookTrigger).where(
@@ -223,6 +226,8 @@ class SQLAlchemyAppTriggerRepository(AppTriggerStore):
         lock. Do not commit or create a second transaction here. Remove this borrowed
         Session once publication exposes a unit of work for all graph registrations.
         """
+        if triggers and app_is_restricted(session, tenant_id=tenant_id, app_id=app_id):
+            raise ConsoleAppNotFoundError("App not found")
         existing = {
             trigger.node_id: trigger
             for trigger in session.scalars(

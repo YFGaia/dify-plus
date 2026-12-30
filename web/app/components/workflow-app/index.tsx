@@ -1,11 +1,12 @@
 import type { Features as FeaturesData } from '@/app/components/base/features/types'
 import type { InjectWorkflowStoreSliceFn } from '@/app/components/workflow/store/workflow'
 import { Button } from '@langgenius/dify-ui/button'
-import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams, useSearchParams } from 'react-router'
+import { getAppEditorPermissions } from '@/app/components/app/editor-permissions'
 import { isWorkflowAppMode } from '@/app/components/apps/app-type'
 import { FeaturesProvider } from '@/app/components/base/features/context'
 import { BlankLoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -20,14 +21,14 @@ import { reportRequestError } from '@/app/query-error-toast'
 import { permissionContextAtom } from '@/context/permission-state'
 import { currentWorkspaceAtom, currentWorkspaceLoadingAtom } from '@/context/workspace-state'
 import { consoleClient, consoleQuery } from '@/service/console'
-import { getAppACLCapabilities } from '@/utils/permission'
+import { hasPermission } from '@/utils/permission'
 import WorkflowAppMain from './components/workflow-main'
 import { useWorkflowInit } from './hooks/use-workflow-init'
 import { useWorkflowAppStore as useWorkflowStore } from './store/workflow'
 import { createWorkflowSlice } from './store/workflow/workflow-slice'
 import { buildInitialFeatures, buildTriggerStatusMap, coerceReplayUserInputs } from './utils'
 
-const WorkflowAppWithAdditionalContext = () => {
+const WorkflowAppWithAdditionalContext = ({ restricted }: { restricted: boolean }) => {
   const { data, isLoading, fileUploadConfigResponse } = useWorkflowInit()
   const workflowStore = useWorkflowStore()
   const isLoadingCurrentWorkspace = useAtomValue(currentWorkspaceLoadingAtom)
@@ -40,12 +41,11 @@ const WorkflowAppWithAdditionalContext = () => {
   const { data: appDetail } = useSuspenseQuery(
     consoleQuery.apps.byAppId.get.queryOptions({ input: { params: { app_id: appId } } }),
   )
-  const appACLCapabilities = getAppACLCapabilities(appDetail, permissionContext)
+  const { canReadLogs, canTestAndRun } = getAppEditorPermissions(appDetail, permissionContext)
   const isWorkflowMode = appDetail.mode === 'workflow'
   const { data: triggersResponse } = useQuery(
     consoleQuery.apps.byAppId.triggers.get.queryOptions({
-      input: { params: { app_id: appId } },
-      enabled: isWorkflowMode && !!appId,
+      input: !restricted && isWorkflowMode && appId ? { params: { app_id: appId } } : skipToken,
       staleTime: 5 * 60 * 1000, // 5 minutes cache
       refetchOnWindowFocus: false,
     }),
@@ -53,10 +53,11 @@ const WorkflowAppWithAdditionalContext = () => {
 
   // Sync trigger statuses to store when data loads
   useEffect(() => {
-    if (triggersResponse?.data) {
+    if (restricted) setTriggerStatuses({})
+    else if (triggersResponse?.data) {
       setTriggerStatuses(buildTriggerStatusMap(triggersResponse.data))
     }
-  }, [triggersResponse?.data, setTriggerStatuses])
+  }, [restricted, triggersResponse?.data, setTriggerStatuses])
 
   const nodesData = useMemo(() => {
     if (data) {
@@ -78,7 +79,7 @@ const WorkflowAppWithAdditionalContext = () => {
   const replayRunId = searchParams.get('replayRunId')
 
   useEffect(() => {
-    if (!replayRunId || !appACLCapabilities.canTestAndRun) return
+    if (!replayRunId || !canReadLogs || !canTestAndRun) return
     consoleClient.apps.byAppId.workflowRuns.byRunId
       .get({ params: { app_id: appId, run_id: replayRunId } })
       .then((res) => {
@@ -105,7 +106,7 @@ const WorkflowAppWithAdditionalContext = () => {
         setShowDebugAndPreviewPanel(true)
       })
       .catch((error) => reportRequestError(error))
-  }, [appACLCapabilities.canTestAndRun, appId, replayRunId, workflowStore])
+  }, [canReadLogs, canTestAndRun, appId, replayRunId, workflowStore])
 
   if (!data || isLoading || isLoadingCurrentWorkspace || !currentWorkspace.id) {
     return <BlankLoadingPlaceholder />
@@ -120,7 +121,7 @@ const WorkflowAppWithAdditionalContext = () => {
     <WorkflowWithDefaultContext edges={edgesData} nodes={nodesData}>
       <FeaturesProvider features={initialFeatures}>
         <WorkflowAppMain nodes={nodesData} edges={edgesData} viewport={data.graph.viewport} />
-        <CollaborationUpgradeModal />
+        {!restricted && <CollaborationUpgradeModal />}
       </FeaturesProvider>
     </WorkflowWithDefaultContext>
   )
@@ -129,23 +130,24 @@ const WorkflowAppWithAdditionalContext = () => {
 const WorkflowAppWrapper = () => {
   const { appId = '' } = useParams<{ appId: string }>()
   const { t } = useTranslation(['common', 'workflow'])
+  const { data: app } = useSuspenseQuery(
+    consoleQuery.apps.byAppId.get.queryOptions({ input: { params: { app_id: appId } } }),
+  )
+  const { mode } = app
+  const restricted = hasPermission(app.permission_keys, 'plus.restricted')
   const collaboration = useQuery({
     ...consoleQuery.features.get.queryOptions(),
+    enabled: !restricted,
     retry: false,
     select: (features) => features.workflow_collaboration_enabled ?? false,
   })
-  const { data: mode } = useSuspenseQuery(
-    consoleQuery.apps.byAppId.get.queryOptions({
-      input: { params: { app_id: appId } },
-      select: (app) => app.mode,
-    }),
-  )
+  const collaborationEnabled = restricted ? false : collaboration.data
   if (!isWorkflowAppMode(mode)) throw new Error('This app does not have a workflow editor')
 
-  if (collaboration.data === undefined && collaboration.isPending) {
+  if (collaborationEnabled === undefined && collaboration.isPending) {
     return <BlankLoadingPlaceholder />
   }
-  if (collaboration.data === undefined) {
+  if (collaborationEnabled === undefined) {
     return (
       <div className="flex size-full flex-col items-center justify-center gap-4">
         <div role="alert" className="system-sm-regular text-text-tertiary">
@@ -160,12 +162,13 @@ const WorkflowAppWrapper = () => {
 
   return (
     <EditorResourceScope
-      resource={{ kind: 'app', appId, mode, collaborationEnabled: collaboration.data }}
+      key={restricted ? 'restricted' : 'default'}
+      resource={{ kind: 'app', appId, mode, collaborationEnabled }}
     >
       <WorkflowContextProvider
         injectWorkflowStoreSliceFn={createWorkflowSlice as InjectWorkflowStoreSliceFn}
       >
-        <WorkflowAppWithAdditionalContext />
+        <WorkflowAppWithAdditionalContext restricted={restricted} />
       </WorkflowContextProvider>
     </EditorResourceScope>
   )

@@ -12,6 +12,8 @@ from enums.creator import CreatorUserRole
 from models.enums import EndUserType
 from models.model import App, EndUser, UploadFile
 from models.tools import ToolFile
+from repositories.file.resource_access_extend import public_file_allowed
+from repositories.resource_access_extend import app_is_restricted, machine_app_filter
 from services.entities.file_grant_entities import (
     FileContentRecord,
     FileGrantContext,
@@ -27,7 +29,8 @@ def find_file_row(
     """Read the requested file kind in the caller's session and transaction.
 
     An absent or foreign file returns None. A None tenant is reserved for a
-    signed file ID whose authorization has already been verified by the caller.
+    signed file ID whose token was verified by the caller. A signature alone
+    grants no access to files with a restricted application origin.
     """
     model: type[UploadFile] | type[ToolFile]
     match kind:
@@ -42,6 +45,8 @@ def find_file_row(
         statement = statement.where(ToolFile.agent_run_id.is_(None))
     if tenant_id is not None:
         statement = statement.where(model.tenant_id == tenant_id)
+    else:
+        statement = statement.where(public_file_allowed(model))
     return session.scalar(statement.limit(1))
 
 
@@ -58,6 +63,7 @@ class FileGrantRepository:
         external_user_id: str,
         is_anonymous: bool,
     ) -> str | None:
+        """Only an inherited app may reuse or create an AppDeploy subject. Recheck after locking."""
         with self._session_factory() as session:
             end_user = session.scalar(
                 self._subject_statement(
@@ -72,7 +78,7 @@ class FileGrantRepository:
 
         with self._session_factory.begin() as session:
             app = session.scalar(select(App).where(App.id == app_id, App.tenant_id == tenant_id).with_for_update())
-            if app is None:
+            if app is None or app_is_restricted(session, tenant_id=tenant_id, app_id=app_id):
                 return None
 
             end_user = session.scalar(
@@ -97,11 +103,14 @@ class FileGrantRepository:
             return end_user.id
 
     def subject_exists(self, context: FileGrantContext) -> bool:
+        """Revalidate an existing machine grant before resolving files or accepting uploads."""
         with self._session_factory() as session:
             return (
                 session.scalar(
                     select(EndUser.id)
+                    .join(App, App.id == EndUser.app_id)
                     .where(
+                        machine_app_filter(context.tenant_id),
                         EndUser.id == context.end_user_id,
                         EndUser.tenant_id == context.tenant_id,
                         EndUser.app_id == context.app_id,
@@ -113,10 +122,13 @@ class FileGrantRepository:
             )
 
     def get_end_user(self, context: FileGrantContext) -> EndUser | None:
+        """Read the live subject before storage, including after a remote fetch or body read."""
         with self._session_factory(expire_on_commit=False) as session:
             return session.scalar(
                 select(EndUser)
+                .join(App, App.id == EndUser.app_id)
                 .where(
+                    machine_app_filter(context.tenant_id),
                     EndUser.id == context.end_user_id,
                     EndUser.tenant_id == context.tenant_id,
                     EndUser.app_id == context.app_id,
@@ -185,7 +197,7 @@ class FileGrantRepository:
             EndUser.type == EndUserType.APP_DEPLOY,
         ]
         if require_app:
-            predicates.append(App.tenant_id == tenant_id)
+            predicates.append(machine_app_filter(tenant_id))
         return statement.where(*predicates)
 
     @staticmethod
@@ -200,6 +212,7 @@ class FileGrantRepository:
         rows = session.scalars(
             select(UploadFile).where(
                 UploadFile.id.in_(file_ids),
+                public_file_allowed(UploadFile),
                 UploadFile.tenant_id == context.tenant_id,
                 UploadFile.created_by_role == CreatorUserRole.END_USER,
                 UploadFile.created_by == context.end_user_id,
@@ -229,6 +242,7 @@ class FileGrantRepository:
         rows = session.scalars(
             select(ToolFile).where(
                 ToolFile.id.in_(file_ids),
+                public_file_allowed(ToolFile),
                 ToolFile.tenant_id == context.tenant_id,
                 ToolFile.user_id == context.end_user_id,
                 ToolFile.agent_run_id.is_(None),

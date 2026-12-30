@@ -228,9 +228,6 @@
 # e2e
 /e2e/ @lyzno1 @hyoban
 
-# openspec
-/openspec/ @JohnJyong @wylswz @GareArc
-
 # packages
 /packages/ @hyoban
 /packages/dev-proxy/ @hyoban @lyzno1 @WTW0313

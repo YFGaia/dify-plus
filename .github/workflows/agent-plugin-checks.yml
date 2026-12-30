@@ -49,7 +49,9 @@ jobs:
         run: vermin --target=3.8- --no-tips --violations scripts tests release
 
       - name: Offline tests
-        run: python -m unittest discover -s tests -v
+        run: |
+          python -m unittest discover -s tests -v
+          python -m unittest discover -s release -v
 
   build:
     name: Build and test the plugin

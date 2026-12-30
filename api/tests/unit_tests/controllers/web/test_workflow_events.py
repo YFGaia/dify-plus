@@ -18,6 +18,7 @@ from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus
 from models.enums import WorkflowRunTriggeredFrom
 from models.model import App, AppMode, EndUser
+from models.resource_access_extend import ResourcePolicyExtend
 from models.workflow import WorkflowRun, WorkflowType
 from tests.helpers.unit.model_factories import make_end_user
 
@@ -34,7 +35,9 @@ class _SnapshotCall:
 
 
 def _workflow_app() -> App:
-    return App(id="app-1", tenant_id="tenant-1", mode=AppMode.WORKFLOW)
+    return App(
+        id="app-1", tenant_id="tenant-1", mode=AppMode.WORKFLOW, name="workflow", enable_site=True, enable_api=True
+    )
 
 
 def _end_user() -> EndUser:
@@ -77,7 +80,7 @@ def _workflow_run(
 @pytest.fixture
 def workflow_database(sqlite_session: Session) -> None:
     """Persist an owned run in SQLite backed by the configured session factory."""
-    sqlite_session.add(_workflow_run())
+    sqlite_session.add_all([_workflow_app(), _workflow_run()])
     sqlite_session.commit()
 
 
@@ -119,6 +122,7 @@ class TestWorkflowEventsApi:
         sqlite_session.add_all(
             [
                 end_user,
+                _workflow_app(),
                 _workflow_run(
                     finished_at=datetime(2024, 1, 2, tzinfo=UTC),
                     outputs=json.dumps({"answer": "done"}),
@@ -151,7 +155,7 @@ class TestWorkflowEventsApi:
         sqlite_session_factory: sessionmaker[Session],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        sqlite_session.add(_workflow_run())
+        sqlite_session.add_all([_workflow_app(), _workflow_run()])
         sqlite_session.commit()
 
         snapshot_calls: list[_SnapshotCall] = []
@@ -215,6 +219,27 @@ class TestWorkflowEventsApi:
         assert len(snapshot_calls) == 1
         assert snapshot_calls[0]["human_input_surface"] == HumanInputSurface.WEB_APP
         assert snapshot_calls[0]["close_on_pause"] is True
+
+    @pytest.mark.usefixtures("workflow_database")
+    def test_reconnected_stream_stops_when_access_is_revoked(
+        self, app: Flask, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """No event after a committed policy change may reach a previously anonymous browser."""
+        monkeypatch.setattr(
+            "controllers.web.workflow_events.MessageGenerator.retrieve_events",
+            lambda *_args, **_kwargs: iter([{"event": "first"}, {"event": "second"}]),
+        )
+        with app.test_request_context("/workflow/run-1/events"):
+            response = WorkflowEventsApi().get(_workflow_app(), _end_user(), "run-1")
+        stream = response.iter_encoded()
+        assert b"first" in next(stream)
+        sqlite_session.add(
+            ResourcePolicyExtend(
+                tenant_id="tenant-1", app_id="app-1", mode="all", state="active", revision=1, updated_by="owner"
+            )
+        )
+        sqlite_session.commit()
+        assert list(stream) == []
 
     @pytest.mark.usefixtures("workflow_database")
     def test_non_snapshot_stream_skips_snapshot_builder(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:

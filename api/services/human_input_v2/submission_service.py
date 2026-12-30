@@ -338,7 +338,7 @@ class HumanInputSubmissionService:
         """Authorize public access, including file uploads, without recording a page view."""
         token_hash = hashlib.sha256(form_token.encode()).hexdigest()
         with self._session_factory() as session:
-            delivery = SQLAlchemyDeliveryRepository(session).get_delivery_by_token_hash(token_hash)
+            delivery = SQLAlchemyDeliveryRepository(session).get_authorized_delivery_by_token_hash(token_hash)
             if (
                 delivery is None
                 or delivery.auth_type != SubmissionAuthType.EMAIL_OTP
@@ -551,7 +551,7 @@ class HumanInputSubmissionService:
         Account identity is global; the Console rule resolves its current Contact
         in the delivery's workspace. EndUsers retain their app-owned context.
         """
-        delivery = SQLAlchemyDeliveryRepository(session).get_delivery_by_token_hash(token_hash)
+        delivery = SQLAlchemyDeliveryRepository(session).get_authorized_delivery_by_token_hash(token_hash)
         if delivery is None or not isinstance(delivery.target_snapshot, InitiatorSnapshot):
             raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
         if isinstance(actor, WebAppFormActor):
@@ -565,7 +565,7 @@ class HumanInputSubmissionService:
         actor: ServiceAPIFormActor,
         token_hash: str,
     ) -> _AuthorizedForm:
-        delivery = SQLAlchemyDeliveryRepository(session).get_delivery_by_token_hash(token_hash)
+        delivery = SQLAlchemyDeliveryRepository(session).get_authorized_delivery_by_token_hash(token_hash)
         if (
             delivery is None
             or delivery.tenant_id != actor.tenant_id
@@ -597,7 +597,7 @@ class HumanInputSubmissionService:
 
     @staticmethod
     def _authorize_console(session: Session, *, account_id: AccountId, token_hash: str) -> _AuthorizedForm:
-        delivery = SQLAlchemyDeliveryRepository(session).get_delivery_by_token_hash(token_hash)
+        delivery = SQLAlchemyDeliveryRepository(session).get_authorized_delivery_by_token_hash(token_hash)
         if delivery is None or delivery.auth_type != SubmissionAuthType.CONSOLE:
             raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
         app_id = SQLAlchemyFormRepository.find_app_id(session, tenant_id=delivery.tenant_id, form_id=delivery.form_id)
@@ -618,7 +618,7 @@ class HumanInputSubmissionService:
 
     @staticmethod
     def _authorize_web_app(session: Session, *, actor: WebAppFormActor, token_hash: str) -> _AuthorizedForm:
-        delivery = SQLAlchemyDeliveryRepository(session).get_delivery_by_token_hash(token_hash)
+        delivery = SQLAlchemyDeliveryRepository(session).get_authorized_delivery_by_token_hash(token_hash)
         if (
             delivery is None
             or delivery.auth_type != SubmissionAuthType.WEB_APP
@@ -640,7 +640,9 @@ class HumanInputSubmissionService:
 
     @staticmethod
     def _authorize_public(session: Session, *, verified: VerifiedEmail) -> _AuthorizedForm:
-        delivery = SQLAlchemyDeliveryRepository(session).get_delivery_by_token_hash(verified.delivery.token_hash)
+        delivery = SQLAlchemyDeliveryRepository(session).get_authorized_delivery_by_token_hash(
+            verified.delivery.token_hash
+        )
         if delivery is None or delivery.auth_type != SubmissionAuthType.EMAIL_OTP:
             raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
         if delivery.id != verified.delivery.id or not isinstance(delivery.target_snapshot, EmailTargetSnapshot):
@@ -763,7 +765,7 @@ class HumanInputSubmissionService:
             return _IMCallbackRejection(
                 HumanInputFormErrorCode.NOT_FOUND, "Callback provider tenant does not match the channel tenant."
             )
-        delivery = SQLAlchemyDeliveryRepository(session).get_delivery_by_token_hash(token_hash)
+        delivery = SQLAlchemyDeliveryRepository(session).get_authorized_delivery_by_token_hash(token_hash)
         if delivery is None:
             return _IMCallbackRejection(HumanInputFormErrorCode.NOT_FOUND, "Callback delivery was not found.")
         if delivery.auth_type is not SubmissionAuthType.IM:

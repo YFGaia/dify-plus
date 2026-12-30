@@ -5,12 +5,25 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from models.model import App
 from repositories.agent.agent_runtime_app import find_runtime_resolvable_agent
+from repositories.resource_access_extend import machine_app_filter
 from services.retention.log_export_task import LogExportKind
 
 
 class LogExportEmailRepository:
     def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
+
+    def can_export(self, *, tenant_id: str, app_id: str, export_kind: LogExportKind) -> bool:
+        """Recheck this machine channel in a fresh transaction. Standalone Agent IDs are not App IDs."""
+        if export_kind is LogExportKind.AGENT:
+            return True
+        with self._session_factory() as session:
+            return (
+                session.scalar(
+                    select(App.id).where(App.tenant_id == tenant_id, App.id == app_id, machine_app_filter(tenant_id))
+                )
+                is not None
+            )
 
     def read_app_name(self, *, tenant_id: str, app_id: str, export_kind: LogExportKind) -> str:
         """Return the name in the saved task's workspace, or an empty string if unavailable."""

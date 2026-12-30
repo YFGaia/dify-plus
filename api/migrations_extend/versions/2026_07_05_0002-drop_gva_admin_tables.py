@@ -5,7 +5,7 @@ Revises: 015_code_execution_control
 Create Date: 2026-07-05
 
 一次性清理 gin-vue-admin（admin/ 管理后台）遗留的框架表。
-背景见 openspec change `p5-admin-decommission`（admin 废弃）：
+管理后台下线后的迁移要求如下。
 
 - admin 服务已从 docker compose 移除，GVA 框架表（`sys_*`、`casbin_rule`、
   `exa_*`、`jwt_blacklists`）与全局代码授权表（`sys_user_global_code(s)`）
@@ -86,6 +86,5 @@ def upgrade():
 def downgrade():
     raise NotImplementedError(
         "GVA admin tables are dropped irreversibly; restore from the pg_dump "
-        "backup taken before running this migration (see tasks 10.1 of "
-        "openspec change p5-admin-decommission)."
+        "backup taken before running this migration."
     )

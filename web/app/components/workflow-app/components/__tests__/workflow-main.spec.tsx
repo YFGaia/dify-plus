@@ -856,6 +856,34 @@ it('dismisses onboarding without creating a start node', async () => {
   expect(api.saveDraft).not.toHaveBeenCalled()
 })
 
+it('keeps editing available to a restricted developer without logs, releases or DSL transfer', async () => {
+  const user = userEvent.setup()
+  await renderMain({
+    collaboration: false,
+    permission_keys: [
+      'plus.restricted',
+      AppACLPermission.Edit,
+      AppACLPermission.TestAndRun,
+      AppACLPermission.ViewLayout,
+    ],
+  })
+  expect(screen.getByRole('button', { name: 'workflow.env.envPanelTitle' })).toBeEnabled()
+  for (const name of [
+    'workflow.common.publish',
+    'workflow.common.viewRunHistory',
+    'workflow.common.versionHistory',
+  ])
+    expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: document.querySelector('.react-flow__pane')!,
+  })
+  expect(await screen.findByRole('menu')).toBeVisible()
+  expect(screen.queryByRole('menuitem', { name: 'app.importApp' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('menuitem', { name: 'app.exportApp' })).not.toBeInTheDocument()
+  expect(api.exportDSL).not.toHaveBeenCalled()
+})
+
 it('keeps onboarding and import actions unavailable to a view-only user', async () => {
   const user = userEvent.setup()
   await renderMain({
@@ -871,6 +899,28 @@ it('keeps onboarding and import actions unavailable to a view-only user', async 
   expect(screen.queryByRole('menuitem', { name: 'app.importApp' })).not.toBeInTheDocument()
   expect(screen.queryByRole('menuitem', { name: 'app.exportApp' })).not.toBeInTheDocument()
   expect(api.saveDraft).not.toHaveBeenCalled()
+})
+
+it('allows a restricted developer to save user input without offering unsupported triggers', async () => {
+  const user = userEvent.setup()
+  await renderMain({
+    collaboration: false,
+    nodes: [],
+    initialStoreState: { showOnboarding: true },
+    permission_keys: ['plus.restricted', AppACLPermission.Edit, AppACLPermission.TestAndRun],
+  })
+  const dialog = await screen.findByRole('dialog', { name: 'workflow.onboarding.title' })
+  expect(
+    within(dialog).queryByRole('button', { name: /workflow.onboarding.trigger/ }),
+  ).not.toBeInTheDocument()
+  await user.click(
+    within(dialog).getByRole('button', { name: /workflow.onboarding.userInputFull/ }),
+  )
+  await waitFor(() => expect(api.saveDraft).toHaveBeenCalled())
+  expect(api.saveDraft.mock.lastCall?.[0].body.graph).toMatchObject({
+    nodes: [{ data: { type: BlockEnum.Start } }],
+  })
+  expect(api.webhook).not.toHaveBeenCalled()
 })
 
 it('creates and saves the user-input entry selected in onboarding', async () => {

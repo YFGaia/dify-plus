@@ -15,6 +15,7 @@ from models.dataset import Dataset
 from models.model import App
 from models.resource_access_token import ResourceAccessToken, ResourceAccessTokenRelation
 from repositories.knowledge.dataset_read_repository import lock_dataset_row_for_child_write
+from repositories.resource_access_extend import app_is_restricted
 from services.auth.resource_access_token_contracts import (
     BoundResource,
     ResourceAccessTokenAccess,
@@ -230,7 +231,7 @@ class ResourceAccessTokenRepository(ResourceAccessTokenStore):
             if resource.type == ResourceAccessTokenResourceType.APP:
                 if resource_enabled is None:
                     raise ResourceAccessTokenNotFoundError("App not found.")
-                if not resource_enabled:
+                if not resource_enabled or app_is_restricted(session, tenant_id=tenant_id, app_id=resource.id):
                     raise ResourceAccessTokenForbiddenError("App API access is not enabled.")
             else:
                 if resource_enabled is None:

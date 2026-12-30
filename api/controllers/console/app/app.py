@@ -2,7 +2,7 @@ import uuid
 from http import HTTPStatus
 from typing import Literal, Self, get_args, override
 
-from flask import send_file
+from flask import g, send_file
 from flask_restx import Resource
 from pydantic import BaseModel, Field, field_validator, model_validator
 from werkzeug.exceptions import BadRequest, Forbidden, NotFound
@@ -580,6 +580,8 @@ class AppExportApi(AppResource):
     )
     def get(self, context: RequestContext, app_id: uuid.UUID):
         query = validate_request(AppExportQuery)
+        if g.get("studio_restricted") and query.include_secret:
+            raise Forbidden()
         exported = application_services().apps.console.export(
             context, str(app_id), AppExportOptions(**query.model_dump())
         )

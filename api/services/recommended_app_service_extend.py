@@ -15,6 +15,7 @@ from models.model import (
 )
 from models.model_extend import AppStatisticsExtend  # Extend: App Center
 from repositories.installed_app_repository import published_installed_app_filter
+from repositories.resource_access_extend import app_access_filter, app_is_restricted
 from services.account_service_extend import TenantExtendService
 
 logger = logging.getLogger(__name__)
@@ -23,7 +24,11 @@ logger = logging.getLogger(__name__)
 class RecommendedAppService:
     @classmethod
     def installed_app_list(
-        cls, tenant_id: str, *, visible_app_ids: Callable[[Sequence[str]], Set[str]] | None = None
+        cls,
+        tenant_id: str,
+        *,
+        account_id: str | None = None,
+        visible_app_ids: Callable[[Sequence[str]], Set[str]] | None = None,
     ) -> dict:
         """List published workspace installations, even before their first use.
 
@@ -47,7 +52,11 @@ class RecommendedAppService:
                 ),
             )
             .outerjoin(usage, App.id == usage.c.app_id)
-            .where(App.tenant_id == tenant_id, published_installed_app_filter())
+            .where(
+                App.tenant_id == tenant_id,
+                published_installed_app_filter(),
+                app_access_filter(tenant_id=tenant_id, account_id=account_id, action="use"),
+            )
             .order_by(func.coalesce(usage.c.number, 0).desc(), App.id.asc(), InstalledApp.id.asc())
         ).all()
         if visible_app_ids is not None:
@@ -109,7 +118,7 @@ class RecommendedAppService:
         Sync an app into the explore recommended list (fork "sync to app center" feature).
 
         Categories are written to the upstream-native ``recommended_apps.categories``
-        JSON column (DD3, openspec change p3-merge-upstream-1-15-0); the former fork
+        JSON column; the former fork
         tables ``recommended_category_extend`` / ``recommended_apps_category_join_extend``
         are retired and must not be written anymore. Categories are derived from the
         app's workspace tags at sync time.
@@ -127,14 +136,12 @@ class RecommendedAppService:
             app_info = db.session.scalar(
                 select(App).where(App.id == app, App.tenant_id == current_user.current_tenant_id).with_for_update()
             )
-            if app_info is None:
+            if app_info is None or app_is_restricted(db.session(), tenant_id=app_info.tenant_id, app_id=app_info.id):
                 return ""
             app_info.is_public = True
             recommended_app = db.session.query(RecommendedApp).filter(RecommendedApp.app_id == app).first()
             if recommended_app is None:
-                language_prefix = "zh-Hans"
-                if current_user and current_user.interface_language:
-                    language_prefix = current_user.interface_language
+                language_prefix = current_user.interface_language or "zh-Hans"
                 recommended_app = RecommendedApp(
                     app_id=app,
                     position=0,
@@ -149,7 +156,7 @@ class RecommendedAppService:
                 )
                 db.session.add(recommended_app)
             # derive categories from the app's current tags and overwrite the JSON column
-            tags = app_info.tags_with_session(session=db.session)
+            tags = app_info.tags_with_session(session=db.session())
             recommended_app.categories = sorted({tag.name.strip() for tag in tags if tag.name and tag.name.strip()})
             db.session.commit()
             return recommended_app.id

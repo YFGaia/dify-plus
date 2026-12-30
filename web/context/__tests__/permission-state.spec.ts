@@ -32,6 +32,7 @@ it('is loading until the account profile arrives', async () => {
     workspacePermissionKeys: ['app.create_and_management'],
     appDeployEnabled: false,
     resourceAccessConfigAvailable: true,
+    plusAccessConfigAvailable: false,
   })
 })
 
@@ -46,3 +47,20 @@ it('keeps the same context when the profile changes but the user does not', asyn
   seedAccountProfileQuery(queryClient, { id: 'user-2' })
   await vi.waitFor(() => expect(store.get(permissionContextAtom).currentUserId).toBe('user-2'))
 })
+
+it.each(['owner', 'admin', 'editor', 'normal'] as const)(
+  'limits local policy repair by role %s',
+  (role) => {
+    const queryClient = createConsoleQueryClient()
+    createConsoleQueryWrapper({
+      queryClient,
+      currentWorkspace: { role },
+      systemFeatures: { rbac_enabled: false, deployment_edition: 'COMMUNITY' },
+    })
+    const store = createStore()
+    store.set(queryClientAtom, queryClient)
+    expect(store.get(permissionContextAtom).plusAccessConfigAvailable).toBe(
+      ['owner', 'admin'].includes(role),
+    )
+  },
+)

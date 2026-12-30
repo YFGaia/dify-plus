@@ -17,6 +17,7 @@ from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, Te
 from models.dataset import Dataset
 from models.model import App
 from models.personal_access_token import PersonalAccessToken, PersonalAccessTokenResource, PersonalAccessTokenWorkspace
+from repositories.resource_access_extend import app_access_filter
 from services.entities.app_entities import SUPPORTED_APP_TYPES
 from services.personal_access_token_service import (
     PersonalAccessTokenAccessDeniedError,
@@ -423,6 +424,7 @@ class PersonalAccessTokenRepository:
                 Tenant.status == TenantStatus.NORMAL,
                 App.status == "normal",
                 App.mode.in_(SUPPORTED_APP_TYPES),
+                app_access_filter(tenant_id=None, account_id=None, action="machine"),
             )
         )
 

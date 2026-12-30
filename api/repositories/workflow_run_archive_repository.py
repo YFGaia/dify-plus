@@ -7,6 +7,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from models.workflow import WorkflowRunArchiveBundle
+from repositories.resource_access_extend import workspace_archive_filter
 from services.retention.workflow_run.archive_deletion_task import WorkflowRunArchiveDeletionStatus
 from services.retention.workflow_run.archive_log_service import (
     WorkflowRunArchiveBundleRecord,
@@ -67,6 +68,7 @@ class WorkflowRunArchiveBundleQueryRepository(WorkflowRunArchiveBundleStore):
         *,
         year: int,
         month: int,
+        for_download: bool = False,
     ) -> tuple[WorkflowRunArchiveBundleRecord, ...]:
         stmt = (
             select(
@@ -88,6 +90,9 @@ class WorkflowRunArchiveBundleQueryRepository(WorkflowRunArchiveBundleStore):
             )
             .order_by(WorkflowRunArchiveBundle.shard, WorkflowRunArchiveBundle.bundle_id)
         )
+        if for_download:
+            # Keep owner-authorized archive deletion independent of CSV/ZIP delivery.
+            stmt = stmt.where(workspace_archive_filter(tenant_id))
         with self._session_factory() as session:
             rows = session.execute(stmt).all()
 

@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from models.account import Account, Tenant, TenantCustomConfigDict
 from models.model import UploadFile
 from repositories.account.avatar import owned_avatar_file_conditions
+from repositories.file.resource_access_extend import public_file_allowed
 from services.upload_file_delivery_service import (
     UploadFileDeliveryNotFoundError,
     UploadFileDeliveryQuery,
@@ -28,8 +29,11 @@ class UploadFileDeliveryQueryRepository(UploadFileDeliveryQuery):
 
     @override
     def get_by_id(self, *, file_id: str) -> UploadFileDeliveryRecord | None:
+        """Read metadata for a signed preview only if no restricted app owns the file."""
         with self._session_factory() as session:
-            row = session.execute(self._file_query().where(UploadFile.id == file_id).limit(1)).one_or_none()
+            row = session.execute(
+                self._file_query().where(UploadFile.id == file_id, public_file_allowed(UploadFile)).limit(1)
+            ).one_or_none()
 
         return self._to_record(row)
 

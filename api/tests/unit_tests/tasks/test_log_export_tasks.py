@@ -1,14 +1,17 @@
 """Check that Conversation exports are delivered through the shared task."""
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 
 import pytest
 from celery.exceptions import Retry
 from flask import Flask
 from redis.exceptions import AuthenticationError, NoPermissionError, ResponseError, SlotNotCoveredError
+from sqlalchemy.orm import Session
 
 from extensions import ext_application_services
 from extensions.ext_application_services import application_services, init_app
+from models.model import App, AppMode
+from models.resource_access_extend import ResourcePolicyExtend
 from services.entities.conversation_entities import ConsoleConversationLogFilters
 from services.retention.log_export_task import (
     ConversationLogExportTask,
@@ -73,7 +76,7 @@ def test_conversation_log_export_uses_shared_task(
         patch.object(application_services().conversation_log_exports, "prepare_task", return_value=None) as prepare,
     ):
         worker.run(**message)
-        prepare.assert_called_once_with(**args)
+        prepare.assert_called_once_with(**args, can_export=ANY)
 
 
 @pytest.mark.parametrize("command", ["get", "claim"])
@@ -237,3 +240,58 @@ def test_prune_empty_queue_tenant_skips_when_concurrent_save_bumps_index_score(
 
     assert not prune_empty_log_export_queue_tenant(log_export_redis.client, snapshot)
     assert conversation_export_task.tenant_id in log_export_redis.queued_tenants
+
+
+def test_worker_refuses_active_app_and_wakes_next_task(
+    log_export_publish: MagicMock,
+    log_export_redis: LogExportRedisIo,
+    conversation_export_task: ConversationLogExportTask,
+    sqlite_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A once-authorized pending job must not upload, notify or indefinitely occupy a workspace queue."""
+    task = conversation_export_task
+    app = App(
+        id=task.app_id,
+        tenant_id=task.tenant_id,
+        name="Protected",
+        mode=AppMode.CHAT,
+        enable_site=True,
+        enable_api=False,
+    )
+    policy = ResourcePolicyExtend(
+        tenant_id=task.tenant_id,
+        app_id=task.app_id,
+        mode="all",
+        state="shadow",
+        revision=1,
+        updated_by=task.requested_by,
+    )
+    sqlite_session.add_all([app, policy])
+    sqlite_session.commit()
+    monkeypatch.setattr(ext_application_services, "redis_client", log_export_redis.client)
+    monkeypatch.setattr(log_export_tasks, "redis_client", log_export_redis.client)
+    flask = Flask(__name__)
+    init_app(flask)
+    store = RedisLogExportTasks(
+        redis=log_export_redis.client, task_type=ConversationLogExportTask, export_kind=LogExportKind.CONVERSATION
+    )
+    next_task = task.model_copy(update={"task_id": "next", "app_id": "next-app"})
+    assert store.save(task)
+    assert not store.save(next_task)
+    policy.state = "active"
+    sqlite_session.commit()
+    args = {"tenant_id": task.tenant_id, "app_id": task.app_id, "task_id": task.task_id}
+    with (
+        flask.app_context(),
+        patch.object(application_services().conversation_log_exports, "_store_csv") as upload,
+        patch.object(application_services().log_export_email_notifications, "queue_if_requested") as notify,
+    ):
+        log_export_tasks.prepare_log_export_task.run(**args, export_kind="conversation")
+        upload.assert_not_called()
+        notify.assert_not_called()
+        current = store.get(**args)
+        assert current is not None
+        assert current.status == LogExportStatus.FAILED
+        assert current.storage_key is None
+    assert log_export_publish.call_args.kwargs["task_id"] == next_task.task_id

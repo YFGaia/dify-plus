@@ -29,6 +29,7 @@ from extensions.storage.storage_type import StorageType
 from libs.datetime_utils import naive_utc_now
 from models.enums import EndUserType
 from models.model import App, AppMode, EndUser, UploadFile
+from models.resource_access_extend import ResourcePolicyExtend
 from models.tools import ToolFile
 from repositories.app_scoped_end_user_repository import AppScopedEndUserRepo
 from repositories.file.file_grant_repository import FileGrantRepository
@@ -504,3 +505,34 @@ def test_app_deploy_end_users_have_exactly_one_writer() -> None:
         "repositories/file/file_grant_repository.py",
         "services/app_scoped_end_user_service.py",
     }
+
+
+@pytest.mark.usefixtures("granted_config", "seeded_app", "sqlite_db")
+def test_mint_refuses_new_and_repeat_subjects_after_restriction(
+    app: Flask,
+    sqlite_session: Session,
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A valid inner API caller can only mint grants while the app is inherited."""
+    monkeypatch.setattr("controllers.console.wraps._is_setup_completed", lambda: True)
+    config_overrides(INNER_API=True, INNER_API_KEY="synthetic-inner-key")
+
+    def mint(subject: str) -> object:
+        """Run the actual inner admission before policy and tenant validation."""
+        with app.test_request_context(
+            "/", method="POST", json=_payload(subject=subject), headers={"X-Inner-Api-Key": "synthetic-inner-key"}
+        ):
+            return EnterpriseFileGrantApi().post()
+
+    mint(SUBJECT)
+    sqlite_session.add(
+        ResourcePolicyExtend(
+            tenant_id=TENANT_ID, app_id=APP_ID, mode="all", state="active", revision=1, updated_by="admin"
+        )
+    )
+    sqlite_session.commit()
+    for subject in (SUBJECT, "adp1.YW5vdGhlcg"):
+        with pytest.raises(GrantAppNotFoundError):
+            mint(subject)
+    assert len(sqlite_session.scalars(select(EndUser)).all()) == 1

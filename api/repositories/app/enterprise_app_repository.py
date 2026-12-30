@@ -37,6 +37,7 @@ from models.enums import ApiTokenType, AppStatus, AppTriggerType, InvokeFrom, Me
 from models.model import ApiToken, App, AppMCPServer, AppMode, Message, Site
 from models.trigger import AppTrigger, WorkflowWebhookTrigger
 from models.workflow import Workflow
+from repositories.resource_access_extend import machine_app_filter
 from services.app.enterprise_app_service import (
     WORKFLOW_APP_MODES,
     EnterpriseAppApi,
@@ -100,6 +101,7 @@ def _studio_visible_condition() -> sa.ColumnElement[bool]:
         .correlate(App)
     )
     return sa.and_(
+        machine_app_filter(tenant_id=None),
         App.is_universal.is_(False),
         App.status == AppStatus.NORMAL,
         App.mode.in_(ENTERPRISE_APP_LIST_MODES),

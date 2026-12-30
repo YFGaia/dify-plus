@@ -26,6 +26,7 @@ from extensions.ext_application_services import application_services
 from extensions.ext_storage import storage
 from models.enums import AppTriggerStatus, AppTriggerType, EndUserType, WorkflowTriggerStatus
 from models.model import App, AppMode, EndUser
+from models.resource_access_extend import ResourcePolicyExtend
 from models.trigger import AppTrigger, WorkflowPluginTrigger, WorkflowTriggerLog
 from models.workflow import WorkflowRun
 from services.trigger.subscription_query_service import TriggerSubscriptionRuntime
@@ -227,6 +228,28 @@ def test_dispatch_skips_request_loading_when_no_workflows_subscribe(
 
     assert daemon.requests == []
     assert billing.requests == []
+    with harness.session_factory() as session:
+        assert session.scalar(select(EndUser)) is None
+        assert session.scalar(select(WorkflowTriggerLog)) is None
+
+
+def test_restricted_subscription_skips_plugin_provisioning_and_quota(
+    harness: _Harness, daemon: _Daemon, billing: _Billing, dispatch: _Dispatch
+) -> None:
+    with harness.session_factory.begin() as session:
+        session.add(
+            ResourcePolicyExtend(
+                tenant_id=harness.tenant_id,
+                app_id=dispatch.app_id,
+                mode="all",
+                state="active",
+                revision=1,
+                updated_by=harness.account_id,
+            )
+        )
+    assert dispatch.run(harness) == 0
+    assert not daemon.requests
+    assert not billing.requests
     with harness.session_factory() as session:
         assert session.scalar(select(EndUser)) is None
         assert session.scalar(select(WorkflowTriggerLog)) is None

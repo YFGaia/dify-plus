@@ -27,6 +27,8 @@ from models import Account, ApiToken, Tenant, TenantAccountJoin, TenantAccountRo
 from models.enums import ApiTokenType
 from models.model import App
 from models.tools import ApiToolProvider, MCPToolProvider, WorkflowToolProvider
+from repositories.app.studio_access_extend import lock_studio_write
+from repositories.resource_access_extend import app_is_restricted
 from services.app.initial_access import start_private
 from services.app_dsl_service import AppDslService
 from services.data_migration.dependency_discovery_service import DependencyDiscoveryService
@@ -436,6 +438,9 @@ class MigrationImportService:
         )
         if existing is not None:
             return
+        session.scalar(sa.select(App.id).where(App.id == app_id, App.tenant_id == tenant_id).with_for_update())
+        if app_is_restricted(session, tenant_id=tenant_id, app_id=app_id):
+            raise MigrationDataError("App cannot accept machine credentials.")
         api_token = ApiToken()
         api_token.app_id = app_id
         api_token.tenant_id = tenant_id
@@ -720,10 +725,11 @@ class MigrationImportService:
         with publish_session_factory.begin() as publish_session:
             app_in_session = publish_session.get(App, app_id)
             account_in_session = publish_session.get(Account, account.id)
-            if app_in_session is None:
+            if app_in_session is None or app_in_session.tenant_id != target.tenant_id:
                 raise MigrationDataError(f"Referenced workflow app was not found in target tenant: {app_id}")
             if account_in_session is None:
                 raise MigrationDataError(f"Operator account not found: {account.id}")
+            lock_studio_write(publish_session, app=app_in_session, account_id=account.id, action="machine")
             workflow = workflow_service.publish_workflow(
                 session=publish_session,
                 app_model=app_in_session,

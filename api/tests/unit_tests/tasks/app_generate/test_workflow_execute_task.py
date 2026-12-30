@@ -517,7 +517,7 @@ def test_app_runner_forwards_knowledge_retrieval_to_generator(
     exec_params = AppExecutionParams(
         app_id="app-id",
         workflow_id="workflow-id",
-        tenant_id="tenant-id",
+        tenant_id="resource-tenant-id",
         app_mode=app_mode,
         user={"TYPE": "account", "user_id": "user-id"},
         args={"inputs": {}, "query": "test"},
@@ -530,6 +530,8 @@ def test_app_runner_forwards_knowledge_retrieval_to_generator(
         exec_params=exec_params,
         knowledge_retrieval=knowledge_retrieval,
     )
+    with sqlite_session_factory.begin() as session:
+        session.add(_make_app())
     generator = create_autospec(generator_class, spec_set=True)
     generator.return_value.generate.return_value = {"result": "ok"}
     monkeypatch.setattr(workflow_execute_task_module, generator_name, generator)
@@ -585,7 +587,7 @@ def test_workflow_execution_task_runs_the_generator_with_the_payload(
     exec_params = AppExecutionParams(
         app_id="app-id",
         workflow_id="workflow-id",
-        tenant_id="tenant-id",
+        tenant_id="resource-tenant-id",
         app_mode=AppMode.WORKFLOW,
         user={"TYPE": "account", "user_id": "account-id"},
         args={"inputs": {"foo": "bar"}},
@@ -612,7 +614,7 @@ def test_workflow_execution_task_runs_the_generator_with_the_payload(
         **_kwargs: object,
     ) -> dict[str, object]:
         context = get_logging_context()
-        assert context.identity == ("tenant-id", "account-id", "account")
+        assert context.identity == ("resource-tenant-id", "account-id", "account")
         assert context.execution_attributes() == {
             "request_id": "from-api",
             "app_id": "app-id",
@@ -648,7 +650,7 @@ def test_workflow_execution_task_runs_the_generator_with_the_payload(
     assert span.attributes["dify.request_id"] == "from-api"
     assert span.attributes["dify.app_id"] == "app-id"
     assert span.attributes["dify.workflow_run_id"] == "workflow-run-id"
-    assert span.attributes["dify.tenant_id"] == "tenant-id"
+    assert span.attributes["dify.tenant_id"] == "resource-tenant-id"
     assert "workflow-run-id" in caplog.text
     assert "foo" not in caplog.text
 

@@ -23,6 +23,7 @@ from graphon.model_runtime.utils.encoders import jsonable_encoder
 from models.model import App
 from models.tools import WorkflowToolProvider
 from models.workflow import Workflow
+from repositories.resource_access_extend import app_is_restricted, machine_app_filter
 from services.tools.tools_transform_service import ToolTransformService
 from services.workflow.tool_credentials import WorkflowToolEndUserAuthError, first_end_user_tool_node
 
@@ -93,7 +94,8 @@ class WorkflowToolManageService:
             app = _session.scalar(
                 select(App).where(App.id == workflow_app_id, App.tenant_id == tenant_id).with_for_update()
             )
-            if app is None:
+            # Check after acquiring the same parent lock used by policy activation.
+            if app is None or app_is_restricted(_session, tenant_id=tenant_id, app_id=workflow_app_id):
                 raise ValueError(f"App {workflow_app_id} not found")
             workflow = app.workflow_with_session(session=_session)
             if workflow is None:
@@ -191,7 +193,7 @@ class WorkflowToolManageService:
             app = _session.scalar(
                 select(App).where(App.id == workflow_tool_provider.app_id, App.tenant_id == tenant_id).with_for_update()
             )
-            if app is None:
+            if app is None or app_is_restricted(_session, tenant_id=tenant_id, app_id=workflow_tool_provider.app_id):
                 raise ValueError(f"App {workflow_tool_provider.app_id} not found")
             workflow = app.workflow_with_session(session=_session)
             if workflow is None:
@@ -238,7 +240,12 @@ class WorkflowToolManageService:
         providers: list[WorkflowToolProvider] = []
         with sessionmaker(db.engine, expire_on_commit=False).begin() as _session:
             providers = list(
-                _session.scalars(select(WorkflowToolProvider).where(WorkflowToolProvider.tenant_id == tenant_id)).all()
+                _session.scalars(
+                    select(WorkflowToolProvider).where(
+                        WorkflowToolProvider.tenant_id == tenant_id,
+                        machine_app_filter(tenant_id, WorkflowToolProvider.app_id),
+                    )
+                ).all()
             )
 
         # Create a mapping from provider_id to app_id
@@ -288,7 +295,9 @@ class WorkflowToolManageService:
         with sessionmaker(db.engine).begin() as _session:
             _ = _session.execute(
                 delete(WorkflowToolProvider).where(
-                    WorkflowToolProvider.tenant_id == tenant_id, WorkflowToolProvider.id == workflow_tool_id
+                    WorkflowToolProvider.tenant_id == tenant_id,
+                    WorkflowToolProvider.id == workflow_tool_id,
+                    machine_app_filter(tenant_id, WorkflowToolProvider.app_id),
                 )
             )
 
@@ -350,7 +359,9 @@ class WorkflowToolManageService:
         workflow: Workflow | None = None
         with sessionmaker(db.engine, expire_on_commit=False).begin() as _session:
             workflow_app = _session.scalar(
-                select(App).where(App.id == db_tool.app_id, App.tenant_id == db_tool.tenant_id).limit(1)
+                select(App)
+                .where(App.id == db_tool.app_id, App.tenant_id == db_tool.tenant_id, machine_app_filter(tenant_id))
+                .limit(1)
             )
             if workflow_app is not None:
                 workflow = workflow_app.workflow_with_session(session=_session)

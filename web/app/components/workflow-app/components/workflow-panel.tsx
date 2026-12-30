@@ -2,6 +2,7 @@ import type { PanelProps } from '@/app/components/workflow/panel'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react'
+import { getAppEditorPermissions } from '@/app/components/app/editor-permissions'
 import { useExportAppDsl } from '@/app/components/app/use-export-app-dsl'
 import { selectEvaluationEntryVisible } from '@/app/components/evaluation/entry'
 import { useWorkflowAppSelector as useStore } from '@/app/components/workflow-app/store/workflow'
@@ -66,7 +67,7 @@ const useEvaluationHref = (appId: string) => {
   return canGuideToEvaluation ? `/app/${appId}/evaluation` : undefined
 }
 
-const WorkflowPanelOnRight = ({ appId }: { appId: string }) => {
+const WorkflowPanelOnRight = ({ appId, canReadLogs }: { appId: string; canReadLogs: boolean }) => {
   const evaluationHref = useEvaluationHref(appId)
   const isChatflow = useAtomValue(isChatflowAtom)
   const historyWorkflowData = useStore((s) => s.historyWorkflowData)
@@ -77,12 +78,12 @@ const WorkflowPanelOnRight = ({ appId }: { appId: string }) => {
 
   return (
     <>
-      {historyWorkflowData && !isChatflow && (
+      {canReadLogs && historyWorkflowData && !isChatflow && (
         <Suspense fallback={null}>
           <Record />
         </Suspense>
       )}
-      {historyWorkflowData && isChatflow && (
+      {canReadLogs && historyWorkflowData && isChatflow && (
         <Suspense fallback={null}>
           <ChatRecord />
         </Suspense>
@@ -116,6 +117,8 @@ const WorkflowPanel = () => {
   const { data: appDetail } = useSuspenseQuery(
     consoleQuery.apps.byAppId.get.queryOptions({ input: { params: { app_id: appId } } }),
   )
+  const permissionContext = useAtomValue(permissionContextAtom)
+  const { canReadLogs } = getAppEditorPermissions(appDetail, permissionContext)
   const { exportAppDsl } = useExportAppDsl()
   const isExportingRef = useRef(false)
   const handleExportDSL = useCallback(
@@ -143,12 +146,12 @@ const WorkflowPanel = () => {
   const panelProps: PanelProps = useMemo(() => {
     return {
       components: {
-        left: <WorkflowPanelOnLeft appId={appId} />,
-        right: <WorkflowPanelOnRight appId={appId} />,
+        left: canReadLogs ? <WorkflowPanelOnLeft appId={appId} /> : null,
+        right: <WorkflowPanelOnRight appId={appId} canReadLogs={canReadLogs} />,
       },
       versionHistoryPanelProps,
     }
-  }, [appId, versionHistoryPanelProps])
+  }, [appId, canReadLogs, versionHistoryPanelProps])
 
   return <Panel {...panelProps} />
 }

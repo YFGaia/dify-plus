@@ -77,6 +77,8 @@ import {
   zPostSystemManageExtendIntegrationOauth2TestResponse,
   zPostSystemManageExtendQuotaManagementSetBody,
   zPostSystemManageExtendQuotaManagementSetResponse,
+  zPostSystemManageExtendWorkspacesBody,
+  zPostSystemManageExtendWorkspacesResponse,
   zPutSystemManageExtendIntegrationCasdoorBody,
   zPutSystemManageExtendIntegrationCasdoorResponse,
 } from './zod.gen.ts'
@@ -832,12 +834,33 @@ export const quotaManagement = {
   set,
 }
 
+/**
+ * Create an additional workspace owned by the current initialization-workspace administrator
+ */
+export const post27 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postSystemManageExtendWorkspaces',
+    path: '/system-manage-extend/workspaces',
+    summary:
+      'Create an additional workspace owned by the current initialization-workspace administrator',
+    tags: ['default'],
+  })
+  .input(z.object({ body: zPostSystemManageExtendWorkspacesBody }))
+  .output(zPostSystemManageExtendWorkspacesResponse)
+
+export const workspaces2 = {
+  post: post27,
+}
+
 export const systemManageExtend = {
   codeExecutionControl,
   forwardTokens,
   integration,
   permissions: permissions2,
   quotaManagement,
+  workspaces: workspaces2,
 }
 
 export const contract = {

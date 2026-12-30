@@ -20,7 +20,7 @@ from models.workflow import Workflow
 from repositories.app.draft_definition_repository import SQLAlchemyAppDraftDefinitionRepository
 from services.app.draft_definition_contracts import DraftDefinitionTarget, VariableDefinition
 from services.app.draft_definition_errors import AppDraftMissingError, InvalidVariableDefinitionError
-from tests.helpers.unit.model_factories import make_tenant, make_workflow
+from tests.helpers.unit.model_factories import make_app, make_tenant, make_workflow
 
 TARGET = DraftDefinitionTarget(workspace_id="tenant-1", app_id="app-1", editor_id="editor-1")
 
@@ -50,7 +50,7 @@ def draft(sqlite_session_factory: sessionmaker[Session]) -> sessionmaker[Session
         ],
     )
     with sqlite_session_factory.begin() as session:
-        session.add(workflow)
+        session.add_all([make_app(app_id=TARGET.app_id, tenant_id=TARGET.workspace_id), workflow])
     return sqlite_session_factory
 
 

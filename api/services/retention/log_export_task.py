@@ -376,7 +376,9 @@ class LogExportTaskService[FiltersT: ConsoleConversationLogFilters | WorkflowLog
         storage_key, _ = _require_ready_log_export_task(task)
         return self._open_csv(storage_key)
 
-    def prepare_task(self, *, tenant_id: str, app_id: str, task_id: str) -> LogExportTask[FiltersT] | None:
+    def prepare_task(
+        self, *, tenant_id: str, app_id: str, task_id: str, can_export: Callable[[], bool]
+    ) -> LogExportTask[FiltersT] | None:
         """Use the persisted workspace and target scope to prepare the task if it is live."""
         return prepare_log_export_task(
             self._tasks.get(tenant_id=tenant_id, app_id=app_id, task_id=task_id),
@@ -384,6 +386,7 @@ class LogExportTaskService[FiltersT: ConsoleConversationLogFilters | WorkflowLog
             storage_prefix=self._storage_prefix,
             store_csv=self._store_csv,
             write_csv=self._write_csv,
+            can_export=can_export,
         )
 
 
@@ -423,8 +426,9 @@ def prepare_log_export_task[FiltersT](
     storage_prefix: str,
     store_csv: StoreLogExportFile,
     write_csv: WriteLogExportCsv[FiltersT],
+    can_export: Callable[[], bool],
 ) -> LogExportTask[FiltersT] | None:
-    """Return the ready task only after this attempt publishes its CSV while owning the lease."""
+    """Publish only while authorized and owning the lease. Revocation fails the task and releases its queue slot."""
     if task is None or task.status not in (LogExportStatus.PENDING, LogExportStatus.PROCESSING):
         return None
     processing = tasks.claim(task)
@@ -454,6 +458,8 @@ def prepare_log_export_task[FiltersT](
     def write_owned_csv(output: TextIO) -> int:
         """Generate the CSV and publish its exact row count before starting the upload."""
         count = write_csv(context, task.app_id, filters=task.filters, output=output, report_rows=report_rows)
+        if not can_export():
+            raise LogExportTaskNotFoundError()
         if lease_lost or not tasks.renew(
             processing, progress=LogExportProgress(stage=LogExportStage.UPLOADING, rows_written=count)
         ):
@@ -462,7 +468,11 @@ def prepare_log_export_task[FiltersT](
 
     with _renew_export_lease(processing, tasks, read_rows=lambda: rows_written, on_lease_lost=mark_lease_lost):
         try:
+            if not can_export():
+                raise LogExportTaskNotFoundError()
             count = store_csv(storage_key, write_owned_csv)
+            if not can_export():
+                raise LogExportTaskNotFoundError()
         except LogExportLeaseBusyError:
             raise
         except Exception as exc:
@@ -480,6 +490,8 @@ def prepare_log_export_task[FiltersT](
             else:
                 if failure_recorded is None:
                     raise LogExportLeaseBusyError("The log export attempt no longer owns its lease.") from exc
+                if isinstance(exc, LogExportTaskNotFoundError):
+                    return None
             raise
         completed = processing.model_copy(
             update={"progress": LogExportProgress(stage=LogExportStage.UPLOADING, rows_written=count)}

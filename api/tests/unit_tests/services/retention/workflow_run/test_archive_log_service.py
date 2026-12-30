@@ -37,6 +37,8 @@ _CONTEXT = RequestContext(
 
 
 class FakeBundleQuery:
+    blocked = False
+
     def __init__(self, records: tuple[WorkflowRunArchiveBundleRecord, ...] = ()) -> None:
         self.records = records
 
@@ -50,8 +52,11 @@ class FakeBundleQuery:
         *,
         year: int,
         month: int,
+        for_download: bool = False,
     ) -> tuple[WorkflowRunArchiveBundleRecord, ...]:
         assert tenant_id == "tenant-1"
+        if for_download and self.blocked:
+            return ()
         return tuple(record for record in self.records if record.year == year and record.month == month)
 
     def request_deletion(self, tenant_id: str, *, year: int, month: int) -> WorkflowRunArchiveDeletionStatus | None:
@@ -606,3 +611,32 @@ def test_create_download_redispatches_stalled_claim_without_resetting_attempts(
     assert dispatched[-1] == result
     assert service.create_download(_CONTEXT, year=2025, month=3) == result
     assert len(dispatched) == 2
+
+
+def test_workspace_restriction_blocks_stale_ready_zip_and_new_requests() -> None:
+    ready = build_pending_archive_download_task(
+        tenant_id="tenant-1",
+        requested_by="account-1",
+        year=2025,
+        month=3,
+        bundle_ids=["bundle-a"],
+        archive_bytes=1024,
+        download_id="download-1",
+        ttl_seconds=7200,
+    ).model_copy(
+        update={
+            "status": WorkflowRunArchiveDownloadStatus.READY,
+            "storage_key": "downloads/download-1.zip",
+            "file_name": "workflow-run-logs-2025-03.zip",
+        }
+    )
+    bundles = FakeBundleQuery((_bundle(shard="00-of-01", bundle_id="bundle-a", archive_bytes=1024),))
+    signed: list[tuple[str, int, str]] = []
+    service = _service(bundles=bundles, tasks=FakeTaskStore({ready.download_id: ready}), signed_urls=signed)
+    assert service.get_download(_CONTEXT, download_id=ready.download_id) == ready
+    bundles.blocked = True
+    with pytest.raises(WorkflowRunArchiveDownloadTaskNotFoundError):
+        service.get_download_url(_CONTEXT, download_id=ready.download_id)
+    with pytest.raises(WorkflowRunArchiveNotFoundError):
+        service.create_download(_CONTEXT, year=2025, month=3)
+    assert not signed
