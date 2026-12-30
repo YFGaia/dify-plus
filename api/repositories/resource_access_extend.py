@@ -4,7 +4,7 @@ These predicates supplement the existing authorization checks. Unconfigured
 apps keep upstream behavior. Never turn a failed database read into a grant.
 """
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 
 import sqlalchemy as sa
 from sqlalchemy.orm import InstrumentedAttribute, Session
@@ -165,12 +165,12 @@ def app_is_restricted(session: Session, *, tenant_id: str | None, app_id: str) -
     return not app_access_allowed(session, tenant_id=tenant_id, app_id=app_id, account_id=None, action="machine")
 
 
-def _batch_actions(
-    session: Session, *, tenant_id: str, app_ids: Sequence[str], account_id: str, restricted_only: bool
-) -> dict[str, frozenset[str]]:
-    """Project one actor's actions with one read. Always omit nonexistent and foreign apps."""
+def iter_app_access(
+    session: Session, *, tenant_id: str, app_ids: Sequence[str], account_id: str
+) -> Iterator[tuple[str, frozenset[str], bool]]:
+    """Read each local app's actions and control flag together so they describe one policy version."""
     if not app_ids:
-        return {}
+        return
     query = (
         _member_rows(tenant_id, account_id)
         .add_columns(
@@ -178,24 +178,24 @@ def _batch_actions(
         )
         .where(App.id.in_(app_ids))
     )
-    return {
-        app_id: effective_actions(
+    for app_id, role, mode, state, template, inherited in session.execute(query):
+        actions = effective_actions(
             role=role, mode="inherit" if inherited else mode, state="active" if inherited else state, template=template
         )
-        for app_id, role, mode, state, template, inherited in session.execute(query)
-        if not restricted_only or not inherited
-    }
+        yield app_id, actions, not inherited
 
 
 def batch_app_actions(
     session: Session, *, tenant_id: str, app_ids: Sequence[str], account_id: str
 ) -> dict[str, frozenset[str]]:
     """Return projected actions for existing apps in this workspace, including inherited role ceilings."""
-    return _batch_actions(session, tenant_id=tenant_id, app_ids=app_ids, account_id=account_id, restricted_only=False)
+    rows = iter_app_access(session, tenant_id=tenant_id, app_ids=app_ids, account_id=account_id)
+    return {key: actions for key, actions, _ in rows}
 
 
 def app_restricted_actions(
     session: Session, *, tenant_id: str, app_ids: Sequence[str], account_id: str
 ) -> dict[str, frozenset[str]]:
     """Annotate a previously scoped list with actions only for apps enforcing resource restrictions."""
-    return _batch_actions(session, tenant_id=tenant_id, app_ids=app_ids, account_id=account_id, restricted_only=True)
+    rows = iter_app_access(session, tenant_id=tenant_id, app_ids=app_ids, account_id=account_id)
+    return {key: actions for key, actions, controlled in rows if controlled}

@@ -1975,7 +1975,9 @@ export const consoleRoutes: ConsoleRoutes = {
         restore: { post: 'POST /resource-access-extend/apps/{app_id}/restore' },
       },
     },
+    audit: { get: 'GET /resource-access-extend/audit' },
     batch: { post: 'POST /resource-access-extend/batch' },
+    review: { get: 'GET /resource-access-extend/review' },
   },
   resourceAccessTokens: {
     get: 'GET /resource-access-tokens',

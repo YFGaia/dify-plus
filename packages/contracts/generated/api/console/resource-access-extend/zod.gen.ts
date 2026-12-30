@@ -41,6 +41,14 @@ export const zResourcePolicyAppResponse = z.object({
 })
 
 /**
+ * ResourcePolicySubjectResponse
+ */
+export const zResourcePolicySubjectResponse = z.object({
+  account_id: z.string(),
+  name: z.string(),
+})
+
+/**
  * PolicyMode
  */
 export const zPolicyMode = z.enum(['all', 'inherit', 'selected'])
@@ -89,6 +97,15 @@ export const zResourcePolicyAccessResponse = z.object({
  */
 export const zResourcePolicyBatchResponse = z.object({
   items: z.array(zResourcePolicyAccessResponse),
+})
+
+/**
+ * ResourcePolicyReviewResponse
+ */
+export const zResourcePolicyReviewResponse = z.object({
+  account_id: z.string(),
+  items: z.array(zResourcePolicyAccessResponse),
+  workspace_id: z.string(),
 })
 
 /**
@@ -152,6 +169,7 @@ export const zResourcePolicyTemplateResponse = z.object({
  */
 export const zResourcePolicyAppsResponse = z.object({
   items: z.array(zResourcePolicyAppResponse),
+  members: z.array(zResourcePolicySubjectResponse),
   templates: z.array(zResourcePolicyTemplateResponse),
   workspace_id: z.string(),
 })
@@ -219,6 +237,41 @@ export const zResourcePolicyPreviewInput = z.object({
 })
 
 /**
+ * ResourcePolicyAuditChangeResponse
+ */
+export const zResourcePolicyAuditChangeResponse = z.object({
+  account_id: z.string(),
+  after: zPolicyTemplate.nullable(),
+  before: zPolicyTemplate.nullable(),
+})
+
+/**
+ * ResourcePolicyAuditItemResponse
+ */
+export const zResourcePolicyAuditItemResponse = z.object({
+  action: z.string(),
+  actor_id: z.string(),
+  app_id: z.string(),
+  changes: z.array(zResourcePolicyAuditChangeResponse),
+  created_at: z.string(),
+  mode: zPolicyMode,
+  name: z.string(),
+  previous_mode: zPolicyMode.nullable(),
+  previous_state: zPolicyState.nullable(),
+  revision: z.int(),
+  state: zPolicyState,
+})
+
+/**
+ * ResourcePolicyAuditResponse
+ */
+export const zResourcePolicyAuditResponse = z.object({
+  has_more: z.boolean(),
+  items: z.array(zResourcePolicyAuditItemResponse),
+  workspace_id: z.string(),
+})
+
+/**
  * Manageable apps
  */
 export const zGetResourceAccessExtendAppsResponse = zResourcePolicyAppsResponse
@@ -278,9 +331,29 @@ export const zPostResourceAccessExtendAppsByAppIdRestorePath = z.object({
  */
 export const zPostResourceAccessExtendAppsByAppIdRestoreResponse = zResourcePolicyRevisionResponse
 
+export const zGetResourceAccessExtendAuditQuery = z.object({
+  actor_id: z.uuid().optional(),
+  app_id: z.uuid().optional(),
+  page: z.int().gte(1).lte(1000000).optional().default(1),
+})
+
+/**
+ * Policy audit page
+ */
+export const zGetResourceAccessExtendAuditResponse = zResourcePolicyAuditResponse
+
 export const zPostResourceAccessExtendBatchBody = zResourcePolicyBatchInput
 
 /**
  * Visible app actions
  */
 export const zPostResourceAccessExtendBatchResponse = zResourcePolicyBatchResponse
+
+export const zGetResourceAccessExtendReviewQuery = z.object({
+  account_id: z.uuid(),
+})
+
+/**
+ * Member access review
+ */
+export const zGetResourceAccessExtendReviewResponse = zResourcePolicyReviewResponse

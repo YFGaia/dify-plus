@@ -160,6 +160,38 @@ class Access:
     controlled: bool
 
 
+@dataclass(frozen=True)
+class AuditChange:
+    account_id: str
+    before: PolicyTemplate | None
+    after: PolicyTemplate | None
+
+
+@dataclass(frozen=True)
+class AuditItem(Revision):
+    app_id: str
+    name: str
+    action: str
+    previous_mode: PolicyMode | None
+    previous_state: PolicyState | None
+    changes: list[AuditChange]
+
+
+def binding_changes(previous: Policy | None, current: Policy) -> list[AuditChange]:
+    """Compare adjacent snapshots including membership replacements. A gap cannot establish any change."""
+    if previous is None:
+        return []
+    before = {b.account_id: b for b in previous.bindings}
+    after = {b.account_id: b for b in current.bindings}
+    if len(before) != len(previous.bindings) or len(after) != len(current.bindings):
+        raise PolicyUnavailableError
+    return [
+        AuditChange(key, before[key].template if key in before else None, after[key].template if key in after else None)
+        for key in sorted(before.keys() | after.keys())
+        if before.get(key) != after.get(key)
+    ]
+
+
 class PolicyTransaction(Protocol):
     """An app-scoped transaction, opened only for verified workspace administrators."""
 
@@ -176,7 +208,15 @@ class PolicyStore(Protocol):
 
     def open(self, actor: Actor, app_id: str, *, write: bool) -> AbstractContextManager[PolicyTransaction]: ...
 
-    def access(self, actor: Actor, app_ids: Sequence[str], account_id: str) -> list[Access]: ...
+    def members(self, actor: Actor) -> list[tuple[str, str]]: ...
+
+    def access(self, actor: Actor, app_ids: Sequence[str] | None, account_id: str) -> list[Access]:
+        """None requests the complete catalog and requires administrator verification even for self."""
+        ...
+
+    def audit(
+        self, actor: Actor, page: int, app_id: str | None, actor_id: str | None
+    ) -> tuple[list[AuditItem], bool]: ...
 
 
 def _digest(value: object) -> str:
@@ -271,6 +311,20 @@ class ResourcePolicyManagement:
     def apps(self, actor: Actor) -> list[tuple[str, str]]:
         """List manageable app IDs and names only, requiring verified current administrator membership."""
         return self._store.apps(actor)
+
+    def members(self, actor: Actor) -> list[tuple[str, str]]:
+        """Return active member labels to verified managers only, without profile data."""
+        return self._store.members(actor)
+
+    def review(self, actor: Actor, account_id: str) -> list[Access]:
+        """Require manager access and active membership. Include denials without granting app access."""
+        return self._store.access(actor, None, account_id)
+
+    def audit(self, actor: Actor, page: int, app_id: str | None, actor_id: str | None) -> tuple[list[AuditItem], bool]:
+        """Read a one-based page of local changes for managers only. Optional filters never change scope."""
+        if page < 1:
+            raise PolicyInvalidError
+        return self._store.audit(actor, page, app_id, actor_id)
 
     def detail(self, actor: Actor, app_id: str) -> tuple[Current, list[Revision]]:
         """Return a manager's policy view and revision metadata without exposing content."""

@@ -9,6 +9,10 @@ import {
   zGetResourceAccessExtendAppsByAppIdPath,
   zGetResourceAccessExtendAppsByAppIdResponse,
   zGetResourceAccessExtendAppsResponse,
+  zGetResourceAccessExtendAuditQuery,
+  zGetResourceAccessExtendAuditResponse,
+  zGetResourceAccessExtendReviewQuery,
+  zGetResourceAccessExtendReviewResponse,
   zPostResourceAccessExtendAppsByAppIdPreviewBody,
   zPostResourceAccessExtendAppsByAppIdPreviewPath,
   zPostResourceAccessExtendAppsByAppIdPreviewResponse,
@@ -150,7 +154,7 @@ export const byAppId = {
 }
 
 /**
- * List app labels only for verified workspace managers, including apps needing recovery
+ * List active members and manageable apps for verified workspace managers, including frozen apps
  */
 export const get3 = oc
   .route({
@@ -159,7 +163,7 @@ export const get3 = oc
     operationId: 'getResourceAccessExtendApps',
     path: '/resource-access-extend/apps',
     summary:
-      'List app labels only for verified workspace managers, including apps needing recovery',
+      'List active members and manageable apps for verified workspace managers, including frozen apps',
     tags: ['console'],
   })
   .output(zGetResourceAccessExtendAppsResponse)
@@ -167,6 +171,25 @@ export const get3 = oc
 export const apps = {
   get: get3,
   byAppId,
+}
+
+/**
+ * Return local policy changes for a verified manager without exposing raw snapshots
+ */
+export const get4 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getResourceAccessExtendAudit',
+    path: '/resource-access-extend/audit',
+    summary: 'Return local policy changes for a verified manager without exposing raw snapshots',
+    tags: ['console'],
+  })
+  .input(z.object({ query: zGetResourceAccessExtendAuditQuery.optional() }).optional())
+  .output(zGetResourceAccessExtendAuditResponse)
+
+export const audit = {
+  get: get4,
 }
 
 /**
@@ -188,9 +211,31 @@ export const batch = {
   post: post3,
 }
 
+/**
+ * Return all manageable apps for one active member, or deny non-managers and unknown members
+ */
+export const get5 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getResourceAccessExtendReview',
+    path: '/resource-access-extend/review',
+    summary:
+      'Return all manageable apps for one active member, or deny non-managers and unknown members',
+    tags: ['console'],
+  })
+  .input(z.object({ query: zGetResourceAccessExtendReviewQuery }))
+  .output(zGetResourceAccessExtendReviewResponse)
+
+export const review = {
+  get: get5,
+}
+
 export const resourceAccessExtend = {
   apps,
+  audit,
   batch,
+  review,
 }
 
 export const contract = {

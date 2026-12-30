@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { useAccessLabels } from './use-access-labels'
 
-function Actions({ actions }: { actions: string[] }) {
+export function Actions({ actions }: { actions: string[] }) {
   const { t } = useTranslation(['permission', 'common', 'appDebug'])
   const labels: Record<string, string> = {
     use: t(($) => $['plus.use']),

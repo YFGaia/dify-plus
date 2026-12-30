@@ -92,6 +92,7 @@ def test_preview_commit_freeze_restore(http: Http) -> None:
     assert apps.status_code == 200
     assert apps.json is not None
     assert apps.json["items"] == [{"app_id": app_id, "name": "App"}]
+    assert apps.json["members"] == [{"account_id": account_id, "name": "Owner"}]
     initial = client.get(path, headers=headers).json
     assert initial is not None
     assert initial["revision"] == 0
@@ -125,6 +126,12 @@ def test_preview_commit_freeze_restore(http: Http) -> None:
         path, headers=headers, json={**freeze, "request_id": str(uuid4()), "preview_hash": preview["preview_hash"]}
     ).json == {"revision": 2}
     assert client.get(path + "/effective", headers=headers).status_code == 404
+    review = client.get(f"{_PREFIX}/review?account_id={account_id}", headers=headers).json
+    assert review == {
+        "account_id": account_id,
+        "workspace_id": apps.json["workspace_id"],
+        "items": [{"app_id": app_id, "actions": [], "controlled": True}],
+    }
     latest = client.get(path, headers=headers).json
     assert latest is not None
     assert [item["revision"] for item in latest["history"]] == [2, 1]
@@ -138,6 +145,20 @@ def test_preview_commit_freeze_restore(http: Http) -> None:
     restore = {**target, "request_id": str(uuid4()), "reason": "rollback", "preview_hash": preview["preview_hash"]}
     assert client.post(path + "/restore", headers=headers, json=restore).json == {"revision": 3}
     assert client.get(path + "/effective", headers=headers).json == effective.json
+    audit = client.get(f"{_PREFIX}/audit?app_id={app_id}&actor_id={account_id}", headers=headers).json
+    assert audit is not None
+    assert audit["workspace_id"] == apps.json["workspace_id"]
+    assert audit["has_more"] is False
+    restored, frozen, created = audit["items"]
+    assert restored["action"] == "restore"
+    assert restored["previous_state"] == "frozen"
+    assert frozen["state"] == "frozen"
+    assert frozen["changes"] == []
+    assert created["previous_mode"] == "inherit"
+    assert created["previous_state"] == "shadow"
+    assert created["changes"] == [{"account_id": account_id, "before": None, "after": "reviewer"}]
+    assert "after_snapshot" not in created
+    assert "request_id" not in created
 
 
 def test_admission_and_invalid_requests(
@@ -148,6 +169,12 @@ def test_admission_and_invalid_requests(
     path = f"{_PREFIX}/apps/{app_id}"
     assert client.post(path + "/preview", json={}).status_code in (401, 403)
     assert client.post(_PREFIX + "/batch", headers=headers, json={"app_ids": [app_id] * 101}).status_code == 422
+    review = f"{_PREFIX}/review?account_id={account_id}"
+    audit = _PREFIX + "/audit"
+    assert client.get(_PREFIX + "/review", headers=headers).status_code == 422
+    assert client.get(_PREFIX + "/review?account_id=" + str(uuid4()), headers=headers).status_code == 404
+    assert client.get(audit + "?page=0", headers=headers).status_code == 422
+    assert client.get(audit + "?tenant_id=" + str(uuid4()), headers=headers).status_code == 422
     body: dict[str, object] = {"base_revision": 0, "state": "active", "mode": "selected", "bindings": []}
     assert client.post(path + "/preview", headers=headers, json=body).status_code == 422
     body["scope_hash"] = "0" * 64
@@ -169,5 +196,8 @@ def test_admission_and_invalid_requests(
         )
     assert client.get(path, headers=headers).status_code == 403
     assert client.get(path + "/effective?account_id=" + str(uuid4()), headers=headers).status_code == 403
+    for url in (review, audit):
+        assert client.get(url, headers=headers).status_code == 403
     client.delete_cookie(COOKIE_NAME_ACCESS_TOKEN, domain="console.example.test")
-    assert client.get(path, headers=headers).status_code == 401
+    for url in (path, review, audit):
+        assert client.get(url, headers=headers).status_code == 401

@@ -2,9 +2,10 @@
 
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
+from itertools import batched
 
 from pydantic import ValidationError
-from sqlalchemy import Text, cast, delete, exists, or_, select
+from sqlalchemy import Text, cast, delete, exists, or_, select, tuple_
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -47,10 +48,11 @@ from models.trigger import (
     WorkflowWebhookTrigger,
 )
 from models.workflow import Workflow, WorkflowDraftVariable, WorkflowDraftVariableFile, WorkflowRun
-from repositories.resource_access_extend import batch_app_actions
+from repositories.resource_access_extend import iter_app_access
 from services.resource_policy_management_extend import (
     Access,
     Actor,
+    AuditItem,
     Binding,
     Commit,
     Current,
@@ -64,6 +66,7 @@ from services.resource_policy_management_extend import (
     PolicyUnavailableError,
     Restore,
     Revision,
+    binding_changes,
     graph_blockers,
     model_config_blockers,
 )
@@ -390,12 +393,82 @@ class ResourcePolicyManagementRepository:
             )
             return [(app_id, name) for app_id, name in session.execute(query)]
 
-    def access(self, actor: Actor, app_ids: Sequence[str], account_id: str) -> list[Access]:
-        """Resolve only local apps for the signed-in member or a manager inspecting active members."""
+    def members(self, actor: Actor) -> list[tuple[str, str]]:
+        """Verify the current manager before reading active member labels from this workspace only."""
         with self._session() as session:
-            delegated = actor.account_id != account_id
-            _verify(session, actor, admin=delegated)
-            if delegated and not session.scalar(
+            _verify(session, actor, admin=True)
+            members = (
+                select(Account.id, Account.name)
+                .join(TenantAccountJoin, TenantAccountJoin.account_id == Account.id)
+                .where(TenantAccountJoin.tenant_id == actor.tenant_id, Account.status == AccountStatus.ACTIVE)
+                .order_by(Account.name, Account.id)
+            )
+            return [(key, name) for key, name in session.execute(members)]
+
+    def audit(self, actor: Actor, page: int, app_id: str | None, actor_id: str | None) -> tuple[list[AuditItem], bool]:
+        """Read a manager's page and its exact predecessors. Filters never apply to the comparison baseline."""
+        size = 20
+        with self._session() as session:
+            _verify(session, actor, admin=True)
+            query = (
+                select(Event, App.name)
+                .outerjoin(App, (App.id == Event.app_id) & (App.tenant_id == Event.tenant_id))
+                .where(
+                    Event.tenant_id == actor.tenant_id,
+                    or_(App.id.is_(None), App.mode.in_(_SUPPORTED) & App.is_universal.is_(False)),
+                )
+                .order_by(
+                    Event.created_at.desc(), Event.app_id, Event.revision.desc(), Event.actor_id, Event.request_id
+                )
+            )
+            if app_id is not None:
+                query = query.where(Event.app_id == app_id)
+            if actor_id is not None:
+                query = query.where(Event.actor_id == actor_id)
+            rows = session.execute(query.offset((page - 1) * size).limit(size + 1)).all()
+            keys = [(event.app_id, event.revision - 1) for event, _ in rows[:size] if event.revision > 1]
+            previous: dict[tuple[str, int], Policy] = {}
+            if keys:
+                for prior in session.scalars(
+                    select(Event).where(
+                        Event.tenant_id == actor.tenant_id, tuple_(Event.app_id, Event.revision).in_(keys)
+                    )
+                ):
+                    key = (prior.app_id, prior.revision)
+                    if key in previous:
+                        raise PolicyUnavailableError
+                    previous[key] = _snapshot(prior)
+            items = []
+            for event, name in rows[:size]:
+                current = _snapshot(event)
+                before = (
+                    Policy(mode=PolicyMode.INHERIT, state=PolicyState.SHADOW, bindings=())
+                    if event.revision == 1
+                    else previous.get((event.app_id, event.revision - 1))
+                )
+                items.append(
+                    AuditItem(
+                        revision=event.revision,
+                        mode=current.mode,
+                        state=current.state,
+                        actor_id=event.actor_id,
+                        created_at=event.created_at.isoformat() + "Z",
+                        app_id=event.app_id,
+                        name=name if name is not None else f"…{event.app_id[-6:]}",
+                        action=event.action,
+                        previous_mode=before.mode if before else None,
+                        previous_state=before.state if before else None,
+                        changes=binding_changes(before, current),
+                    )
+                )
+            return items, len(rows) > size
+
+    def access(self, actor: Actor, app_ids: Sequence[str] | None, account_id: str) -> list[Access]:
+        """Resolve local actions. Full review and delegated queries require an administrator and an active target."""
+        with self._session() as session:
+            inspect = app_ids is None or actor.account_id != account_id
+            _verify(session, actor, admin=inspect)
+            if inspect and not session.scalar(
                 select(TenantAccountJoin.id)
                 .join(Account, Account.id == TenantAccountJoin.account_id)
                 .where(
@@ -405,19 +478,19 @@ class ResourcePolicyManagementRepository:
                 )
             ):
                 raise LookupError
-            actions = batch_app_actions(session, tenant_id=actor.tenant_id, account_id=account_id, app_ids=app_ids)
-            visible = (
-                select(App.id, Row.state, Row.mode, App.enable_site, App.workflow_id, App.app_model_config_id)
-                .outerjoin(Row, (Row.app_id == App.id) & (Row.tenant_id == App.tenant_id))
-                .where(
-                    App.tenant_id == actor.tenant_id,
-                    App.id.in_(actions.keys()),
-                    App.mode.in_(_SUPPORTED),
-                    App.is_universal.is_(False),
-                )
+            visible = select(App.id, App.enable_site, App.workflow_id, App.app_model_config_id).where(
+                App.tenant_id == actor.tenant_id, App.mode.in_(_SUPPORTED), App.is_universal.is_(False)
             )
-            return [
-                Access(key, sorted(actions[key]), state == "frozen" or (state == "active" and mode != "inherit"))
-                for key, state, mode, site, workflow, config in session.execute(visible)
-                if delegated or "view" in actions[key] or (site and (workflow or config))
-            ]
+            visible = visible.where(App.id.in_(app_ids)) if app_ids is not None else visible.order_by(App.name, App.id)
+            items = []
+            for rows in batched(session.execute(visible).all(), 100, strict=False):
+                projected = iter_app_access(
+                    session, tenant_id=actor.tenant_id, account_id=account_id, app_ids=[row[0] for row in rows]
+                )
+                access = {key: Access(key, sorted(actions), controlled) for key, actions, controlled in projected}
+                items.extend(
+                    access[key]
+                    for key, site, workflow, config in rows
+                    if key in access and (inspect or "view" in access[key].actions or (site and (workflow or config)))
+                )
+            return items

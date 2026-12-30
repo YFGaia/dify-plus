@@ -15756,7 +15756,7 @@ a file-list variable takes a list of them.
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /resource-access-extend/apps
-**List app labels only for verified workspace managers, including apps needing recovery**
+**List active members and manageable apps for verified workspace managers, including frozen apps**
 
 #### Responses
 
@@ -15872,6 +15872,24 @@ Do not accept client-supplied historical bindings.
 | 200 | Restored as new revision | **application/json**: [ResourcePolicyRevisionResponse](#resourcepolicyrevisionresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
+### [GET] /resource-access-extend/audit
+**Return local policy changes for a verified manager without exposing raw snapshots**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| actor_id | query |  | No | string (uuid) |
+| app_id | query |  | No | string (uuid) |
+| page | query |  | No | integer, <br>**Default:** 1 |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Policy audit page | **application/json**: [ResourcePolicyAuditResponse](#resourcepolicyauditresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
 ### [POST] /resource-access-extend/batch
 **Return a bounded projection of the current member's visible resources only**
 
@@ -15886,6 +15904,22 @@ Do not accept client-supplied historical bindings.
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Visible app actions | **application/json**: [ResourcePolicyBatchResponse](#resourcepolicybatchresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /resource-access-extend/review
+**Return all manageable apps for one active member, or deny non-managers and unknown members**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| account_id | query |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Member access review | **application/json**: [ResourcePolicyReviewResponse](#resourcepolicyreviewresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /resource-access-tokens
@@ -43795,7 +43829,48 @@ Only server-resolved dependencies reach the editor; these are never model input 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | items | [ [ResourcePolicyAppResponse](#resourcepolicyappresponse) ] |  | Yes |
+| members | [ [ResourcePolicySubjectResponse](#resourcepolicysubjectresponse) ] |  | Yes |
 | templates | [ [ResourcePolicyTemplateResponse](#resourcepolicytemplateresponse) ] |  | Yes |
+| workspace_id | string |  | Yes |
+
+#### ResourcePolicyAuditChangeResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| account_id | string |  | Yes |
+| after | [PolicyTemplate](#policytemplate) |  | Yes |
+| before | [PolicyTemplate](#policytemplate) |  | Yes |
+
+#### ResourcePolicyAuditItemResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| action | string |  | Yes |
+| actor_id | string |  | Yes |
+| app_id | string |  | Yes |
+| changes | [ [ResourcePolicyAuditChangeResponse](#resourcepolicyauditchangeresponse) ] |  | Yes |
+| created_at | string |  | Yes |
+| mode | [PolicyMode](#policymode) |  | Yes |
+| name | string |  | Yes |
+| previous_mode | [PolicyMode](#policymode) |  | Yes |
+| previous_state | [PolicyState](#policystate) |  | Yes |
+| revision | integer |  | Yes |
+| state | [PolicyState](#policystate) |  | Yes |
+
+#### ResourcePolicyAuditQuery
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| actor_id | string |  | No |
+| app_id | string |  | No |
+| page | integer, <br>**Default:** 1 |  | No |
+
+#### ResourcePolicyAuditResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| has_more | boolean |  | Yes |
+| items | [ [ResourcePolicyAuditItemResponse](#resourcepolicyaudititemresponse) ] |  | Yes |
 | workspace_id | string |  | Yes |
 
 #### ResourcePolicyBatchInput
@@ -43893,6 +43968,20 @@ Only server-resolved dependencies reach the editor; these are never model input 
 | request_id | string (uuid4) |  | Yes |
 | target_revision | integer |  | Yes |
 
+#### ResourcePolicyReviewQuery
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| account_id | string (uuid) |  | Yes |
+
+#### ResourcePolicyReviewResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| account_id | string |  | Yes |
+| items | [ [ResourcePolicyAccessResponse](#resourcepolicyaccessresponse) ] |  | Yes |
+| workspace_id | string |  | Yes |
+
 #### ResourcePolicyRevisionResponse
 
 | Name | Type | Description | Required |
@@ -43915,6 +44004,13 @@ Only server-resolved dependencies reach the editor; these are never model input 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | account_id | string |  | No |
+
+#### ResourcePolicySubjectResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| account_id | string |  | Yes |
+| name | string |  | Yes |
 
 #### ResourcePolicyTemplateResponse
 

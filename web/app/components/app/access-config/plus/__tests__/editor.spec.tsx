@@ -14,6 +14,8 @@ import AppAccessConfigPage from '../..'
 
 type Apps = ConsoleClient['resourceAccessExtend']['apps']
 const api = vi.hoisted(() => ({
+  audit: vi.fn<ConsoleClient['resourceAccessExtend']['audit']['get']>(),
+  review: vi.fn<ConsoleClient['resourceAccessExtend']['review']['get']>(),
   list: vi.fn<Apps['get']>(),
   get: vi.fn<Apps['byAppId']['get']>(),
   preview: vi.fn<Apps['byAppId']['preview']['post']>(),
@@ -27,6 +29,8 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'resourceAccessExtend.audit.get': api.audit,
+      'resourceAccessExtend.review.get': api.review,
       'resourceAccessExtend.apps.get': api.list,
       'resourceAccessExtend.apps.byAppId.get': api.get,
       'resourceAccessExtend.apps.byAppId.preview.post': api.preview,
@@ -88,6 +92,7 @@ describe('Local application access', () => {
     api.list.mockResolvedValue({
       workspace_id: 'team',
       templates: policy.templates,
+      members: [reviewer],
       items: [{ app_id: 'app', name: 'Writer' }],
     })
     api.get.mockResolvedValue(policy)
@@ -118,6 +123,227 @@ describe('Local application access', () => {
     setup(<PlusSettings />, 'normal')
     expect(api.list).not.toHaveBeenCalled()
     expect(api.get).not.toHaveBeenCalled()
+  })
+
+  it('reviews a member across apps and isolates sensitive permissions without changing policy', async () => {
+    const user = userEvent.setup()
+    api.list.mockResolvedValue({
+      workspace_id: 'team',
+      templates: [],
+      members: [reviewer],
+      items: [
+        { app_id: 'app', name: 'Writer' },
+        { app_id: 'second', name: 'Reports' },
+      ],
+    })
+    api.review.mockResolvedValue({
+      workspace_id: 'team',
+      account_id: 'leo',
+      items: [
+        { app_id: 'app', controlled: true, actions: [] },
+        { app_id: 'second', controlled: false, actions: ['export'] },
+      ],
+    })
+    setup(<PlusSettings />)
+    await user.click(await screen.findByRole('button', { name: 'permission.plus.review' }))
+    expect(api.review).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('combobox', { name: 'permission.role.columns.members' }))
+    await user.click(await screen.findByRole('option', { name: 'Leo' }))
+    expect(await screen.findByText('common.operation.export')).toBeVisible()
+    expect(api.review.mock.lastCall?.[0].query.account_id).toBe('leo')
+    expect(screen.getByRole('list')).toHaveTextContent('permission.level.none')
+    await user.click(screen.getByRole('checkbox', { name: 'permission.plus.sensitive' }))
+    expect(screen.getByRole('list')).not.toHaveTextContent('Writer')
+    expect(screen.getByRole('list')).toHaveTextContent('Reports')
+    expect(api.save).not.toHaveBeenCalled()
+  })
+
+  it('reloads a stale directory instead of hiding newly granted apps', async () => {
+    const user = userEvent.setup()
+    api.review.mockResolvedValue({
+      workspace_id: 'team',
+      account_id: 'leo',
+      items: [
+        { app_id: 'app', controlled: true, actions: [] },
+        { app_id: 'second', controlled: false, actions: ['export'] },
+      ],
+    })
+    setup(<PlusSettings />)
+    await user.click(await screen.findByRole('button', { name: 'permission.plus.review' }))
+    await user.click(screen.getByRole('combobox', { name: 'permission.role.columns.members' }))
+    await user.click(await screen.findByRole('option', { name: 'Leo' }))
+    expect(await screen.findByRole('alert')).toBeVisible()
+    expect(screen.queryByRole('list')).not.toBeInTheDocument()
+    api.list.mockResolvedValue({
+      workspace_id: 'team',
+      templates: [],
+      members: [reviewer],
+      items: [
+        { app_id: 'second', name: 'Reports' },
+        { app_id: 'app', name: 'Writer' },
+      ],
+    })
+    await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+    expect(await screen.findByText('Reports')).toBeVisible()
+    await user.click(screen.getAllByRole('button', { name: 'permission.group.app_acl' })[0]!)
+    expect(await screen.findByRole('heading', { name: /Writer/ })).toBeVisible()
+  })
+
+  it('reloads the same app from audit after another administrator changed its policy', async () => {
+    const user = userEvent.setup()
+    api.audit.mockResolvedValue({
+      workspace_id: 'team',
+      has_more: false,
+      items: [
+        {
+          app_id: 'app',
+          name: 'Writer',
+          actor_id: 'leo',
+          revision: 2,
+          action: 'save',
+          created_at: '2026-12-30T00:00:00Z',
+          mode: 'selected',
+          state: 'active',
+          previous_mode: 'selected',
+          previous_state: 'shadow',
+          changes: [],
+        },
+      ],
+    })
+    setup(<PlusSettings />)
+    expect(await screen.findByRole('heading', { name: /Writer/ })).toBeVisible()
+    api.get.mockResolvedValue({ ...policy, revision: 2, state: 'active' })
+    await user.click(screen.getByRole('button', { name: 'permission.plus.audit' }))
+    await user.click(
+      await screen.findByRole('button', { name: /permission.checklist.manage.*Writer/ }),
+    )
+    expect(await screen.findByRole('heading', { name: /Writer/ })).toBeVisible()
+    expect(api.get).toHaveBeenCalledTimes(2)
+    expect(screen.getByText(/permission.plus.active/, { selector: 'p' })).toBeVisible()
+  })
+
+  it('keeps deleted app history accessible when the catalog is empty', async () => {
+    const user = userEvent.setup()
+    api.list.mockResolvedValue({
+      workspace_id: 'team',
+      templates: [],
+      members: [reviewer],
+      items: [],
+    })
+    api.audit.mockResolvedValue({
+      workspace_id: 'team',
+      has_more: false,
+      items: [
+        {
+          app_id: 'removed',
+          name: '…123456',
+          actor_id: 'leo',
+          revision: 1,
+          action: 'save',
+          created_at: '2026-12-30T00:00:00Z',
+          mode: 'selected',
+          state: 'active',
+          previous_mode: 'inherit',
+          previous_state: 'shadow',
+          changes: [],
+        },
+      ],
+    })
+    setup(<PlusSettings />)
+    await user.click(await screen.findByRole('button', { name: 'permission.plus.audit' }))
+    expect(await screen.findByRole('listitem')).toHaveTextContent('…123456')
+    expect(
+      screen.queryByRole('button', { name: /permission.checklist.manage/ }),
+    ).not.toBeInTheDocument()
+    expect(api.get).not.toHaveBeenCalled()
+  })
+
+  it('asks before dropping an edited draft when opening another reviewed app', async () => {
+    const user = userEvent.setup()
+    api.list.mockResolvedValue({
+      workspace_id: 'team',
+      templates: [],
+      members: [reviewer],
+      items: [
+        { app_id: 'app', name: 'Writer' },
+        { app_id: 'second', name: 'Reports' },
+      ],
+    })
+    api.review.mockResolvedValue({
+      workspace_id: 'team',
+      account_id: 'leo',
+      items: [
+        { app_id: 'app', controlled: true, actions: [] },
+        { app_id: 'second', controlled: false, actions: ['export'] },
+      ],
+    })
+    setup(<PlusSettings />)
+    await user.click(
+      await screen.findByRole('combobox', { name: /permission.accessRule.exceptionPermissionFor/ }),
+    )
+    await user.click(await screen.findByRole('option', { name: 'permission.plus.publisher' }))
+    await user.click(screen.getByRole('button', { name: 'permission.plus.review' }))
+    await user.click(screen.getByRole('combobox', { name: 'permission.role.columns.members' }))
+    await user.click(await screen.findByRole('option', { name: 'Leo' }))
+    await user.click(await screen.findByRole('checkbox', { name: 'permission.plus.sensitive' }))
+    await screen.findByText('Reports')
+    const openReport = () =>
+      user.click(screen.getAllByRole('button', { name: 'permission.group.app_acl' })[1]!)
+    await openReport()
+    await user.click(await screen.findByRole('button', { name: 'permission.discard.keepEditing' }))
+    expect(api.get.mock.lastCall?.[0].params.app_id).toBe('app')
+    await openReport()
+    api.get.mockResolvedValue({ ...policy, name: 'Reports', app_id: 'second' })
+    await user.click(await screen.findByRole('button', { name: 'permission.discard.confirm' }))
+    expect(await screen.findByRole('heading', { name: /Reports/ })).toBeVisible()
+    expect(api.save).not.toHaveBeenCalled()
+  })
+
+  it('refreshes an already opened audit after a pending save completes', async () => {
+    const user = userEvent.setup()
+    const write = createDeferred<{ revision: number }>()
+    api.save.mockImplementation(() => write.promise)
+    api.audit.mockResolvedValue({ workspace_id: 'team', has_more: false, items: [] })
+    setup(<PlusSettings />)
+    await user.click(
+      await screen.findByRole('combobox', { name: /permission.accessRule.exceptionPermissionFor/ }),
+    )
+    await user.click(await screen.findByRole('option', { name: 'permission.plus.publisher' }))
+    await user.click(await previewButton())
+    await user.click(await saveButton())
+    await user.click(screen.getByRole('button', { name: 'permission.plus.audit' }))
+    expect(await screen.findByText('common.noData')).toBeVisible()
+    api.audit.mockResolvedValue({
+      workspace_id: 'team',
+      has_more: false,
+      items: [
+        {
+          app_id: 'app',
+          name: 'Writer',
+          actor_id: 'leo',
+          revision: 2,
+          action: 'save',
+          created_at: '2026-12-30T00:00:00Z',
+          mode: 'selected',
+          state: 'active',
+          previous_mode: 'inherit',
+          previous_state: 'shadow',
+          changes: [],
+        },
+      ],
+    })
+    await act(async () => write.resolve({ revision: 2 }))
+    expect(await screen.findByRole('listitem')).toHaveTextContent('Writer')
+  })
+
+  it('rejects a review returned for another member', async () => {
+    const user = userEvent.setup()
+    api.review.mockResolvedValue({ workspace_id: 'team', account_id: 'someone-else', items: [] })
+    setup(<PlusSettings />)
+    await user.click(await screen.findByRole('button', { name: 'permission.plus.review' }))
+    await user.click(screen.getByRole('combobox', { name: 'permission.role.columns.members' }))
+    await user.click(await screen.findByRole('option', { name: 'Leo' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('permission.loadFailed')
   })
 
   it('keeps a draft when leaving preview, commits the reviewed revision and verifies readback', async () => {

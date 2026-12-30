@@ -4,10 +4,11 @@ import type {
   ResourcePolicyHistoryResponse,
   ResourcePolicyPreviewInput,
 } from '@dify/contracts/api/console/resource-access-extend/types.gen'
+import type { Ref } from 'react'
 import { zResourcePolicyPreviewResponse } from '@dify/contracts/api/console/resource-access-extend/zod.gen'
 import { Button } from '@langgenius/dify-ui/button'
 import { useMutation } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useImperativeHandle, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
 import { consoleQuery } from '@/service/console'
@@ -17,7 +18,10 @@ import { Members } from './members'
 import { PolicySelect } from './policy-select'
 import { useAccessLabels } from './use-access-labels'
 
+export type DraftStatus = { isDirty: boolean; isSaving: boolean }
+
 type EditorProps = {
+  draftRef?: Ref<DraftStatus>
   policy: ResourcePolicyDetailResponse
   workspaceName: string
   refreshing: boolean
@@ -81,6 +85,7 @@ export function PolicyEditor(props: EditorProps) {
 }
 
 function DraftForm({
+  draftRef,
   policy,
   refreshing,
   onReload,
@@ -125,6 +130,12 @@ function DraftForm({
     policy.members.some(
       (member) => (assignments.get(member.account_id) ?? null) !== member.template,
     )
+  const isSaving = save.isPending || restore.isPending
+  useImperativeHandle(draftRef, () => ({ isDirty: dirty || restoring, isSaving }), [
+    dirty,
+    restoring,
+    isSaving,
+  ])
   const history = policy.history.filter(
     (entry) =>
       entry.revision < policy.revision && (entry.state !== 'shadow' || policy.state === 'shadow'),

@@ -273,6 +273,9 @@ def test_reject_invalid_bindings_and_orphaned_rows(
     with pytest.raises(PolicyUnavailableError):
         service.detail(actor, app_id)
     assert service.batch(actor, [app_id]) == []
+    [review] = service.review(actor, guest.account_id)
+    assert review.controlled
+    assert review.actions == []
 
 
 @pytest.mark.parametrize(
@@ -350,3 +353,88 @@ def test_pending_upload_scoped_to_an_app_end_user(
             ]
         )
     assert service.detail(actor, app_id)[0].blockers == ("file",)
+
+
+def test_review_covers_denials_and_batches(workspace: Workspace, sqlite_session_factory: sessionmaker[Session]) -> None:
+    """A manager sees the whole local catalog; a stale membership cannot receive a review."""
+    service, actor, guest, app_id, remote = workspace
+    draft = Draft(PolicyMode.SELECTED, PolicyState.ACTIVE, ())
+    service.commit(actor, app_id, proposed(service, actor, app_id, 0, draft))
+    with sqlite_session_factory.begin() as session:
+        session.add_all(
+            App(name=f"Review {i}", mode=AppMode.CHAT, tenant_id=actor.tenant_id, enable_site=False, enable_api=False)
+            for i in range(100)
+        )
+    items = service.review(actor, guest.account_id)
+    assert len(items) == 101
+    assert items[0].app_id == app_id
+    assert items[0].actions == []
+    assert items[0].controlled
+    assert all(item.app_id != remote and item.actions == ["use"] and not item.controlled for item in items[1:])
+    with sqlite_session_factory.begin() as session:
+        session.execute(delete(TenantAccountJoin).where(TenantAccountJoin.account_id == guest.account_id))
+    with pytest.raises(LookupError):
+        service.review(actor, guest.account_id)
+
+
+def test_audit_preserves_deleted_app_history_without_expanding_live_scope(
+    workspace: Workspace, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    service, actor, guest, app_id, _ = workspace
+    draft = Draft(PolicyMode.SELECTED, PolicyState.ACTIVE, ((guest.account_id, PolicyTemplate.USER),))
+    service.commit(actor, app_id, proposed(service, actor, app_id, 0, draft))
+    with sqlite_session_factory.begin() as session:
+        session.execute(update(App).where(App.id == app_id).values(is_universal=True))
+    assert service.audit(actor, 1, None, None) == ([], False)
+    with sqlite_session_factory.begin() as session:
+        session.execute(delete(App).where(App.id == app_id))
+    assert service.apps(actor) == []
+    assert service.review(actor, guest.account_id) == []
+    [event], more = service.audit(actor, 1, None, None)
+    assert not more
+    assert event.name == f"…{app_id[-6:]}"
+    assert event.changes[0].after == PolicyTemplate.USER
+    assert service.audit(actor, 1, app_id, actor.account_id) == ([event], False)
+    with pytest.raises(PermissionError):
+        service.audit(guest, 1, app_id, None)
+
+
+def test_audit_uses_adjacent_revisions_across_filters_and_pages(
+    workspace: Workspace, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    """Exclude foreign data, compare even across actors, and never fabricate changes across a missing revision."""
+    service, actor, guest, app_id, remote = workspace
+    with sqlite_session_factory.begin() as session:
+        for revision in range(1, 24):
+            bindings = [{"account_id": guest.account_id, "membership_id": "join", "template": "user"}]
+            session.add(
+                ResourcePolicyEventExtend(
+                    tenant_id=actor.tenant_id if revision != 23 else str(uuid4()),
+                    app_id=app_id if revision != 23 else remote,
+                    actor_id=guest.account_id if revision == 21 else actor.account_id,
+                    request_id=str(uuid4()),
+                    request_hash="a" * 64,
+                    revision=revision,
+                    action="save",
+                    after_snapshot={
+                        "policy": {"mode": "selected", "state": "active", "bindings": bindings if revision % 2 else []}
+                    },
+                )
+            )
+    page, more = service.audit(actor, 1, None, None)
+    assert more
+    assert [item.revision for item in page] == list(range(22, 2, -1))
+    page, more = service.audit(actor, 2, None, None)
+    assert not more
+    assert [item.revision for item in page] == [2, 1]
+    assert service.audit(actor, 1, remote, None) == ([], False)
+    filtered, _ = service.audit(actor, 1, app_id, actor.account_id)
+    assert filtered[0].changes[0].before == PolicyTemplate.USER
+    assert filtered[0].changes[0].after is None
+    assert filtered[1].revision == 20
+    with sqlite_session_factory.begin() as session:
+        session.execute(delete(ResourcePolicyEventExtend).where(ResourcePolicyEventExtend.revision == 21))
+    latest = service.audit(actor, 1, None, None)[0][0]
+    assert latest.previous_state is None
+    assert latest.previous_mode is None
+    assert latest.changes == []

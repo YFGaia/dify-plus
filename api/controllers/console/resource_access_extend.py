@@ -88,6 +88,18 @@ class ResourcePolicySubjectQuery(BaseModel):
     account_id: UUID | None = None
 
 
+class ResourcePolicyReviewQuery(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    account_id: UUID
+
+
+class ResourcePolicyAuditQuery(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    page: int = Field(default=1, ge=1, le=1000000)
+    app_id: UUID | None = None
+    actor_id: UUID | None = None
+
+
 class ResourcePolicyTemplateResponse(ResponseModel):
     template: PolicyTemplate
     actions: list[PolicyAction]
@@ -98,7 +110,13 @@ class ResourcePolicyAppResponse(ResponseModel):
     name: str
 
 
+class ResourcePolicySubjectResponse(ResponseModel):
+    account_id: str
+    name: str
+
+
 class ResourcePolicyAppsResponse(ResponseModel):
+    members: list[ResourcePolicySubjectResponse]
     workspace_id: str
     templates: list[ResourcePolicyTemplateResponse]
     items: list[ResourcePolicyAppResponse]
@@ -161,6 +179,33 @@ class ResourcePolicyBatchResponse(ResponseModel):
     items: list[ResourcePolicyAccessResponse]
 
 
+class ResourcePolicyReviewResponse(ResponseModel):
+    workspace_id: str
+    account_id: str
+    items: list[ResourcePolicyAccessResponse]
+
+
+class ResourcePolicyAuditChangeResponse(ResponseModel):
+    account_id: str
+    before: PolicyTemplate | None
+    after: PolicyTemplate | None
+
+
+class ResourcePolicyAuditItemResponse(ResourcePolicyHistoryResponse):
+    app_id: str
+    name: str
+    action: str
+    previous_mode: PolicyMode | None
+    previous_state: PolicyState | None
+    changes: list[ResourcePolicyAuditChangeResponse]
+
+
+class ResourcePolicyAuditResponse(ResponseModel):
+    workspace_id: str
+    has_more: bool
+    items: list[ResourcePolicyAuditItemResponse]
+
+
 register_schema_models(
     console_ns,
     ResourcePolicyPreviewInput,
@@ -168,6 +213,8 @@ register_schema_models(
     ResourcePolicyRestoreInput,
     ResourcePolicyBatchInput,
     ResourcePolicySubjectQuery,
+    ResourcePolicyReviewQuery,
+    ResourcePolicyAuditQuery,
 )
 register_response_schema_models(
     console_ns,
@@ -177,6 +224,8 @@ register_response_schema_models(
     ResourcePolicyRevisionResponse,
     ResourcePolicyAccessResponse,
     ResourcePolicyBatchResponse,
+    ResourcePolicyReviewResponse,
+    ResourcePolicyAuditResponse,
 )
 
 
@@ -209,13 +258,15 @@ class ResourcePolicyAppsApi(Resource):
     @console_account_admission(require_browser_session=True)
     @console_ns.response(200, "Manageable apps", console_ns.models[ResourcePolicyAppsResponse.__name__])
     def get(self, context: RequestContext):
-        """List app labels only for verified workspace managers, including apps needing recovery."""
+        """List active members and manageable apps for verified workspace managers, including frozen apps."""
         with _management(context) as (service, actor):
             items = [{"app_id": key, "name": name} for key, name in service.apps(actor)]
+            members = [{"account_id": key, "name": name} for key, name in service.members(actor)]
             return dump_response(
                 ResourcePolicyAppsResponse,
                 {
                     "workspace_id": actor.tenant_id,
+                    "members": members,
                     "templates": _templates(),
                     "items": items,
                 },
@@ -339,3 +390,41 @@ class ResourcePolicyBatchApi(Resource):
         with _management(context) as (service, actor):
             items = service.batch(actor, [str(key) for key in body.app_ids])
             return dump_response(ResourcePolicyBatchResponse, {"items": items})
+
+
+@console_ns.route(_PREFIX + "/review")
+class ResourcePolicyReviewApi(Resource):
+    @console_account_admission(require_browser_session=True)
+    @console_ns.doc(params=query_params_from_model(ResourcePolicyReviewQuery))
+    @console_ns.response(200, "Member access review", console_ns.models[ResourcePolicyReviewResponse.__name__])
+    def get(self, context: RequestContext):
+        """Return all manageable apps for one active member, or deny non-managers and unknown members."""
+        query = validate_payload(ResourcePolicyReviewQuery, request.args.to_dict())
+        with _management(context) as (service, actor):
+            account_id = str(query.account_id)
+            items = service.review(actor, account_id)
+            return dump_response(
+                ResourcePolicyReviewResponse,
+                {"workspace_id": actor.tenant_id, "account_id": account_id, "items": items},
+            )
+
+
+@console_ns.route(_PREFIX + "/audit")
+class ResourcePolicyAuditApi(Resource):
+    @console_account_admission(require_browser_session=True)
+    @console_ns.doc(params=query_params_from_model(ResourcePolicyAuditQuery))
+    @console_ns.response(200, "Policy audit page", console_ns.models[ResourcePolicyAuditResponse.__name__])
+    def get(self, context: RequestContext):
+        """Return local policy changes for a verified manager without exposing raw snapshots."""
+        query = validate_payload(ResourcePolicyAuditQuery, request.args.to_dict())
+        with _management(context) as (service, actor):
+            items, has_more = service.audit(
+                actor,
+                query.page,
+                str(query.app_id) if query.app_id else None,
+                str(query.actor_id) if query.actor_id else None,
+            )
+            return dump_response(
+                ResourcePolicyAuditResponse,
+                {"workspace_id": actor.tenant_id, "items": items, "has_more": has_more},
+            )

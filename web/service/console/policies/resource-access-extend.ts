@@ -15,7 +15,12 @@ export function resourceAccessExtendPolicies(
         _variables: unknown,
         _result: unknown,
         { client }: MutationFunctionContext,
-      ) => invalidateQueryKeys(client, [query.resourceAccessExtend.apps.byAppId.get.key()]),
+      ) =>
+        invalidateQueryKeys(client, [
+          query.resourceAccessExtend.apps.byAppId.get.key(),
+          query.resourceAccessExtend.review.get.key(),
+          query.resourceAccessExtend.audit.get.key(),
+        ]),
     },
   }
   return {

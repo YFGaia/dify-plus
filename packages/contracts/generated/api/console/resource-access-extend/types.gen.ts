@@ -6,6 +6,7 @@ export type ClientOptions = {
 
 export type ResourcePolicyAppsResponse = {
   items: Array<ResourcePolicyAppResponse>
+  members: Array<ResourcePolicySubjectResponse>
   templates: Array<ResourcePolicyTemplateResponse>
   workspace_id: string
 }
@@ -77,6 +78,12 @@ export type ResourcePolicyRestoreInput = {
   target_revision: number
 }
 
+export type ResourcePolicyAuditResponse = {
+  has_more: boolean
+  items: Array<ResourcePolicyAuditItemResponse>
+  workspace_id: string
+}
+
 export type ResourcePolicyBatchInput = {
   app_ids: Array<string>
 }
@@ -85,8 +92,19 @@ export type ResourcePolicyBatchResponse = {
   items: Array<ResourcePolicyAccessResponse>
 }
 
+export type ResourcePolicyReviewResponse = {
+  account_id: string
+  items: Array<ResourcePolicyAccessResponse>
+  workspace_id: string
+}
+
 export type ResourcePolicyAppResponse = {
   app_id: string
+  name: string
+}
+
+export type ResourcePolicySubjectResponse = {
+  account_id: string
   name: string
 }
 
@@ -140,6 +158,20 @@ export type ResourcePolicyChangeResponse = {
 
 export type PolicyRestoreReason = 'correction' | 'rollback' | 'security'
 
+export type ResourcePolicyAuditItemResponse = {
+  action: string
+  actor_id: string
+  app_id: string
+  changes: Array<ResourcePolicyAuditChangeResponse>
+  created_at: string
+  mode: PolicyMode
+  name: string
+  previous_mode: PolicyMode | null
+  previous_state: PolicyState | null
+  revision: number
+  state: PolicyState
+}
+
 export type PolicyTemplate =
   | 'deny'
   | 'developer'
@@ -148,6 +180,12 @@ export type PolicyTemplate =
   | 'publisher'
   | 'reviewer'
   | 'user'
+
+export type ResourcePolicyAuditChangeResponse = {
+  account_id: string
+  after: PolicyTemplate | null
+  before: PolicyTemplate | null
+}
 
 export type GetResourceAccessExtendAppsData = {
   body?: never
@@ -287,6 +325,31 @@ export type PostResourceAccessExtendAppsByAppIdRestoreResponses = {
 export type PostResourceAccessExtendAppsByAppIdRestoreResponse =
   PostResourceAccessExtendAppsByAppIdRestoreResponses[keyof PostResourceAccessExtendAppsByAppIdRestoreResponses]
 
+export type GetResourceAccessExtendAuditData = {
+  body?: never
+  path?: never
+  query?: {
+    actor_id?: string
+    app_id?: string
+    page?: number
+  }
+  url: '/resource-access-extend/audit'
+}
+
+export type GetResourceAccessExtendAuditErrors = {
+  default: ErrorResponse
+}
+
+export type GetResourceAccessExtendAuditError =
+  GetResourceAccessExtendAuditErrors[keyof GetResourceAccessExtendAuditErrors]
+
+export type GetResourceAccessExtendAuditResponses = {
+  200: ResourcePolicyAuditResponse
+}
+
+export type GetResourceAccessExtendAuditResponse =
+  GetResourceAccessExtendAuditResponses[keyof GetResourceAccessExtendAuditResponses]
+
 export type PostResourceAccessExtendBatchData = {
   body: ResourcePolicyBatchInput
   path?: never
@@ -307,3 +370,26 @@ export type PostResourceAccessExtendBatchResponses = {
 
 export type PostResourceAccessExtendBatchResponse =
   PostResourceAccessExtendBatchResponses[keyof PostResourceAccessExtendBatchResponses]
+
+export type GetResourceAccessExtendReviewData = {
+  body?: never
+  path?: never
+  query: {
+    account_id: string
+  }
+  url: '/resource-access-extend/review'
+}
+
+export type GetResourceAccessExtendReviewErrors = {
+  default: ErrorResponse
+}
+
+export type GetResourceAccessExtendReviewError =
+  GetResourceAccessExtendReviewErrors[keyof GetResourceAccessExtendReviewErrors]
+
+export type GetResourceAccessExtendReviewResponses = {
+  200: ResourcePolicyReviewResponse
+}
+
+export type GetResourceAccessExtendReviewResponse =
+  GetResourceAccessExtendReviewResponses[keyof GetResourceAccessExtendReviewResponses]

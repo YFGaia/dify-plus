@@ -68,6 +68,7 @@ vi.mock('@/service/console', async (importOriginal) => {
       'workspaces.current.rbac.rolePermissions.catalog.agent.get': async () => ({ groups: [] }),
       'resourceAccessExtend.apps.get': async () => ({
         workspace_id: 'local',
+        members: [],
         items: [],
         templates: [{ template: 'publisher', actions: ['view', 'publish'] }],
       }),

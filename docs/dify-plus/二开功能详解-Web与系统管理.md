@@ -23,6 +23,10 @@ Dify-Plus 的应用使用、应用开发和系统管理共用 Dify Web 与 Flask
 | 运维人员 | 查看应用与允许访问的日志 |
 | 无权限 | 拒绝该成员的应用访问 |
 
+**成员权限复核**。在「设置 → 角色与权限」的应用权限页面选择成员。列表包含无权限的应用。按应用名搜索，或只看允许发布、导出或管理的应用。试算中的规则不改变复核结果。各渠道还会检查登录、发布状态等条件。
+
+**授权变更记录**。按应用或操作人筛选，展开版本查看成员授权前后差异。操作人筛选只列当前活跃成员。已离开成员以账号尾号显示。已删除应用的记录在「全部应用」中以应用 ID 尾号显示，不能进入管理。选择管理按钮回到应用，按原流程预览和确认恢复。两张报表均为只读。
+
 普通成员即使被选为开发者也不能编辑。已有受控应用仅允许具备使用权的当前空间成员登录使用。相关界面位于 [应用权限组件](../../web/app/components/app/access-config/plus/) 和[设置页](../../web/app/components/header/account-setting/roles-and-permissions-page/index.tsx)。
 
 [试算界面](./images/resource-access-shadow.png) · [授权预览](./images/resource-access-preview.png) · [发布确认](./images/resource-access-publisher.png) · [开发者试运行](./images/resource-access-developer.png)
