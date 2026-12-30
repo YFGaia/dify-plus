@@ -432,7 +432,7 @@ def test_audio_personal_auth_precedes_json_validation(
 
 
 @pytest.mark.parametrize("admission_app", [(AppMode.ADVANCED_CHAT, "app", WhereisUserArg.FORM)], indirect=True)
-def test_asr_accepts_client_detected_media_type(
+def test_asr_accepts_supported_client_media_types(
     admission_app: AdmissionApp,
     sqlite_session_factory: sessionmaker[Session],
     audio_runtime: AudioRuntimeObservations,
@@ -444,11 +444,17 @@ def test_asr_accepts_client_detected_media_type(
         features='{"speech_to_text":{"enabled":true}}',
     )
     client = admission_app.flask.test_client()
-    for filename in ("recording.mp3", "recording.wav", "recording.m4a"):
+    # Werkzeug otherwise guesses from the host MIME database, which varies for .m4a.
+    for filename, mime in (
+        ("recording.mp3", "audio/mpeg"),
+        ("recording.wav", "audio/x-wav"),
+        ("recording.m4a", "audio/mp4"),
+        ("recording.m4a", "audio/x-m4a"),
+    ):
         audio_runtime.speech_to_text_calls.clear()
         response = client.post(
             "/v1/audio-to-text",
-            data={"file": (BytesIO(b"recording"), filename), "user": "caller"},
+            data={"file": (BytesIO(b"recording"), filename, mime), "user": "caller"},
             headers={"Authorization": f"Bearer {admission_app.token}"},
         )
         assert response.status_code == 200, response.data
