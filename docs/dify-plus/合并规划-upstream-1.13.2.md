@@ -54,7 +54,6 @@ from dify_graph.graph_engine.manager import GraphEngineManager
 | `api/controllers/console/feature.py` | ★★★☆☆ | 上游删除 + fork CVE 保护代码 |
 | `web/context/global-public-context.tsx` | ★★★☆☆ | 上游简化 + fork CVE 两阶段 bootstrap |
 | `web/service/client.ts` | ★★☆☆☆ | 上游删除 + fork CVE header 注入 |
-| `api/libs/token.py` | ★★☆☆☆ | 上游修改 + fork CSRF 白名单 |
 | `web/app/components/header/index.tsx` | ★★☆☆☆ | 上游修改导航 + fork 应用中心跳转 |
 | `web/app/signin/normal-form.tsx` | ★★☆☆☆ | 上游重构 + fork 钉钉/OAuth2 入口 |
 | `api/configs/app_config.py` | ★★☆☆☆ | 上游新增配置 + fork ExtendConfig 注入 |
@@ -199,7 +198,7 @@ git checkout 1.13.2 -- docker/nginx/conf.d/default.conf.template
 #### 验收标准
 
 - `docker/docker-compose.dify-plus.yaml` 包含所有上游新增环境变量
-- fork 专用变量（`COOKIE_DOMAIN`、`ADMIN_*`、`GAIA_*` 等）保持不变
+- fork 专用变量（`COOKIE_DOMAIN`、`GAIA_*` 等）保持不变
 - `.env.example` 文件更新同步
 
 ---
@@ -490,19 +489,6 @@ Step 4: 确认 libs.helper.extract_remote_ip 在 1.13.2 中仍可用
 
 **注意**：上游 1.13.2 对 `/features` 路由可能有轻微调整，合并后需验证 `/login_config_bootstrap` → `/login_config` 双阶段链路仍然正常。
 
-#### 4.3.7 `api/libs/token.py`
-
-**冲突性质**：上游修改了 CSRF_WHITE_LIST，fork 在此列表中添加了 `/console/api/admin_register_user`。
-
-**合并策略**：
-
-```
-Step 1: 以上游 1.13.2 的 token.py 为基础
-Step 2: 在 CSRF_WHITE_LIST 中追加 fork 的规则：
-        re.compile(r"/console/api/admin_register_user"),
-Step 3: 保留注释：# 后台服务端调用（仅 Bearer 认证），无浏览器 Cookie，豁免 CSRF
-```
-
 #### 4.3.8 `api/controllers/console/workspace/model_providers.py`
 
 **冲突性质**：上游将 import 路径从 `core.model_runtime.*` 改为 `dify_graph.model_runtime.*`；fork 在此文件中注入了模型同步能力（`ModelProviderExtendService`）。
@@ -714,35 +700,6 @@ pnpm type-check
 
 ---
 
-### Phase 5：管理后台适配（预计 0.5 天）
-
-**背景**：`admin/` 目录是 fork-only，上游 1.13.2 不涉及，但主站 API 的变化可能影响管理后台的 API 协议。
-
-#### 4.5.1 检查 admin-server 与主站 API 接口兼容性
-
-主站 `api/controllers/console/` 中与管理后台交互的接口：
-
-| 接口 | 文件 | 变化风险 |
-|------|------|---------|
-| 注册用户 | `api/controllers/console/auth/register_extend.py` | 低（fork-only） |
-| 额度查询 | `api/controllers/console/money_extend.py` | 低（fork-only） |
-| 模型提供商 | `api/controllers/console/workspace/model_providers.py` | 中（import 路径变更） |
-| 系统集成 | `api/models/system_extend.py` | 低（fork-only） |
-
-#### 4.5.2 更新管理后台配置
-
-检查 `docker/admin-server/config.docker.yaml` 中的 API 地址和认证配置是否需要随 1.13.2 的变化更新。
-
-#### 4.5.3 检查 admin 前端 API 调用
-
-```bash
-grep -r "gaia\|quota\|dashboard" admin/web/src/api/ -l
-```
-
-确认调用路径的稳定性，如有接口 path 变化则更新。
-
----
-
 ## 5. 关键二开功能完整性检查矩阵
 
 合并后必须逐一验证以下功能点：
@@ -796,16 +753,6 @@ grep -r "gaia\|quota\|dashboard" admin/web/src/api/ -l
 | 工作区模型同步 | `services/model_service_extend.py` | 从 workspace A 同步到 workspace B |
 | 供应商凭证同步 | `services/model_provider_service_extend.py` | 同步后目标 ws 可使用模型 |
 | 同步记录 | `models/tenant_model_sync_extend.py` | 查询 tenant_model_sync_extend |
-
-### 5.6 管理后台
-
-| 功能项 | 涉及文件 | 验证方式 |
-|-------|---------|---------|
-| 额度排行榜 | `admin/server/service/gaia/quota.go` | 管理后台额度页正常展示 |
-| 修改用户额度 | `admin/server/api/v1/gaia/quota.go` | 修改后前端额度变化 |
-| 钉钉集成配置 | `admin/server/service/gaia/system.go` | 配置页正常读写 |
-| 批量工作流 | `admin/server/service/gaia/workflow.go` | 上传文件批量运行 |
-| 用户管理 | `admin/server/service/gaia/user.go` | 用户列表、封禁、密码重置 |
 
 ---
 
@@ -903,8 +850,6 @@ pnpm test --run web/app/signin/
 □ 使用 API Key 调用 chat-messages → 确认余额被扣减
 □ 将 API Key 额度调低 → 确认超限时返回 ApiTokenDayNoMoneyErrorExtend
 □ 应用同步到模板中心 → 取消同步
-□ 管理后台额度排行榜查看
-□ 管理后台修改用户额度
 □ 检查 /login_config_bootstrap 接口返回 200 + cookie
 □ Human Input 节点功能（上游新功能验证）
 ```
@@ -919,9 +864,8 @@ pnpm test --run web/app/signin/
 | Phase 2 | dify_graph + 迁移文件 | 1 天 | P0 |
 | Phase 3 | 后端业务层冲突解决 | 2 天 | P0 |
 | Phase 4 | 前端合并 | 1 天 | P1 |
-| Phase 5 | 管理后台适配 | 0.5 天 | P1 |
 | 测试 | 集成测试 + 回归 | 1 天 | P0 |
-| **合计** | | **6 天** | |
+| **合计** | | **5.5 天** | |
 
 ### 执行顺序建议
 
@@ -930,8 +874,7 @@ flowchart LR
   A["Phase 1\nDocker 配置同步\n0.5天"] --> B["Phase 2\ndify_graph + 迁移\n1天"]
   B --> C["Phase 3\n后端冲突解决\n2天"]
   C --> D["Phase 4\n前端合并\n1天"]
-  D --> E["Phase 5\nadmin 适配\n0.5天"]
-  E --> F["集成测试\n1天"]
+  D --> F["集成测试\n1天"]
   F --> G["发布\nv1.13.2-fork"]
 ```
 
@@ -959,7 +902,6 @@ flowchart LR
 - [ ] `api/services/app_service.py` — AppStatisticsExtend 初始化已恢复
 - [ ] `api/controllers/console/auth/oauth.py` — OAuth2/Casdoor 兼容已恢复
 - [ ] `api/controllers/console/feature.py` — CVE-2025-63387 保护已恢复
-- [ ] `api/libs/token.py` — CSRF 白名单已恢复
 - [ ] `api/controllers/console/workspace/model_providers.py` — 模型同步逻辑已恢复
 - [ ] `api/configs/app_config.py` — ExtendConfig 注入已恢复
 
@@ -996,6 +938,6 @@ flowchart LR
 - 上游 CVE 修复分支: `upstream/fix/1.13.2-fix2-cve`
 - 与上游差异总表: `docs/dify-plus/与上游差异总表.md`
 - 二开功能详解（后端）: `docs/dify-plus/二开功能详解-后端与数据层.md`
-- 二开功能详解（前端）: `docs/dify-plus/二开功能详解-Web与管理后台.md`
+- 二开功能详解（前端）: `docs/dify-plus/二开功能详解-Web与系统管理.md`
 - 回归检查清单: `docs/dify-plus/上游升级与回归检查清单.md`
 - 迁移说明: `docs/dify-plus/二开数据库与迁移说明.md`

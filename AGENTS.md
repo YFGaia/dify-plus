@@ -16,7 +16,7 @@ See the [contribution guidelines](CONTRIBUTING.md#ai-assisted-contributions) for
 ## Dify-Plus feature boundaries
 
 - Start with [README](README.md) and the [current documentation index](docs/dify-plus/README.md). Current capability references are the frontend, backend, database and deployment guides linked there. Use historical release notes only as evidence of past releases.
-- Dify-Plus uses native Dify Console/API system management. There is no standalone GVA `admin/` service. Current management pages are `/system-manage-extend/system-integration`, `/system-manage-extend/quota-management`, and `/system-manage-extend/code-execution-control`.
+- Dify-Plus uses native Dify Console/API system management. Current management pages are `/system-manage-extend/system-integration`, `/system-manage-extend/quota-management`, and `/system-manage-extend/code-execution-control`.
 - Global system management requires the current workspace to be the database-bound instance initialization workspace and the real membership role to be `owner` or `admin`. Enforce this on the API as well as the navigation/page. Workspace names, fixed UUIDs, `CASDOOR_CONFIG_ADMIN_ACCOUNT_IDS`, Casdoor login targets and RBAC settings do not grant this permission.
 - Casdoor product scope is SSO integration: configuration, validation, automatic Discovery/JWKS verification, login callback, local session and required workspace role mapping. Do not expand current product documentation into additional Casdoor identity governance, lifecycle, avatar recovery or logout capabilities simply because related source files exist.
 - Backend extensions include `api/controllers/console/*_extend.py`, `api/services/*_extend.py`, `api/models/*_extend.py`, `api/migrations_extend/`, and extension event/schedule modules. Casdoor frontend integration is under `web/features/casdoor/`; application distribution and quota UI also live in native Dify components.
@@ -35,7 +35,7 @@ See the [contribution guidelines](CONTRIBUTING.md#ai-assisted-contributions) for
 
 ## Documentation and screenshots
 
-- README describes the final product and its complete core extensions. Keep implementation history, adjustment narratives and verification logs in historical records rather than current feature introductions. The native implementation replacing GVA may be stated as a product architecture fact.
+- README describes the final product and its complete core extensions. Keep implementation history, adjustment narratives and verification logs in historical records rather than current feature introductions. Describe the active Console pages, API and permissions without listing retired management services.
 - Verify features through production callers, routes, permissions and configuration. Preserve conditional capabilities and accurate limits; do not infer availability from filenames or old plans.
 - Keep current frontend/backend/database/deployment guides, the documentation index and README consistent. Simplified Chinese is the maintained fork overview; other locale READMEs describe upstream Dify unless explicitly updated.
 - Store real feature screenshots in `docs/dify-plus/images/`. Mask configuration URLs, emails, account identifiers, passwords, client credentials, tokens, avatars and sensitive business content before saving. Do not commit raw screenshots, credentials or browser/session data. Document screenshot context in [the screenshot guide](docs/dify-plus/截图说明.md).

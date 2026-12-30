@@ -31,7 +31,6 @@
 - [ ] `api/controllers/service_api/wraps.py` — 余额/额度校验是否存在
 - [ ] `api/controllers/console/feature.py` — CVE-2025-63387 双阶段 bootstrap 是否完整
 - [ ] `api/controllers/console/auth/oauth.py` — OAuth2/Casdoor 兼容是否保留
-- [ ] `api/libs/token.py` — CSRF 白名单是否包含 admin_register_user
 - [ ] `api/configs/app_config.py` — ExtendConfig 注入是否保留
 - [ ] `api/commands/` 目录 — extend_db 命令是否在 ext_commands.py 中注册
 - [ ] `api/migrations/versions/` — 9 个新迁移文件是否存在

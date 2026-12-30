@@ -1,6 +1,6 @@
 # Casdoor SSO 配置指南
 
-Dify-Plus 的 Casdoor 能力范围是单点登录：平台将用户引导到 Casdoor 完成认证，后端处理授权回调、校验身份并建立 Dify 本地登录会话。配置由 Dify 原生 Console 管理，不需要 GVA 后台。
+Dify-Plus 的 Casdoor 能力范围是单点登录：平台将用户引导到 Casdoor 完成认证，后端处理授权回调、校验身份并建立 Dify 本地登录会话。在 Dify Console 的「系统管理 → 系统集成」中配置 Casdoor。
 
 ## 前置条件
 

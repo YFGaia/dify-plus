@@ -4,9 +4,7 @@
 
 ## 1. 背景与目标
 
-admin 管理后台（gin-vue-admin）曾与 Dify api 共享 `SECRET_KEY`：compose 中 admin-server 以 `JWT_SIGNING_KEY: ${SECRET_KEY}` 注入同一密钥（`docker/docker-compose.dify-plus.yaml:1704-1706`，随 admin 下线一并删除），可用共享密钥签发 Dify 兼容 JWT 调用 Console API（注册用户、批量工作流回调等）。密钥一旦跨服务共享即视为暴露——admin 的历史镜像、配置文件、部署备份中任何一处泄露，攻击者即可伪造任意用户的 console JWT。
-
-admin-server/admin-web 下线后，必须轮换 `SECRET_KEY`，作废其曾持有的签名能力，重建信任边界。
+如果 `SECRET_KEY` 曾跨服务共享，或可能通过历史镜像、配置、备份泄露，应按已暴露处理。在维护窗口轮换实例密钥，使使用旧密钥签发的令牌失效。轮换前先确认依赖旧密钥的加密数据可以恢复。
 
 **影响面概述**（详见第 2 节清单）：
 
@@ -29,7 +27,6 @@ admin-server/admin-web 下线后，必须轮换 `SECRET_KEY`，作废其曾持�
 | 5 | **Blowfish 加密 `system_integration_extend.app_secret`（钉钉/OAuth2 secret，二开）** | 解密：`api/models/system_extend.py:49`（`decodeSecret`）；加解密：`api/services/system_manage_extend.py:91,132,154,183` | **旧密文不可解**，钉钉/OAuth2 SSO 登录与配置读取报错 | **必做**：管理员在 Console「系统集成」页面重新录入并保存钉钉与 OAuth2 的 secret 配置 |
 | 6 | 文件预览 URL 的 HMAC-SHA256 签名 | `api/core/tools/signature.py:12`、`api/core/tools/tool_file_manager.py:55,70`、`api/core/datasource/datasource_file_manager.py:39,54`、`api/models/dataset.py:952,969,988,1026`、`api/core/app/workflow/file_runtime.py:130-136` | 历史签名 URL 校验失败 | 无需操作，签名 URL 本身有时效（`FILES_ACCESS_TIMEOUT`），页面刷新后按需重签 |
 | 7 | 系统级工具/触发器 OAuth client 参数的 AES 加密（key = SHA-256(`SECRET_KEY`)） | 加密入口：`api/core/tools/utils/system_encryption.py:41-44` + `api/commands/plugin.py:47,97`（`setup-system-tool-oauth-client` / `setup-system-trigger-oauth-client` 命令）；解密：`api/services/tools/builtin_tools_manage_service.py:523`、`api/services/trigger/trigger_provider_service.py:638` | 旧 `encrypted_oauth_params` 不可解，对应插件 OAuth 授权流程报错 | **条件必做**：若曾用上述 flask 命令配置过系统级 OAuth client，需用新密钥重新执行命令录入 |
-| 8 | （待删除项）admin 注册端点解析 GVA JWT | `api/controllers/console/auth/register_extend.py:42`（`verify_signature=False`） | 不适用 | 前置条件已要求该文件删除，轮换前确认不存在 |
 
 **确认不受影响的项**（易误判，特此列明）：
 
@@ -42,12 +39,11 @@ admin-server/admin-web 下线后，必须轮换 `SECRET_KEY`，作废其曾持�
 
 执行轮换前逐项人工确认（任一不满足则中止）：
 
-- [ ] admin-server 与 admin-web 服务已从 `docker/docker-compose.dify-plus.yaml` 删除并下线（`docker compose ps` 无二者）。
-- [ ] `api/controllers/console/auth/register_extend.py` 已删除，`api/libs/token.py` 中对应 CSRF 白名单条目已删除（`rg 'admin_register_user' api/` 零命中）。
-- [ ] P5 其余清理项完成（残留扫描通过，见 spec「全文无残留引用验证」）。
+- [ ] 已核对所有使用实例密钥的服务，确认它们能同步切换到新密钥。
+- [ ] 已停止向无关服务分发实例密钥，并限制历史配置和备份的访问权限。
 - [ ] 维护窗口已向全员公告（模板见第 6 节），并预留至少 30 分钟窗口。
 - [ ] 已通知系统管理员：轮换后需重新录入钉钉/OAuth2 secret（提前准备好明文 secret，避免窗口内临时查找）。
-- [ ] 确认 `docker/.env` 中 `SECRET_KEY` 为显式非空值（若为空，api 会走 `api/configs/secret_key.py` 的自动生成逻辑，密钥落在存储卷 `.dify_secret_key` 文件中，本 runbook 的修改方式不生效）。注意 compose 文件对 `SECRET_KEY` 有硬编码默认值（`docker/docker-compose.dify-plus.yaml:30`），生产环境必须在 `.env` 中显式覆盖。
+- [ ] 确认 `docker/.env` 中 `SECRET_KEY` 为显式非空值（若为空，api 会走 `api/configs/secret_key.py` 的自动生成逻辑，密钥落在存储卷 `.dify_secret_key` 文件中，本 runbook 的修改方式不生效）。
 
 ## 4. 操作步骤
 
@@ -120,7 +116,7 @@ docker compose -f docker-compose.dify-plus.yaml exec api flask setup-system-tool
 >
 > 各位同事：
 >
-> 为完成 admin 管理后台下线后的安全收尾，平台将于 **{YYYY-MM-DD HH:mm ~ HH:mm}** 进行密钥轮换维护，预计影响时长 {N} 分钟。
+> 平台将于 **{YYYY-MM-DD HH:mm ~ HH:mm}** 进行密钥轮换维护，预计影响时长 {N} 分钟。
 >
 > **对所有用户的影响：**
 > - 维护期间平台短暂不可用（服务滚动重启）。

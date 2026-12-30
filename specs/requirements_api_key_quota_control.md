@@ -26,7 +26,6 @@
 - ✅ API Key CRUD（`apikey.py`）：创建时生成额度记录，列表含额度字段，PUT 支持编辑
 - ✅ 前端额度列展示（`secret-key-modal.tsx`）：description、day/month usage/limit、accumulated
 - ✅ Celery Beat 定时任务：每日零点重置 day_used_quota，每月一日零点重置 month_used_quota
-- ✅ Admin 额度管理页面（`admin/web/src/view/quota/index.vue` 等）
 
 ---
 

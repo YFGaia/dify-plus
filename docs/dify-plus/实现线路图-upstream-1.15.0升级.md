@@ -1,10 +1,9 @@
-# 实现线路图：升级 upstream 1.15.0 + 计费/额度兼容改造 + 废弃 Go 管理后台
+# 历史路线图：upstream 1.15.0 升级与计费适配
 
-> 文档状态：**研究完成，待执行**
+> 文档状态：历史规划记录，实际升级步骤见[升级到 1.15.0 说明](./升级到1.15.0说明.md)。
 > 编写日期：2026-07-05
 > 当前基线：分支 `merge/upstream-1.13.3`（已合并上游 1.13.3）
-> 目标：合并 upstream `1.15.0`（2026-06-25 发布，最新稳定版）；升级计费/用户额度/API 额度二开能力实现兼容；废弃 `admin/`（gin-vue-admin）管理后台，仅保留用户额度管理于 Console 统一前台入口。
-> 本文由 5 个并行调研任务汇总而成：二开差异面盘点、计费/额度实现深挖、admin 能力与残留依赖盘点、Console 前台承接评估、上游 1.13.3→1.15.0 冲击面分析。
+> 目标：合并 upstream `1.15.0`，适配计费、个人额度和 API 密钥限额。
 
 ---
 
@@ -15,7 +14,6 @@
 | 合并难度 | **高**（上游 1677 提交、~10,775 文件；web 转 pnpm monorepo、api 拆 uv workspace、header 被删除重构为 main-nav） |
 | 最紧急事项 | **当前分支计费链路已断链**：相较 `origin/main` 丢失 4 处关键挂点（workflow 节点计费派发、`app_token_id` 写入、chatflow 密钥关联、Celery beat 额度重置注册），且 HEAD 内残留 6 个文件的未解决冲突标记 |
 | 推荐合并策略 | **两步走**：1.13.3 → 1.14.2（消化 service 层重构与 quota v3），再 1.14.2 → 1.15.0（集中处理 main-nav 迁移与 monorepo 化） |
-| admin 废弃阻塞项 | 仅 3 个：批量工作流（前端在用）、code 节点执行控制 `control_mail` 写入方、批量统计脚本依赖 `sys_users` 表；其余约 55 个 gaia 端点可随 admin 直接下线或按业务决策处置 |
 | 用户额度管理 | 已迁入 Console（`/system-manage-extend/quota-management`），功能可用但未遵循 contract + TanStack Query 规范，需在前端阶段补齐 |
 
 **总体阶段划分**（详见后文）：
@@ -25,7 +23,7 @@ Phase 0  基线止血（修断链、清冲突残留）        —— 必须最�
 Phase 1  架构决策（4 个业务决策点）             —— 需要人工拍板
 Phase 2  合并上游（1.14.2 → 1.15.0 两步）      —— 工作量最大
 Phase 3  计费/额度兼容改造与加固               —— 与 Phase 2 交织
-Phase 4  admin 废弃（迁移→切流→清理）          —— 可与 Phase 3 并行推进
+Phase 4  代码执行授权与数据迁移                —— 可与 Phase 3 并行推进
 Phase 5  前台入口统一与规范化                   —— 收尾
 ```
 
@@ -81,18 +79,7 @@ Phase 5  前台入口统一与规范化                   —— 收尾
 - **数据库**：上游新增 27 个迁移，与 fork 的 `*_extend` 表**无命名冲突**，双 Alembic 链可继续并存。唯一功能重叠：上游给 `recommended_apps` 原生加 `categories` JSON 列，与 fork 的 `recommended_category_extend` 两张分类表重叠，需决策数据源。
 - **升级动作**：`flask db upgrade` 后必须执行 `flask backfill-plugin-auto-upgrade`；环境变量 19 增 2 删 1 改；SSRF 代理改默认拒绝（私有域名/IP 需配 `SSRF_PROXY_ALLOW_PRIVATE_DOMAINS/IPS` 加白）；修复路径穿越 CVE-2026-41948。
 
-### 1.5 admin（Go 管理后台）现状
-
-- 规模：~58 个 gaia 业务端点、~12k 行 Go + ~11.4k 行 Vue；与 Dify 共库（直读 accounts/tenants/messages 等，直写 `accounts`、`account_money_extend`、`system_integration_extend` 等）。
-- **已迁移到 Console**：用户额度管理、系统集成（钉钉 SSO/OAuth2/邮箱测试/转发 Token）——GVA 侧同功能成为冗余双写点，应尽快下线。
-- **主站残留依赖仅 3 处**：
-  1. 批量工作流：`web/service/web-extend.ts` 8 个 fetch 直调 `/admin/gaia/workflow/batch/*`（调用方：`text-generation/index.tsx`、`batch-progress/index.tsx`、`batch-progress-manager.ts`）。注意：生产 nginx 模板没有 `/admin` location，标准部署下该功能实际不可达，**疑似低使用率**；
-  2. code 节点执行控制：`api/core/workflow/nodes/code/control_extend.py`（与 `dify_graph` 下副本）读 redis 键 `control_mail`，该键**只由 admin 的 `SyncExecuteCode` 写入**，admin 停掉后链路断；
-  3. `api/services/batch_workflow_statistics_service.py` SQL 直接 join GVA 的 `sys_users` 表。
-- 安全耦合：admin 与 api 共享 `SECRET_KEY` 互相伪造/接受 JWT，废弃后建议轮换 `SECRET_KEY`。
-- 待人工决策的模块：模型供应商网关/转发代理（外部 OpenAI 兼容客户端在用则需替代）、应用版本管理（公开端点 `/latest`、`/releases` 可能被桌面客户端拉取）。
-
-### 1.6 Console 前台承接能力
+### 1.5 Console 系统管理
 
 - `/system-manage-extend/` 骨架可用可扩展（layout menuItems 加项即挂新页），后端 `@system_admin_required_extend` 模式成熟。
 - 欠账：6 个管理端点全部走 legacy `service/base`（未用 contract + TanStack Query，违反 web/AGENTS.md 强制规范）；UI 手写表格/分页/弹窗未复用 base 组件；Toast 新旧混用（旧 `base/toast` 若被上游删除会编译失败）；quota 页有硬编码中文；权限口径不一致（前端 owner-only、后端 admin_or_owner）。
@@ -121,8 +108,8 @@ Phase 5  前台入口统一与规范化                   —— 收尾
 | # | 决策点 | 选项与建议 |
 |---|---|---|
 | D1 | **fork 额度体系 vs 上游 quota v3** | 上游 1.14+ 引入 `quota_reserve/commit/release` 两阶段配额（面向 SaaS 计费）。建议：**本次升级保持 fork 自建表体系不变**（迁移成本与语义差异大），仅把挂点跟随上游代码搬迁；将「评估挂接上游 quota 接口」列为 2.0 时代的长期项。理由：fork 是按美元金额计费+归因到个人账号，与上游按订阅套餐 credits 语义不同 |
-| D2 | **批量工作流处置** | **已定案（2026-07-05，业务方确认）：方案 A（删除功能）**。证据：生产 nginx 模板无 `/admin` location（标准部署不可达），业务方确认近 90 天无人使用；实施环境无生产库可跑 SQL，按决策门「无法访问生产库」场景升级业务方直接确认。执行：删前端批量 tab 与数据层，Go 侧 ~2,634 行随 P5 删除，数据表冷备保留（归档说明见 `docs/dify-plus/批量工作流数据表冷备归档说明.md`） |
-| D3 | **模型供应商网关/转发代理 + 应用版本管理** | **已定案（2026-07-05，业务方确认）：无外部依赖，随 admin 整体下线**。取证方式：实施环境为开发仓库、admin 服务未部署运行（无访问日志可采），按 spec「业务访谈」路径由仓库维护者直接确认三类端点（`/gaia/proxy/*`、`/gaia/forward/proxy/*`、`GET /latest`/`GET /releases`）无 OpenAI 兼容客户端、钉钉转发、桌面客户端在用。停路由观察期与业务确认合并豁免（开发环境无外部流量） |
+| D2 | **批量工作流处置** | 2026-07-05 确认保留[历史数据冷备](./批量工作流数据表冷备归档说明.md)。 |
+| D3 | **外部客户端兼容性** | 2026-07-05 经维护者确认无外部依赖。 |
 | D4 | **探索页分类数据源** | 上游 `recommended_apps.categories`（JSON 列）vs fork 的 `recommended_category_extend` 两张表。建议：**迁移到上游原生 categories**，写一次性数据迁移脚本，删除 fork 分类表与 `database_retrieval.py` 侵入——减少一个长期侵入面 |
 | D5 | **code 节点执行控制的新写入方** | **已定案并落地（2026-07-05，P5）**：采纳「Console 管理 API 维护 redis」——新表 `code_execution_control_extend`（DB 为 source of truth）+ Console 端点写后全量重建 redis `control_mail` 投影；同时恢复 1.13.3 合并中丢失的读侧接线（`DefaultWorkflowCodeExecutor` → `check_code` → `purview`）。 |
 
@@ -149,7 +136,7 @@ Phase 5  前台入口统一与规范化                   —— 收尾
 
 ### 4.2 Step B：1.14.2 → 1.15.0 **✅ 已完成（2026-07-06，p3-merge-upstream-1-15-0，合并提交 72f5def0，tag `fork-merged-1.15.0`）**
 
-> 实际执行修正：① monorepo/uv workspace 骨架实际已随 1.14.2 进入仓库，本步的构建适配集中在锁文件重生成、CI 构建上下文改仓库根（并删除 admin 构建 job）、`esbuild-wasm` 补回（`@serwist/turbopack` 构建期硬依赖）；② headlessui 已在 P2 清零，本步仅验收；③ main-nav 4 个挂载点在新体系重做完成，logo/home 指向应用中心，汇率 6.97 改由后端 `RMB_TO_USD_RATE` 经 login_config 下发；④ 探索页分类按 D4 完成原生化（migrations_extend 017 数据迁移 + 018 独立 drop，scratch 库演练通过），fork 两张分类表退役；⑤ 三段命令链在 scratch 库演练通过，升级 runbook 固化于《上游升级与回归检查清单》第 0 节；⑥ 本地 Docker 构建受宿主机代理环境阻塞，镜像构建与运行时回归留待 CI/部署环境。
+> 实际执行修正：① monorepo/uv workspace 骨架实际已随 1.14.2 进入仓库，本步的构建适配集中在锁文件重生成、CI 构建上下文改仓库根、`esbuild-wasm` 补回（`@serwist/turbopack` 构建期硬依赖）；② headlessui 已在 P2 清零，本步仅验收；③ main-nav 4 个挂载点在新体系重做完成，logo/home 指向应用中心，汇率 6.97 改由后端 `RMB_TO_USD_RATE` 经 login_config 下发；④ 探索页分类按 D4 完成原生化（migrations_extend 017 数据迁移 + 018 独立 drop，scratch 库演练通过），fork 两张分类表退役；⑤ 三段命令链在 scratch 库演练通过，升级 runbook 固化于《上游升级与回归检查清单》第 0 节；⑥ 本地 Docker 构建受宿主机代理环境阻塞，镜像构建与运行时回归留待 CI/部署环境。
 
 重点消化：web monorepo 化、main-nav 重构、headlessui 移除、api providers/vdb 拆包。
 
@@ -189,34 +176,11 @@ Phase 5  前台入口统一与规范化                   —— 收尾
 
 ---
 
-## 6. Phase 4：admin 废弃（迁移 → 切流 → 清理，可与 Phase 3 并行）
+## 6. Phase 4：代码执行授权与数据迁移
 
-> **状态（2026-07-05）：✅ 已完成**（change `p5-admin-decommission`）。4.1 批量工作流已随 P1 删除（D2 方案 A）；4.2 code 执行控制迁 Console 完成（含读侧接线恢复）；4.3 统计脚本已删除；4.4 按 D3 定案随 admin 下线。切流验证按开发环境等价判据放行（见 change 内 `cutover-record.md`）。清理：compose 无 admin 服务、`admin/` 目录已删（tag `pre-admin-removal`）、GVA 表清理迁移 `016_drop_gva_admin_tables` 已入库待部署环境执行、`SECRET_KEY` 轮换 runbook 已交付（`docs/dify-plus/SECRET_KEY轮换runbook.md`），实际轮换在部署环境维护窗口执行。
-
-### 6.1 迁移（阻塞项处理）
-
-| # | 任务 | 依据 |
-|---|---|---|
-| 4.1 | 按 D2 决策处置批量工作流：迁 Flask+Celery 或删除功能。若迁移：任务表建表迁入 `migrations_extend`，`user_id` 从 sys_users uint 改 account uuid，前端 `web-extend.ts` 8 个调用改为 Console API | 1.5 节残留依赖 1 |
-| 4.2 | 按 D5 决策迁移 code 执行控制：Console 管理 API 写 `control_mail`（或改查库），配套管理 UI 挂到 system-manage-extend | 1.5 节残留依赖 2 |
-| 4.3 | `batch_workflow_statistics_service.py` 改造脱离 `sys_users`（或随批量功能一并删除） | 1.5 节残留依赖 3 |
-| 4.4 | 按 D3 决策处置模型供应商网关/转发代理/应用版本管理 | 外部客户端确认 |
-
-### 6.2 切流验证
-
-- GVA 侧额度管理/系统集成入口下线（已双写的两个模块直接停用 GVA UI），观察一个计费周期确认 Console 侧写入正常。
-
-### 6.3 清理（一次性）
-
-| 资产 | 位置 |
-|---|---|
-| `admin-web`（:8081）、`admin-server`（:8888）服务 | `docker/docker-compose.dify-plus.yaml` L1685-1742 |
-| `docker/admin-server/config.docker.yaml`、`admin/deploy/*` | 部署资产 |
-| `web/next.config.ts` 的 `/admin` dev rewrite、`web/docker/entrypoint.sh` 死变量 `NEXT_PUBLIC_ADMIN_API_URL` | 前端残留 |
-| `api/controllers/console/auth/register_extend.py` + `api/libs/token.py` CSRF 白名单条目 + `ADMIN_GROUP_ID` 配置 | admin 专用注册端点 |
-| 数据库 GVA 表：`sys_*`、`casbin_rule`、`exa_*`（确认无引用后一次性 DROP 迁移） | dify 库 |
-| `admin/` 目录整体删除（保留 git 历史） | 仓库 |
-| **轮换 `SECRET_KEY`**（admin 曾用共享密钥伪造 Dify JWT） | compose env，需全员重新登录 |
+- 通过 Console 管理代码执行授权名单，数据库写入后重建 Redis 缓存。
+- 先备份数据，再按[版本迁移顺序](./升级到1.15.0说明.md)迁移授权名单并清理旧表。
+- 如需轮换实例密钥，按[轮换手册](./SECRET_KEY轮换runbook.md)安排维护窗口。
 
 ---
 
@@ -241,7 +205,7 @@ Phase 5  前台入口统一与规范化                   —— 收尾
 | M2 合并 1.14.2 | **✅ 达成（2026-07-05，p2）**：api/web 构建通过（ruff/py_compile/导入冒烟/单测 12080 passed；web lint/type-check/build 全绿）；干净库双 Alembic 链从零验证通过；计费+SSO+应用中心按代码级链路追踪+单测回归通过（本地无运行环境，运行时回归待部署环境执行《计费回归基线清单》） |
 | M3 合并 1.15.0 | **✅ 达成（2026-07-06，p3）**：monorepo 构建通过（pnpm lint/type-check/build 全绿）；main-nav 4 挂载点全部在新体系恢复（92 单测过）；三段命令链在测试库演练成功；api 单测 14582 passed、web 28777 passed；SSRF 白名单配置就位（内网清单待业务方、实测留待部署环境）；运行时回归按 runbook 留待部署环境执行 |
 | M4 计费加固完成 | service_api 签名侵入清零；幂等/原子化落地；挂点注册表入档 |
-| M5 admin 下线 | **✅ 代码侧达成（2026-07-05，P5）**：compose 无 admin 服务；`web/service/web-extend.ts` 已删除（P1）；GVA 表清理迁移已入库（部署环境执行时 pg_dump 先行）；SECRET_KEY 轮换 runbook 已交付，实际轮换待部署环境维护窗口 |
+| M5 代码执行授权 | Console 管理页面与授权检查已接通，部署方需在清理旧表前备份并迁移名单。 |
 | M6 前台规范化 | system-manage-extend 全部 contract 化；lint/type-check/测试通过 |
 
 ## 9. 风险登记
@@ -253,13 +217,12 @@ Phase 5  前台入口统一与规范化                   —— 收尾
 | monorepo 化导致 fork Docker/CI 构建长期不稳定 | 中 | Step B 单独分支验证构建产物后再合入 |
 | SSRF 默认拒绝导致企业内网工具调用批量失败 | 高（易漏） | 升级 checklist 强制项：上线前配置允许清单并回归 http 节点 |
 | 批量工作流实际有人用但被误删 | 中 | D2 决策前必须完成使用量 SQL 验证并向业务确认 |
-| admin 下线后遗漏外部客户端（网关/版本管理公开端点） | 中 | D3 决策需访问日志佐证；下线采取先停路由观察再删代码 |
 | `events/__init__.py` 自带 Events 框架与上游事件机制漂移 | 低-中 | 列入挂点注册表长期跟踪；评估回归 Blinker 原生信号 |
 
 ## 10. 需人工确认的开放问题（执行前请回答）
 
 1. ~~D2：批量工作流近 90 天是否有真实使用？~~ **已确认（2026-07-05）：无人使用，按方案 A 删除**（见 3 节 D2 决策记录）
-2. ~~D3：`/gaia/proxy/*`、`/gaia/forward/proxy/*`、app-version 公开端点是否有外部客户端依赖？~~ **已确认（2026-07-05）：无外部依赖，随 admin 整体下线**（见 3 节 D3 决策记录）
+2. D3：外部客户端依赖已核对，见第 3 节。
 3. D1：是否认可"本次保持自建额度体系、不接上游 quota v3"？
 4. 合并窗口与停机预算：`flask db upgrade` + backfill 需要停机窗口，能接受多久？
 5. SECRET_KEY 轮换（导致全员重新登录）安排在哪个窗口？——runbook 已交付（`docs/dify-plus/SECRET_KEY轮换runbook.md`，P5 任务 11.1），具体窗口由部署环境运维按 runbook 排期执行

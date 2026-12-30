@@ -24,7 +24,6 @@
 | Phase 3D | T9: services/app_service.py 合并 | ⬜ 待做 | 应用中心排序正常 |
 | Phase 3E | T10: console/auth/oauth.py 合并 | ⬜ 待做 | OAuth2/Casdoor 兼容 |
 | Phase 3F | T11: console/feature.py 合并（CVE保护） | ⬜ 待做 | bootstrap接口正常 |
-| Phase 3G | T12: libs/token.py CSRF白名单 | ⬜ 待做 | admin接口可访问 |
 | Phase 3H | T13: configs/app_config.py 合并 | ⬜ 待做 | ExtendConfig注入 |
 | Phase 3I | T14: workspace/model_providers.py 合并 | ⬜ 待做 | 模型同步功能 |
 | Phase 4A | T15: web context global-public-context.tsx | ✅ 完成 | 两阶段bootstrap |
@@ -93,7 +92,7 @@ git checkout 1.13.2 -- docker/.env.example
 
 **验收**：
 - [ ] `docker-compose.dify-plus.yaml` 包含所有上游新增环境变量
-- [ ] fork 专用变量（`COOKIE_DOMAIN`、`ADMIN_*`、`GAIA_*`）保持不变
+- [ ] fork 专用变量（`COOKIE_DOMAIN`、`GAIA_*`）保持不变
 - [ ] Nginx 配置已更新
 
 ---
@@ -305,21 +304,6 @@ git checkout 1.13.2 -- api/uv.lock
 
 ---
 
-## T12: Phase 3G — libs/token.py CSRF白名单
-
-**目标**：保留 `/console/api/admin_register_user` 的 CSRF 豁免
-
-```python
-# 在 CSRF_WHITE_LIST 中追加
-re.compile(r"/console/api/admin_register_user"),
-```
-
-**合并策略**：
-1. `git checkout 1.13.2 -- api/libs/token.py`
-2. 追加上述 CSRF 白名单规则
-
----
-
 ## T13: Phase 3H — configs/app_config.py 合并
 
 **目标**：保留 ExtendConfig 注入
@@ -452,10 +436,6 @@ uv run --project api python -m pytest api/tests/ -x -q --tb=short
 - [ ] 顶部 Logo → `/explore/apps-center-extend`
 - [ ] 顶部额度显示正常
 - [ ] 已安装应用列表正常
-
-### 管理后台
-- [ ] 额度排行榜展示
-- [ ] 修改用户额度
 
 ---
 
