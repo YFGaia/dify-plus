@@ -15755,6 +15755,139 @@ a file-list variable takes a list of them.
 | 429 | Too Many Requests | **application/json**: [PasswordResetRateLimitExceededError](#passwordresetratelimitexceedederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
+### [GET] /resource-access-extend/apps
+**List app labels only for verified workspace managers, including apps needing recovery**
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Manageable apps | **application/json**: [ResourcePolicyAppsResponse](#resourcepolicyappsresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /resource-access-extend/apps/{app_id}
+**Return manager-only settings**
+
+Shadow shows the simulation without altering actual access.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Access settings | **application/json**: [ResourcePolicyDetailResponse](#resourcepolicydetailresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [PUT] /resource-access-extend/apps/{app_id}
+**Persist only a previously previewed full replacement**
+
+Conflicts require a fresh preview.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [ResourcePolicySaveInput](#resourcepolicysaveinput)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Saved revision | **application/json**: [ResourcePolicyRevisionResponse](#resourcepolicyrevisionresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /resource-access-extend/apps/{app_id}/effective
+**Read self by default**
+
+Only a verified manager can inspect another member's permissions.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| account_id | query |  | No | string (uuid) |
+| app_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Effective access | **application/json**: [ResourcePolicyAccessResponse](#resourcepolicyaccessresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [POST] /resource-access-extend/apps/{app_id}/preview
+**Simulate a proposed replacement or server-side snapshot without writing any revision**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [ResourcePolicyPreviewInput](#resourcepolicypreviewinput)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Simulated access | **application/json**: [ResourcePolicyPreviewResponse](#resourcepolicypreviewresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [POST] /resource-access-extend/apps/{app_id}/restore
+**Reapply a validated snapshot as a new revision**
+
+Do not accept client-supplied historical bindings.
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string (uuid) |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [ResourcePolicyRestoreInput](#resourcepolicyrestoreinput)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Restored as new revision | **application/json**: [ResourcePolicyRevisionResponse](#resourcepolicyrevisionresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [POST] /resource-access-extend/batch
+**Return a bounded projection of the current member's visible resources only**
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [ResourcePolicyBatchInput](#resourcepolicybatchinput)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Visible app actions | **application/json**: [ResourcePolicyBatchResponse](#resourcepolicybatchresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
 ### [GET] /resource-access-tokens
 #### Parameters
 
@@ -23456,6 +23589,24 @@ Default namespace
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Account quota updated | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [POST] /system-manage-extend/workspaces
+**Create an additional workspace owned by the current initialization-workspace administrator**
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [ManagedWorkspacePayload](#managedworkspacepayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Workspace created | **application/json**: [ManagedWorkspaceResponse](#managedworkspaceresponse)<br> |
+| 403 | Workspace creation forbidden | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| 409 | Request already processed | **application/json**: [ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ---
@@ -39830,6 +39981,19 @@ Console-only login configuration, serialized from the fork service result.
 | provider | string |  | Yes |
 | tenant_id | [_UUIDString](#_uuidstring)<br>[UnchangedInput](#unchangedinput) |  | Yes |
 
+#### ManagedWorkspacePayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| name | string |  | Yes |
+| request_id | string (uuid4) |  | Yes |
+
+#### ManagedWorkspaceResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| workspace_id | string |  | Yes |
+
 #### MarketplaceParameter
 
 | Name | Type | Description | Required |
@@ -42532,6 +42696,36 @@ Verification of the plugin.
 | tools | [ string ] |  | No |
 | triggers | [ string ] |  | No |
 
+#### PolicyAction
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| PolicyAction | string, <br>**Available values:** "debug", "edit", "export", "logs", "manage", "publish", "use", "view" |  |  |
+
+#### PolicyMode
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| PolicyMode | string, <br>**Available values:** "all", "inherit", "selected" |  |  |
+
+#### PolicyRestoreReason
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| PolicyRestoreReason | string, <br>**Available values:** "correction", "rollback", "security" |  |  |
+
+#### PolicyState
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| PolicyState | string, <br>**Available values:** "active", "frozen", "shadow" |  |  |
+
+#### PolicyTemplate
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| PolicyTemplate | string, <br>**Available values:** "deny", "developer", "inherit", "operator", "publisher", "reviewer", "user" |  |  |
+
 #### PreProcessingRule
 
 | Name | Type | Description | Required |
@@ -43580,6 +43774,154 @@ Only server-resolved dependencies reach the editor; these are never model input 
 | ---- | ---- | ----------- | -------- |
 | default_permission_keys | [ string ] |  | No |
 | overrides | [ [ResourcePermissionKeys](#resourcepermissionkeys) ] |  | No |
+
+#### ResourcePolicyAccessResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| actions | [ [PolicyAction](#policyaction) ] |  | Yes |
+| app_id | string |  | Yes |
+| controlled | boolean |  | Yes |
+
+#### ResourcePolicyAppResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| app_id | string |  | Yes |
+| name | string |  | Yes |
+
+#### ResourcePolicyAppsResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| items | [ [ResourcePolicyAppResponse](#resourcepolicyappresponse) ] |  | Yes |
+| templates | [ [ResourcePolicyTemplateResponse](#resourcepolicytemplateresponse) ] |  | Yes |
+| workspace_id | string |  | Yes |
+
+#### ResourcePolicyBatchInput
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| app_ids | [ string (uuid) ] |  | Yes |
+
+#### ResourcePolicyBatchResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| items | [ [ResourcePolicyAccessResponse](#resourcepolicyaccessresponse) ] |  | Yes |
+
+#### ResourcePolicyBindingInput
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| account_id | string (uuid) |  | Yes |
+| template | [PolicyTemplate](#policytemplate) |  | Yes |
+
+#### ResourcePolicyChangeResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| account_id | string |  | Yes |
+| after | [ [PolicyAction](#policyaction) ] |  | Yes |
+| before | [ [PolicyAction](#policyaction) ] |  | Yes |
+| blocked | [ [PolicyAction](#policyaction) ] |  | Yes |
+
+#### ResourcePolicyDetailResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| app_id | string |  | Yes |
+| blockers | [ string ] |  | Yes |
+| history | [ [ResourcePolicyHistoryResponse](#resourcepolicyhistoryresponse) ] |  | Yes |
+| last_request_id | string |  | Yes |
+| members | [ [ResourcePolicyMemberResponse](#resourcepolicymemberresponse) ] |  | Yes |
+| mode | [PolicyMode](#policymode) |  | Yes |
+| name | string |  | Yes |
+| revision | integer |  | Yes |
+| scope_hash | string |  | Yes |
+| state | [PolicyState](#policystate) |  | Yes |
+| templates | [ [ResourcePolicyTemplateResponse](#resourcepolicytemplateresponse) ] |  | Yes |
+| workspace_id | string |  | Yes |
+
+#### ResourcePolicyHistoryResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| actor_id | string |  | Yes |
+| created_at | string |  | Yes |
+| mode | [PolicyMode](#policymode) |  | Yes |
+| revision | integer |  | Yes |
+| state | [PolicyState](#policystate) |  | Yes |
+
+#### ResourcePolicyMemberResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| account_id | string |  | Yes |
+| actions | [ [PolicyAction](#policyaction) ] |  | Yes |
+| ceiling | [ [PolicyAction](#policyaction) ] |  | Yes |
+| name | string |  | Yes |
+| role | string |  | Yes |
+| template | [PolicyTemplate](#policytemplate) |  | Yes |
+
+#### ResourcePolicyPreviewInput
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| base_revision | integer |  | Yes |
+| bindings | [ [ResourcePolicyBindingInput](#resourcepolicybindinginput) ] |  | Yes |
+| mode | [PolicyMode](#policymode) |  | Yes |
+| scope_hash | string |  | Yes |
+| state | [PolicyState](#policystate) |  | Yes |
+| target_revision | integer |  | No |
+
+#### ResourcePolicyPreviewResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| blockers | [ string ] |  | Yes |
+| changes | [ [ResourcePolicyChangeResponse](#resourcepolicychangeresponse) ] |  | Yes |
+| preview_hash | string |  | Yes |
+
+#### ResourcePolicyRestoreInput
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| base_revision | integer |  | Yes |
+| preview_hash | string |  | Yes |
+| reason | [PolicyRestoreReason](#policyrestorereason) |  | Yes |
+| request_id | string (uuid4) |  | Yes |
+| target_revision | integer |  | Yes |
+
+#### ResourcePolicyRevisionResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| revision | integer |  | Yes |
+
+#### ResourcePolicySaveInput
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| base_revision | integer |  | Yes |
+| bindings | [ [ResourcePolicyBindingInput](#resourcepolicybindinginput) ] |  | Yes |
+| mode | [PolicyMode](#policymode) |  | Yes |
+| preview_hash | string |  | Yes |
+| request_id | string (uuid4) |  | Yes |
+| state | [PolicyState](#policystate) |  | Yes |
+
+#### ResourcePolicySubjectQuery
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| account_id | string |  | No |
+
+#### ResourcePolicyTemplateResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| actions | [ [PolicyAction](#policyaction) ] |  | Yes |
+| template | [PolicyTemplate](#policytemplate) |  | Yes |
 
 #### ResourceUserAccessPolicies
 

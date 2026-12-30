@@ -105,7 +105,7 @@ print("API dependencies, 40 providers, 32 vector and 11 trace entrypoints loaded
     docker run --rm --network "$network" "${common_env[@]}" "${api_env[@]}" --entrypoint /bin/bash "$image" \
       -ec 'flask db upgrade && flask extend_db upgrade && flask db current && flask extend_db current'
     test "$(docker exec "${test_prefix}-postgres" psql -U postgres -d dify -Atc 'SELECT version_num FROM alembic_version')" = 2c85aed4013a
-    test "$(docker exec "${test_prefix}-postgres" psql -U postgres -d dify -Atc 'SELECT version_num FROM alembic_version_extend')" = 027_billing_receipt
+    test "$(docker exec "${test_prefix}-postgres" psql -U postgres -d dify -Atc 'SELECT version_num FROM alembic_version_extend')" = 028_resource_access
     containers+=("${test_prefix}-app")
     docker run -d --name "${test_prefix}-app" --network "$network" -p 127.0.0.1::5001 \
       "${common_env[@]}" "${api_env[@]}" -e MODE=api "$image" >/dev/null
