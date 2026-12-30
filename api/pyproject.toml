@@ -93,7 +93,7 @@ dependencies = [
     "meteorjson[orjson]>=3.13.0,<4",
     "pydantic>=2.12.5,<3.0.0",
     "pydantic-core>=2.41.5,<3.0.0",
-    "pydantic-settings>=2.16.3,<3.0.0",
+    "pydantic-settings>=2.16.4,<3.0.0",
     "pypdfium2==5.6.0",
     "readabilipy==0.3.0",
     "resend>=2.27.0,<3.0.0",
