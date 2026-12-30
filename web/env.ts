@@ -81,7 +81,7 @@ const clientSchema = {
   NEXT_PUBLIC_DEPLOY_ENV: z.enum(['DEVELOPMENT', 'PRODUCTION', 'TESTING']).optional(),
   NEXT_PUBLIC_DISABLE_UPLOAD_IMAGE_AS_ICON: coercedBoolean.default(false),
   NEXT_PUBLIC_ENABLE_ACCESS_TOKEN: coercedBoolean.default(false),
-  NEXT_PUBLIC_ENABLE_AGENT_V2: coercedBoolean.default(false),
+  NEXT_PUBLIC_ENABLE_AGENT_V2: coercedBoolean.default(true),
   NEXT_PUBLIC_ENABLE_AGENTATION: coercedBoolean.default(true),
   /**
    * Enable preview features that are still in development.

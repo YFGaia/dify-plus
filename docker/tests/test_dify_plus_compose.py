@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 DOCKER_DIR = Path(__file__).resolve().parents[1]
 TOKENS = ("DIFY_AGENT_SERVER_SECRET_KEY", "DIFY_AGENT_API_TOKEN", "DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN")
@@ -45,6 +46,19 @@ class PlusComposeTests(unittest.TestCase):
             shutil.copyfile(source, target)
         upstream = self.render(base="upstream.yaml")["db_postgres"]
         self.assertEqual(self.render()["db_postgres"]["image"], upstream["image"])
+
+    def test_agent_v2_defaults_and_overrides(self):
+        for overrides, expected in (
+            ({}, "true"),
+            ({"ENABLE_AGENT_V2": "false"}, "false"),
+            ({"ENABLE_AGENT_V2": "false", "NEXT_PUBLIC_ENABLE_AGENT_V2": "true"}, "true"),
+            ({"ENABLE_AGENT_V2": "true", "NEXT_PUBLIC_ENABLE_AGENT_V2": "false"}, "false"),
+        ):
+            with self.subTest(overrides=overrides), patch.dict(self.env, overrides):
+                services = self.render()
+                self.assertEqual(services["web"]["environment"]["NEXT_PUBLIC_ENABLE_AGENT_V2"], expected)
+                for service in ("web", "api", "worker"):
+                    self.assertEqual(services[service]["environment"]["ENABLE_AGENT_V2"], expected)
 
     def test_missing_agent_secrets_block_startup(self):
         for name in TOKENS:

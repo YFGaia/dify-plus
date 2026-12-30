@@ -139,27 +139,24 @@ describe('env runtime transport', () => {
     }
   })
 
-  it('should read NEXT_PUBLIC_ENABLE_AGENT_V2 from the browser runtime dataset key', async () => {
-    document.documentElement.setAttribute('data-enable-agent-v2', 'true')
-
-    const { env } = await import('../env')
-
-    expect(env.NEXT_PUBLIC_ENABLE_AGENT_V2).toBe(true)
-  })
-
-  it('should emit the Agent v2 runtime dataset attribute from getDatasetMap on the server', async () => {
-    vi.stubEnv('NEXT_PUBLIC_ENABLE_AGENT_V2', 'true')
-
-    vi.doMock('../utils/client', () => ({
-      isClient: false,
-      isServer: true,
-    }))
-
+  it.each([
+    [undefined, true],
+    ['', true],
+    ['true', true],
+    ['false', false],
+  ] as const)('transports the Agent v2 flag from server to browser for %s', async (value, expected) => {
+    vi.stubEnv('NEXT_PUBLIC_ENABLE_AGENT_V2', value)
+    vi.doMock('../utils/client', () => ({ isClient: false, isServer: true }))
     const { getDatasetMap } = await import('../env')
-    const datasetMap = getDatasetMap()
+    const dataset = getDatasetMap()
+    expect(dataset['data-enable-agent-v2']).toBe(expected)
+    expect(dataset['data-enable-agent-v-2']).toBeUndefined()
 
-    expect(datasetMap['data-enable-agent-v2']).toBe(true)
-    expect(datasetMap['data-enable-agent-v-2']).toBeUndefined()
+    document.documentElement.setAttribute('data-enable-agent-v2', String(dataset['data-enable-agent-v2']))
+    vi.resetModules()
+    vi.doMock('../utils/client', () => ({ isClient: true, isServer: false }))
+    const { env } = await import('../env')
+    expect(env.NEXT_PUBLIC_ENABLE_AGENT_V2).toBe(expected)
   })
 
   it('should read Markdown form field name extra characters from the browser runtime dataset', async () => {

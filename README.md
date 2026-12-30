@@ -2,9 +2,9 @@
 
 用 Agent 处理需要判断的任务，用工作流规定下一步。Dify-Plus 基于 [Dify 主干 f6318ec192](https://github.com/langgenius/dify/commit/f6318ec192409e14d4762f4ba55f0b70e003cc11)，在同一个 Console 内提供应用开发、知识检索、企业登录、空间权限、应用分发和个人额度管理。
 
-[启用新版 Agent](docs/dify-plus/二开部署配置与运维说明.md#启用新版-agent-与开发工具) · [部署与升级](docs/dify-plus/二开部署配置与运维说明.md) · [全部文档](docs/dify-plus/README.md) · [GitHub 发布记录](https://github.com/YFGaia/dify-plus/releases) · [上游文档](https://docs.dify.ai/zh/home)
+[新版 Agent 配置](docs/dify-plus/二开部署配置与运维说明.md#新版-agent-与开发工具) · [部署与升级](docs/dify-plus/二开部署配置与运维说明.md) · [全部文档](docs/dify-plus/README.md) · [GitHub 发布记录](https://github.com/YFGaia/dify-plus/releases) · [上游文档](https://docs.dify.ai/zh/home)
 
-> **[主干升级说明](docs/dify-plus/releases/main-20261230.md) · 尚未发布** · 本仓库的 Compose 默认关闭新版 Agent。启用时请设置 `NEXT_PUBLIC_ENABLE_AGENT_V2=true`。已有部署请先阅读[升级与恢复](docs/dify-plus/二开部署配置与运维说明.md#已有环境升级与恢复)，特别是旧 Chroma 数据、工作流暂停任务和计费迁移。
+> **[主干升级说明](docs/dify-plus/releases/main-20261230.md) · 尚未发布** · **新版 Agent 默认开启**。在「Agents」中创建智能体，或在 Workflow 和 Chatflow 中添加 Agent 节点。已有部署请先阅读[升级与恢复](docs/dify-plus/二开部署配置与运维说明.md#已有环境升级与恢复)，特别是旧 Chroma 数据、工作流暂停任务和计费迁移。
 
 ## 多租户与多工作空间
 
@@ -32,7 +32,7 @@ flowchart LR
 | **Chatflow → 延续 Agent 会话** | 让用户多轮追问同一笔订单，或关闭延续，让每条消息从新会话开始。 |
 | **工具设置与运行日志** | 为单个工具操作设置每次运行的调用上限。运行后可检查工具调用和结果，按权限筛选日志并导出 CSV。 |
 
-Dify-Plus 在 Console 发起 Agent 对话和完成构建时检查当前账号余额。工具调用上限控制次数，个人额度控制费用。启用新版入口后，旧版 Agent 应用不会自动转换。
+Dify-Plus 在 Console 发起 Agent 对话和完成构建时检查当前账号余额。工具调用上限控制次数，个人额度控制费用。旧版 Agent 应用不会自动转换。
 
 ## 其他开发入口
 
@@ -41,7 +41,7 @@ Dify-Plus 在 Console 发起 Agent 对话和完成构建时检查当前账号余
 - **调用外部 Agent**。按需接入 A2A 服务，核对 Agent Card，测试连接，再把外部任务作为异步步骤放进工作流。需要专用 worker。
 - **迁移与排查**。用 `.ifpkg` 一起迁移应用和受支持的内嵌 Agent、Skill、工作流工具。在运行记录中展开嵌套工作流，定位具体失败步骤。
 
-各入口的开关、队列和授权条件见[部署指南](docs/dify-plus/二开部署配置与运维说明.md#启用新版-agent-与开发工具)。
+各入口的开关、队列和授权条件见[部署指南](docs/dify-plus/二开部署配置与运维说明.md#新版-agent-与开发工具)。
 
 ## 核心二开功能
 
