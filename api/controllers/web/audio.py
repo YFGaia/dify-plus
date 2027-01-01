@@ -23,7 +23,13 @@ from controllers.web.error import (
     SpeechToTextDisabledError,
     UnsupportedAudioTypeError,
 )
-from controllers.web.wraps import decode_web_passport, set_web_identity, web_app_access_errors
+from controllers.web.wraps import (
+    WEB_GENERATION_ERRORS,
+    decode_web_passport,
+    require_generation_payer,
+    set_web_identity,
+    web_app_access_errors,
+)
 from core.base.tts.audio_mime import SUPPORTED_TTS_AUDIO_MIME_TYPES
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
@@ -55,6 +61,7 @@ def _admit_audio[R](view: Callable[[WebAudioAppRef, str | None], R]) -> Callable
         set_web_identity(user)
         ref = WebAudioAppRef(app.id, app.tenant_id, app.mode, identity.app_code, user.id, identity.grant)
         with admitted_webapp_actor(app.id, user.id, get_console_account_extend(request) or user.account_id):
+            require_generation_payer(app, user)
             return view(ref, user.external_user_id)
 
     return admitted
@@ -84,6 +91,7 @@ register_response_schema_models(web_ns, AudioToTextResponse, AudioBinaryResponse
 @web_ns.route("/audio-to-text")
 class AudioApi(WebAudioResource):
     @error_responses(
+        *WEB_GENERATION_ERRORS,
         AppUnavailableError,
         AudioTooLargeError,
         CompletionRequestError,
@@ -128,6 +136,7 @@ class AudioApi(WebAudioResource):
 @web_ns.route("/text-to-audio")
 class TextApi(WebAudioResource):
     @error_responses(
+        *WEB_GENERATION_ERRORS,
         AppUnavailableError,
         CompletionRequestError,
         ProviderModelCurrentlyNotSupportError,

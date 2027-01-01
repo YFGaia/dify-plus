@@ -20,6 +20,12 @@ from services.moderation_invocation_errors import (
 )
 
 
+class WorkspaceBudgetExceededError(BaseHTTPException):
+    error_code = "workspace_budget_exceeded"
+    description = "Workspace monthly budget exceeded."
+    code = 403
+
+
 class PaidPlanRequiredError(BaseHTTPException):
     error_code = "paid_plan_required"
     description = "This feature requires a paid plan."

@@ -11,7 +11,7 @@ from core.app.entities.app_invoke_entities import AppBillingIdentity, InvokeFrom
 from enums.account import TenantAccountRole
 from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus
-from models.account import TenantAccountJoin
+from models.account import Tenant, TenantAccountJoin
 from models.model import App, AppMode, EndUser
 from models.resource_access_extend import ResourceBindingExtend, ResourcePolicyExtend
 from models.workflow import WorkflowPause, WorkflowRun, WorkflowType
@@ -39,7 +39,7 @@ def _authorize(session: Session) -> ResourceBindingExtend:
         membership_id=member.id,
         template="user",
     )
-    session.add_all([make_tenant(tenant_id=member.tenant_id), member, policy, grant])
+    session.add_all([member, policy, grant])
     return grant
 
 
@@ -47,6 +47,39 @@ def _web_user() -> EndUser:
     user = make_end_user(tenant_id="tenant-id", app_id="app-id", end_user_id="end-user-id", is_anonymous=False)
     user.account_id = "account-id"
     return user
+
+
+def test_queued_openapi_billing_must_match_the_reloaded_account(
+    app: Flask, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model = worker._make_app()
+    model.mode = AppMode.WORKFLOW
+    workflow = worker._make_workflow()
+    workflow.type = WorkflowType.WORKFLOW
+    workflow.version = "published"
+    user = worker._make_account()
+    with sqlite_session_factory.begin() as session:
+        session.add_all([make_tenant(tenant_id=model.tenant_id), model, workflow, user])
+    params = AppExecutionParams.new(
+        model,
+        workflow,
+        user,
+        {"inputs": {}},
+        InvokeFrom.OPENAPI,
+        streaming=False,
+        billing=AppBillingIdentity(payer_account_id=user.id),
+    )
+
+    def generate(_self: WorkflowAppGenerator, **kwargs: object) -> object:
+        return kwargs["billing"]
+
+    monkeypatch.setattr(WorkflowAppGenerator, "generate", generate)
+    with app.app_context():
+        runner = _AppRunner(sqlite_session_factory, params, knowledge_retrieval=make_knowledge_retriever())
+        assert runner.run() == params.billing
+        forged = params.model_copy(update={"billing": AppBillingIdentity(payer_account_id="another-account")})
+        with pytest.raises(ValueError, match="Billing identity"):
+            _AppRunner(sqlite_session_factory, forged, knowledge_retrieval=make_knowledge_retriever()).run()
 
 
 def test_queued_webapp_rechecks_admitted_account_after_roundtrip_and_revocation(
@@ -59,7 +92,7 @@ def test_queued_webapp_rechecks_admitted_account_after_roundtrip_and_revocation(
     workflow.version = "published"
     user = _web_user()
     with sqlite_session_factory.begin() as session:
-        session.add_all([model, workflow, user, worker._make_account()])
+        session.add_all([make_tenant(tenant_id=model.tenant_id), model, workflow, user, worker._make_account()])
         grant = _authorize(session)
 
     with admitted_webapp_actor(model.id, user.id, user.account_id):
@@ -93,6 +126,12 @@ def test_queued_webapp_rechecks_admitted_account_after_roundtrip_and_revocation(
 
     monkeypatch.setattr(WorkflowAppGenerator, "generate", generate)
     assert consume(serialized) == "generated"
+    with sqlite_session_factory.begin() as session:
+        session.get_one(Tenant, model.tenant_id).custom_config = '{"dify_plus_monthly_limit_usd":"0"}'
+    with pytest.raises(PermissionError):
+        consume(serialized)
+    with sqlite_session_factory.begin() as session:
+        session.get_one(Tenant, model.tenant_id).custom_config = None
     # Old queue entries had billing and user-controlled inputs but no verified actor.
     with pytest.raises(PermissionError):
         consume(params.model_dump_json(exclude={"web_account_id"}))
@@ -124,7 +163,7 @@ def test_queue_revocation_ends_stream_without_echoing_inputs_or_creator(
     workflow = worker._make_workflow(tenant_id=model.tenant_id)
     user = worker._make_account()
     with sqlite_session_factory.begin() as session:
-        session.add_all([model, workflow, user])
+        session.add_all([make_tenant(tenant_id=model.tenant_id), model, workflow, user])
         grant = _authorize(session)
     pending = AppExecutionParams.new(
         model, workflow, user, {"inputs": {"prompt": "private prompt"}}, InvokeFrom.EXPLORE, streaming=True

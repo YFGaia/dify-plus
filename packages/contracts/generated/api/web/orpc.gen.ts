@@ -84,6 +84,7 @@ import {
   zSpeechToTextDisabledError,
   zTooManyFilesError,
   zTriggerWorkflowServiceModeUnavailableError,
+  zUnauthorizedError,
   zUnsupportedAudioTypeError,
   zUnsupportedFileTypeError,
   zUploadTokenRequiredError,
@@ -91,6 +92,7 @@ import {
   zWebLoginUnavailableError,
   zWebappResourcesChangedError,
   zWorkflowNotActiveError,
+  zWorkspaceBudgetExceededError,
 } from './zod.gen.ts'
 import {
   zDeleteConnectionsByConnectionIdPath,
@@ -503,12 +505,18 @@ export const post7 = oc
     app_unavailable: { status: 400, data: zAppUnavailableError },
     audio_too_large: { status: 413, data: zAudioTooLargeError },
     completion_request_error: { status: 400, data: zCompletionRequestError },
+    'Insufficient balance, call failed.': {
+      status: 403,
+      data: zInsufficientBalanceCallFailedError,
+    },
     model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
     no_audio_uploaded: { status: 400, data: zNoAudioUploadedError },
     provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
     provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
     speech_to_text_disabled: { status: 400, data: zSpeechToTextDisabledError },
+    unauthorized: { status: 401, data: zUnauthorizedError },
     unsupported_audio_type: { status: 415, data: zUnsupportedAudioTypeError },
+    workspace_budget_exceeded: { status: 403, data: zWorkspaceBudgetExceededError },
   })
 
 export const audioToText = {
@@ -583,7 +591,9 @@ export const post9 = oc
     provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
     provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
     rate_limit_error: { status: 429, data: zRateLimitError },
+    unauthorized: { status: 401, data: zUnauthorizedError },
     webapp_resources_changed: { status: 409, data: zWebappResourcesChangedError },
+    workspace_budget_exceeded: { status: 403, data: zWorkspaceBudgetExceededError },
   })
 
 export const chatMessages = {
@@ -640,6 +650,9 @@ export const post11 = oc
     not_completion_app: { status: 400, data: zNotCompletionAppError },
     provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
     provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
+    rate_limit_error: { status: 429, data: zRateLimitError },
+    unauthorized: { status: 401, data: zUnauthorizedError },
+    workspace_budget_exceeded: { status: 403, data: zWorkspaceBudgetExceededError },
   })
 
 export const completionMessages = {
@@ -2067,6 +2080,8 @@ export const get18 = oc
     not_completion_app: { status: 400, data: zNotCompletionAppError },
     provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
     provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
+    unauthorized: { status: 401, data: zUnauthorizedError },
+    workspace_budget_exceeded: { status: 403, data: zWorkspaceBudgetExceededError },
   })
 
 export const moreLikeThis = {
@@ -2096,10 +2111,16 @@ export const get19 = oc
     },
     app_unavailable: { status: 400, data: zAppUnavailableError },
     completion_request_error: { status: 400, data: zCompletionRequestError },
+    'Insufficient balance, call failed.': {
+      status: 403,
+      data: zInsufficientBalanceCallFailedError,
+    },
     model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
     not_chat_app: { status: 400, data: zNotChatAppError },
     provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
     provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
+    unauthorized: { status: 401, data: zUnauthorizedError },
+    workspace_budget_exceeded: { status: 403, data: zWorkspaceBudgetExceededError },
   })
 
 export const suggestedQuestions = {
@@ -2512,9 +2533,15 @@ export const post40 = oc
   .errors({
     app_unavailable: { status: 400, data: zAppUnavailableError },
     completion_request_error: { status: 400, data: zCompletionRequestError },
+    'Insufficient balance, call failed.': {
+      status: 403,
+      data: zInsufficientBalanceCallFailedError,
+    },
     model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
     provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
     provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
+    unauthorized: { status: 401, data: zUnauthorizedError },
+    workspace_budget_exceeded: { status: 403, data: zWorkspaceBudgetExceededError },
   })
 
 export const textToAudio = {
@@ -2652,7 +2679,9 @@ export const post41 = oc
       status: 403,
       data: zTriggerWorkflowServiceModeUnavailableError,
     },
+    unauthorized: { status: 401, data: zUnauthorizedError },
     webapp_resources_changed: { status: 409, data: zWebappResourcesChangedError },
+    workspace_budget_exceeded: { status: 403, data: zWorkspaceBudgetExceededError },
   })
 
 export const run = {

@@ -3,6 +3,36 @@ from http import HTTPStatus
 from libs.exception import BaseHTTPException
 
 
+class WorkspacePluginPolicyConflictError(BaseHTTPException):
+    error_code = "workspace_plugin_policy_conflict"
+    code = HTTPStatus.CONFLICT
+    description = "Workspace status or plugin installation policy changed. Reload and try again."
+
+
+class WorkspaceCredentialConflictError(BaseHTTPException):
+    error_code = "workspace_credential_conflict"
+    code = HTTPStatus.CONFLICT
+    description = "The credential or assignment changed. Reload and try again."
+
+
+class WorkspaceBudgetConflictError(BaseHTTPException):
+    error_code = "workspace_budget_conflict"
+    code = HTTPStatus.CONFLICT
+    description = "Workspace status or budget changed. Reload and try again."
+
+
+class ManagedWorkspaceStatusConflictError(BaseHTTPException):
+    error_code = "managed_workspace_status_conflict"
+    code = HTTPStatus.CONFLICT
+    description = "The workspace status changed. Reload the workspace and try again."
+
+
+class ManagedWorkspaceOwnerUnavailableError(BaseHTTPException):
+    error_code = "managed_workspace_owner_unavailable"
+    code = HTTPStatus.UNPROCESSABLE_ENTITY
+    description = "Enter the email of a single active owner account."
+
+
 class PendingInvitationNotFoundError(BaseHTTPException):
     error_code = "pending_invitation_not_found"
     code = HTTPStatus.NOT_FOUND

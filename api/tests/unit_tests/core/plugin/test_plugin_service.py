@@ -25,6 +25,7 @@ from graphon.model_runtime.entities.provider_entities import ConfigurateMethod, 
 from models.provider import Provider, ProviderCredential, ProviderType, TenantPreferredModelProvider
 from services.entities.feature_entities import PluginInstallationPermissionModel, PluginInstallationScope
 from services.feature_service import ProviderCatalogBilling
+from tests.helpers.unit.model_factories import make_tenant
 from tests.helpers.unit.model_provider_daemon_fixtures import ModelProviderDaemon
 from tests.unit_tests.services.plugin.conftest import mock_features as mock_features  # noqa: PLC0414
 from tests.unit_tests.services.plugin.conftest import mock_installer as mock_installer  # noqa: PLC0414
@@ -1084,6 +1085,12 @@ class TestPluginCategoryList:
         store_marker.assert_not_called()
 
 
+@pytest.fixture
+def install_workspace(sqlite_session: Session) -> None:
+    sqlite_session.add_all([make_tenant(), make_tenant(tenant_id=TENANT_ID)])
+    sqlite_session.commit()
+
+
 class TestPluginModelProviderCacheInvalidation:
     def test_list_model_provider_bindings_reconciles_remote_provider_cache(self) -> None:
         """The summary binding read owns the remote marker once the full category list leaves the first-load path."""
@@ -1333,6 +1340,7 @@ class TestPluginModelProviderCacheInvalidation:
         assert result == [task]
         invalidate_cache.assert_not_called()
 
+    @pytest.mark.usefixtures("install_workspace")
     def test_upgrade_plugin_with_marketplace_invalidates_model_provider_cache_for_tenant(self) -> None:
         """Marketplace upgrades invalidate only the mutated tenant provider cache."""
         with (
@@ -1360,6 +1368,7 @@ class TestPluginModelProviderCacheInvalidation:
         marketplace.record_install_plugin_event.assert_called_once_with("new-uid")
         invalidate_cache.assert_called_once_with("tenant-1")
 
+    @pytest.mark.usefixtures("install_workspace")
     def test_install_from_local_pkg_invalidates_model_provider_cache_for_tenant(self) -> None:
         """Starting a plugin install invalidates only the mutated tenant provider cache."""
         with (
@@ -1399,6 +1408,7 @@ class TestPluginModelProviderCacheInvalidation:
         )
         invalidate_cache.assert_called_once_with("tenant-1")
 
+    @pytest.mark.usefixtures("install_workspace")
     def test_upgrade_plugin_with_github_invalidates_model_provider_cache_for_tenant(self) -> None:
         """Starting a plugin upgrade invalidates only the mutated tenant provider cache."""
         with (
@@ -1418,6 +1428,7 @@ class TestPluginModelProviderCacheInvalidation:
         assert result == "task-id"
         invalidate_cache.assert_called_once_with("tenant-1")
 
+    @pytest.mark.usefixtures("install_workspace")
     def test_install_from_github_invalidates_model_provider_cache_for_tenant(self) -> None:
         """GitHub installs invalidate only the mutated tenant provider cache."""
         with (
@@ -1441,6 +1452,7 @@ class TestPluginModelProviderCacheInvalidation:
         assert result == "task-id"
         invalidate_cache.assert_called_once_with("tenant-1")
 
+    @pytest.mark.usefixtures("install_workspace")
     def test_install_from_marketplace_pkg_invalidates_model_provider_cache_for_tenant(self) -> None:
         """Marketplace package installs invalidate only the mutated tenant provider cache."""
         with (
@@ -1588,6 +1600,7 @@ class TestPluginModelProviderCacheInvalidation:
         assert sqlite_session.get(TenantPreferredModelProvider, other_preferred_provider_id) is not None
 
 
+@pytest.mark.usefixtures("install_workspace")
 class TestEnterpriseRetainsReplacedPluginVersion:
     """Upgrades tell the enterprise plugin manager about the version they replace, like uninstalls do.
 

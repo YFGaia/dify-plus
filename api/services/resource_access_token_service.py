@@ -14,6 +14,7 @@ from services.auth.resource_access_token_contracts import (
     ResourceAccessTokenNotFoundError,
     ResourceAccessTokenResource,
     ResourceAccessTokenRow,
+    ResourceAccessTokenWorkspaceUnavailableError,
 )
 
 
@@ -102,8 +103,13 @@ class ResourceAccessTokenService:
         return ResourceAccessTokenGrant(access.token_id, access.tenant_id, frozenset(r.id for r in apps))
 
     def resolve_app_for_service_api(self, *, token: str, requested_app_id: str | None) -> ResourceAccessTokenGrant:
-        """With no app id, require exactly one bound app."""
+        """Resolve a binding in an active workspace. Only enabled apps count as token usage.
+
+        App admission reports abnormal status and API-disabled errors separately after binding resolution.
+        """
         access = self._tokens.access_by_secret(token)
+        if not access.workspace_active:
+            raise ResourceAccessTokenWorkspaceUnavailableError("The workspace's status is archived.")
         apps = tuple(
             r
             for r in access.resources
@@ -117,7 +123,8 @@ class ResourceAccessTokenService:
             )
         if not apps[0].exists:
             raise ResourceAccessTokenForbiddenError("The app no longer exists.")
-        self._tokens.record_usage(access.tenant_id, access.token_id)
+        if apps[0].enabled:
+            self._tokens.record_usage(access.tenant_id, access.token_id)
         return ResourceAccessTokenGrant(access.token_id, access.tenant_id, frozenset({apps[0].id}))
 
     def resolve_datasets_for_service_api(

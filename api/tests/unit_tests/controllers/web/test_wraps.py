@@ -28,7 +28,7 @@ from extensions.ext_application_services import ApplicationServices
 from libs.passport import PassportService
 from models import App as _wraps_App
 from models import EndUser as _wraps_EndUser
-from models.account import Tenant
+from models.account import Tenant, TenantStatus
 from models.enums import EndUserType
 from models.model import App as _public_app_admission_App
 from models.model import AppMode, AppModelConfig, CustomizeTokenStrategy, Message, Site
@@ -239,6 +239,34 @@ ROUTES = (
 
 
 class TestPublicAppAdmissionCases:
+    @staticmethod
+    def test_archiving_workspace_blocks_existing_passport_and_new_visits(
+        sqlite_session: Session,
+        sqlite_session_factory: sessionmaker[Session],
+        monkeypatch: pytest.MonkeyPatch,
+        mocker: MockerFixture,
+        account_application_services: ApplicationServices,
+    ) -> None:
+        h = _harness(
+            sqlite_session, sqlite_session_factory, monkeypatch, mocker, account_application_services, published=True
+        )
+        workspace = sqlite_session.get(Tenant, h.app.tenant_id)
+        assert workspace is not None
+        headers = {"X-App-Code": "fixture-code"}
+        assert h.client.get("/api/meta", headers=headers).status_code == 200
+        workspace.status = TenantStatus.ARCHIVE
+        sqlite_session.commit()
+        for route in ROUTES:
+            response = h.client.get("/api" + route, headers=headers)
+            assert response.status_code == 404
+            assert response.get_json()["code"] == "app_not_found"
+            assert response.headers["Cache-Control"] == "no-store"
+        h.issue.assert_not_called()
+        assert sqlite_session.scalar(select(func.count()).select_from(_public_app_admission_EndUser)) == 1
+        workspace.status = TenantStatus.NORMAL
+        sqlite_session.commit()
+        assert h.client.get("/api/meta", headers=headers).status_code == 200
+
     @staticmethod
     @pytest.mark.parametrize("route", ROUTES)
     @pytest.mark.parametrize("missing", [False, True], ids=["unpublished", "missing"])
@@ -481,7 +509,9 @@ class TestWrapsCases:
         from models.enums import EndUserType
         from models.model import AppMode, CustomizeTokenStrategy, Site
 
-        tenant_id = str(uuid4())
+        workspace = Tenant(name="Workspace")
+        sqlite_session.add(workspace)
+        tenant_id = workspace.id
         app_model = _wraps_App(
             tenant_id=tenant_id,
             mode=AppMode.CHAT,
@@ -550,7 +580,9 @@ class TestWrapsCases:
         from models.enums import EndUserType
         from models.model import AppMode, CustomizeTokenStrategy, Site
 
-        app_id, tenant_id, end_user_id = str(uuid4()), str(uuid4()), str(uuid4())
+        workspace = Tenant(name="Workspace")
+        sqlite_session.add(workspace)
+        app_id, tenant_id, end_user_id = str(uuid4()), workspace.id, str(uuid4())
         config_id = str(uuid4())
         if missing != "app":
             sqlite_session.add(

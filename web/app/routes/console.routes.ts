@@ -100,6 +100,16 @@ export const consoleRoutes: RouteObject = {
           } satisfies RouteHandle,
         },
         {
+          path: 'workspaces',
+          lazy: {
+            Component: () =>
+              import('./console/system-manage-extend/workspaces/page').then((m) => m.default),
+          },
+          handle: {
+            title: routeTitle('extend', ($) => $['systemManage.menu.workspaces']),
+          } satisfies RouteHandle,
+        },
+        {
           path: 'quota-management',
           lazy: {
             Component: () =>

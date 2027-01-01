@@ -406,6 +406,9 @@
   "workspace.create.name": "Çalışma alanının adı",
   "workspace.create.namePlaceholder": "ör. Çalışma alanım",
   "workspace.create.nameRequired": "Bir çalışma alanı adı gir.",
+  "workspace.create.ownerEmail": "Sahibin e-postası (isteğe bağlı)",
+  "workspace.create.ownerHint": "Sahip olmak için boş bırakın. Çalışma alanı öder. Sahibin e-postası korumalı alan erişimini belirler.",
+  "workspace.create.ownerUnavailable": "Tek bir etkin hesaba bağlı e-postayı girin.",
   "workspace.create.title": "Çalışma alanı oluştur",
   "you": "Sen"
 }

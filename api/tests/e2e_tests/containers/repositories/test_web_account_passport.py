@@ -7,6 +7,7 @@ from uuid import uuid4
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from models.account import Tenant
 from models.enums import CustomizeTokenStrategy
 from models.model import App, AppMode, AppModelConfig, EndUser, Site
 from repositories.web_passport_repository import WebPassportRepository
@@ -14,8 +15,9 @@ from repositories.web_passport_repository import WebPassportRepository
 
 def test_concurrent_first_visits_create_one_account_mapping(db_session_with_containers: Session) -> None:
     session = db_session_with_containers
-    app = App(tenant_id=str(uuid4()), name="Consumer App", mode=AppMode.CHAT, enable_site=True, enable_api=False)
-    session.add(app)
+    tenant = Tenant(name="Consumer workspace")
+    app = App(tenant_id=tenant.id, name="Consumer App", mode=AppMode.CHAT, enable_site=True, enable_api=False)
+    session.add_all([tenant, app])
     session.flush()
     site = Site(
         app_id=app.id,

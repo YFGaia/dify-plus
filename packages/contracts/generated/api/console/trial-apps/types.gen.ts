@@ -156,6 +156,11 @@ export type SpeechToTextDisabledError = ErrorResponse & {
   status: 400
 }
 
+export type InsufficientBalanceCallFailedError = ErrorResponse & {
+  code: 'Insufficient balance, call failed.'
+  status: 403
+}
+
 export type TrialAppFeatureDisabledError = ErrorResponse & {
   code: 'trial_app_feature_disabled'
   status: 403
@@ -168,6 +173,11 @@ export type TrialAppLimitExceededError = ErrorResponse & {
 
 export type TrialAppNotAllowedError = ErrorResponse & {
   code: 'trial_app_not_allowed'
+  status: 403
+}
+
+export type WorkspaceBudgetExceededError = ErrorResponse & {
+  code: 'workspace_budget_exceeded'
   status: 403
 }
 
@@ -1854,9 +1864,11 @@ export type PostTrialAppsByAppIdAudioToTextErrors = {
     | SpeechToTextDisabledError
     | ErrorResponse
   403:
+    | InsufficientBalanceCallFailedError
     | TrialAppFeatureDisabledError
     | TrialAppLimitExceededError
     | TrialAppNotAllowedError
+    | WorkspaceBudgetExceededError
     | ErrorResponse
   413: AudioTooLargeError | ErrorResponse
   415: UnsupportedAudioTypeError | ErrorResponse
@@ -2094,9 +2106,11 @@ export type GetTrialAppsByAppIdMessagesByMessageIdSuggestedQuestionsErrors = {
     | ErrorResponse
   403:
     | AppSuggestedQuestionsAfterAnswerDisabledError
+    | InsufficientBalanceCallFailedError
     | TrialAppFeatureDisabledError
     | TrialAppLimitExceededError
     | TrialAppNotAllowedError
+    | WorkspaceBudgetExceededError
     | ErrorResponse
   404: AgentVersionNotFoundError | ErrorResponse
   default: ErrorResponse
@@ -2218,9 +2232,11 @@ export type PostTrialAppsByAppIdTextToAudioErrors = {
     | ProviderQuotaExceededError
     | ErrorResponse
   403:
+    | InsufficientBalanceCallFailedError
     | TrialAppFeatureDisabledError
     | TrialAppLimitExceededError
     | TrialAppNotAllowedError
+    | WorkspaceBudgetExceededError
     | ErrorResponse
   default: ErrorResponse
 }

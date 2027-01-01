@@ -279,6 +279,12 @@ class TestInstalledAppCompletionCases:
                 "Dify Hosted OpenAI trial currently not support the GPT-4 model.",
             ),
             (InvokeError("Provider rejected input"), 400, "completion_request_error", "Provider rejected input"),
+            (
+                InvokeRateLimitError("Workspace monthly budget exceeded."),
+                429,
+                "rate_limit_error",
+                "Workspace monthly budget exceeded.",
+            ),
             (ValueError("Invalid runtime arguments"), 400, "invalid_param", "Invalid runtime arguments"),
             (AccountNotFoundError(), 401, "unauthorized", "Account no longer exists."),
             (

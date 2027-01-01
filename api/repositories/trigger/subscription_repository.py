@@ -18,6 +18,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from extensions.ext_redis import RedisClientWrapper
+from models.account import Tenant, TenantStatus
 from models.enums import AppTriggerStatus
 from models.provider_ids import TriggerProviderID
 from models.trigger import AppTrigger, TriggerSubscription, WorkflowPluginTrigger
@@ -170,10 +171,28 @@ class TriggerSubscriptionRepository(TriggerSubscriptionStore):
             )
             return self._snapshot(row) if row is not None else None
 
-    def get_by_endpoint(self, *, endpoint_id: str) -> TriggerSubscriptionSnapshot | None:
-        """Resolve a public endpoint capability, deriving its owner from the stored row."""
+    def get_for_execution(self, *, tenant_id: str, subscription_id: str) -> TriggerSubscriptionSnapshot | None:
+        """Do not release subscription credentials for a missing or archived workspace."""
         with self._session_factory() as session:
-            row = session.scalar(select(TriggerSubscription).where(TriggerSubscription.endpoint_id == endpoint_id))
+            row = session.scalar(
+                select(TriggerSubscription)
+                .join(Tenant, Tenant.id == TriggerSubscription.tenant_id)
+                .where(
+                    TriggerSubscription.tenant_id == tenant_id,
+                    TriggerSubscription.id == subscription_id,
+                    Tenant.status == TenantStatus.NORMAL,
+                )
+            )
+            return self._snapshot(row) if row is not None else None
+
+    def get_by_endpoint(self, *, endpoint_id: str) -> TriggerSubscriptionSnapshot | None:
+        """Resolve a public endpoint capability only for an active workspace."""
+        with self._session_factory() as session:
+            row = session.scalar(
+                select(TriggerSubscription)
+                .join(Tenant, Tenant.id == TriggerSubscription.tenant_id)
+                .where(TriggerSubscription.endpoint_id == endpoint_id, Tenant.status == TenantStatus.NORMAL)
+            )
             return self._snapshot(row) if row is not None else None
 
     def get_for_provider(

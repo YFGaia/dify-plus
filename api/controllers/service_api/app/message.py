@@ -349,6 +349,7 @@ class MessageSuggestedApi(Resource):
                 actor=MessageEndUser(end_user_id=context.end_user_id),
                 invoke_from="service-api",
                 message_id=message_id_str,
+                app_token_id=context.app_token_id,
             )
         except AppDefinitionUnavailableError:
             raise AppUnavailableError() from None

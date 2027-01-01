@@ -406,6 +406,9 @@
   "workspace.create.name": "Название рабочего пространства",
   "workspace.create.namePlaceholder": "Например: Моё рабочее пространство",
   "workspace.create.nameRequired": "Введите название рабочего пространства.",
+  "workspace.create.ownerEmail": "Почта владельца (необязательно)",
+  "workspace.create.ownerHint": "Оставьте поле пустым, чтобы стать владельцем. Платит рабочее пространство. Почта владельца определяет доступ к песочнице.",
+  "workspace.create.ownerUnavailable": "Введите адрес почты, связанный только с одной активной учётной записью.",
   "workspace.create.title": "Создать рабочее пространство",
   "you": "Ты"
 }

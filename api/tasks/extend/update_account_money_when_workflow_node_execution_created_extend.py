@@ -1,129 +1,107 @@
+"""Settle independent workflow model costs in the worker or an isolated broker outage fallback."""
+
 import json
 import logging
-from decimal import Decimal
 
 from celery import shared_task
-from sqlalchemy import func, insert
+from sqlalchemy.orm import Session, scoped_session
 
 from configs import dify_config
 from extensions.ext_database import db
-from graphon.enums import BuiltinNodeTypes  # graphon 外部化后 NodeType 为 type alias，枚举值在 BuiltinNodeTypes
-from models.account_money_extend import AccountMoneyExtend
-from models.api_token_money_extend import ApiTokenMessageJoinsExtend, ApiTokenMoneyExtend
+from graphon.enums import BuiltinNodeTypes
 from models.enums import CreatorUserRole
-from repositories.billing_receipt_repository_extend import claim_charge
+from repositories.billing_receipt_repository_extend import record_charge
+from services.app.usage_extend import model_usage_price, reported_tokens
+from services.knowledge_fs.knowledge_retrieval_v2.entities import KNOWLEDGE_RETRIEVAL_V2_NODE_TYPE
+from services.system_feature_service import SystemFeatureService
 
 logger = logging.getLogger(__name__)
 
 
-def _resolve_payer_id(created_by: str | None, created_by_role: str | None) -> str | None:
-    """Only a recorded Account is itself a payer. A historical EndUser mapping is not login evidence."""
-    return created_by if created_by_role == CreatorUserRole.ACCOUNT.value else None
+def can_bill_workflow_node(node_type: str | None, node_version: str | None) -> bool:
+    """Only leaf costs. Containers and tools can summarize their already billed children."""
+    if node_type == BuiltinNodeTypes.LLM:
+        return True
+    if not SystemFeatureService.supports_workspace_billing():
+        return False
+    return node_type in {BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL, KNOWLEDGE_RETRIEVAL_V2_NODE_TYPE} or (
+        node_type == BuiltinNodeTypes.AGENT and node_version == "2"
+    )
+
+
+def stage_workflow_charge(session: Session | scoped_session, payload: dict) -> bool:
+    """Return whether this delivery is settled. The caller owns commit and rollback."""
+    if not payload:
+        logger.warning("Empty workflow billing payload")
+        return False
+    node_type = payload.get("node_type")
+    if not can_bill_workflow_node(node_type, payload.get("node_version")):
+        return False
+    run_id = payload.get("workflow_run_id")
+    # Older tasks only carried the storage row ID.
+    execution_id = payload.get("node_execution_id") or payload.get("id")
+    if not execution_id:
+        logger.warning("Missing billing execution ID for workflow run %s", run_id)
+        return False
+
+    if node_type == BuiltinNodeTypes.LLM:
+        outputs = payload.get("outputs")
+        if isinstance(outputs, str):
+            outputs = json.loads(outputs) if outputs else {}
+        usage = outputs.get("usage") if isinstance(outputs, dict) else None
+    else:
+        # Agent structured output is user-defined. Only accept the adapter's own terminal usage.
+        usage = payload.get("llm_usage")
+    if not isinstance(usage, dict):
+        return False
+    workspace_billing = SystemFeatureService.supports_workspace_billing()
+    price = model_usage_price(
+        usage.get("total_price"),
+        usage.get("currency", "USD"),
+        reported_tokens(usage),
+        workspace_billing=workspace_billing,
+    )
+    if price is None:
+        return False
+
+    role = payload.get("created_by_role")
+    if role == CreatorUserRole.ACCOUNT:
+        personal_user = payload.get("created_by")
+    elif role == CreatorUserRole.END_USER:
+        personal_user = payload.get("payer_account_id")
+    else:
+        return False
+    if not workspace_billing and not personal_user:
+        return False
+    return record_charge(
+        session,
+        charge_key=f"workflow:{run_id or ''}:{execution_id}",
+        record_id=run_id,
+        workflow_run_id=run_id,
+        created_by_role=role,
+        app_id=payload.get("app_id"),
+        tenant_id=payload.get("tenant_id"),
+        invoke_from=payload.get("invoke_from"),
+        admitted_key_id=payload.get("app_token_id"),
+        payer_account_id=personal_user,
+        price_usd=price,
+        workspace_billing=workspace_billing,
+        initial_quota=dify_config.ACCOUNT_TOTAL_QUOTA,
+    )
 
 
 @shared_task(queue="extend_high", bind=True, max_retries=3)
 def update_account_money_when_workflow_node_execution_created_extend(self, workflow_node_execution_dict: dict):
-    """
-    计算工作流节点执行的费用并更新账户额度
-    仅接受已验证的付款账号或原账户执行人。跳过无归属、无执行标识或重复的费用。
-    凭证和额度在同一事务提交，失败时全部回滚后重试。
-    :param workflow_node_execution_dict: 工作流节点执行字典
-    """
-
-    if not workflow_node_execution_dict:
-        logger.warning("Empty workflow billing payload")
-        return
-
-    # 非大模型则跳过
-    if workflow_node_execution_dict.get("node_type") != BuiltinNodeTypes.LLM:
-        return
-
-    workflow_run_id = workflow_node_execution_dict.get("workflow_run_id")
-    # The storage row ID can be regenerated. Older tasks carried only that ID.
-    execution_id = workflow_node_execution_dict.get("node_execution_id") or workflow_node_execution_dict.get("id")
-    if not execution_id:
-        logger.warning("Missing billing execution ID for workflow run %s", workflow_run_id)
-        return
-
-    # 拿到费用 - 从 outputs 字段获取费用信息
-    outputs = workflow_node_execution_dict.get("outputs", {})
-
-    # 如果 outputs 是字符串，则解析 JSON；如果已经是字典，则直接使用
-    if isinstance(outputs, str):
-        outputs = json.loads(outputs) if outputs else {}
-    elif not isinstance(outputs, dict):
-        outputs = {}
-
-    usage = outputs.get("usage", {})
-    total_price = Decimal(str(usage.get("total_price", 0)))
-    currency = usage.get("currency", "USD")
-
-    if total_price <= 0:
-        return
-    price = total_price if currency == "USD" else total_price / Decimal(str(dify_config.RMB_TO_USD_RATE))
-
+    """Commit the receipt and counters together, rolling back before retrying a failed charge."""
+    payload = workflow_node_execution_dict
     try:
-        created_by = workflow_node_execution_dict.get("created_by")
-        created_by_role = workflow_node_execution_dict.get("created_by_role")
-
-        payer_id = _resolve_payer_id(created_by, created_by_role)
-        if created_by_role == CreatorUserRole.END_USER.value:
-            payer_id = workflow_node_execution_dict.get("payer_account_id")
-        if not payer_id:
-            return
-
-        if not claim_charge(
-            db.session,
-            charge_key=f"workflow:{workflow_run_id or ''}:{execution_id}",
-            payer_account_id=payer_id,
-            price_usd=price,
-        ):
+        if stage_workflow_charge(db.session, payload):
             db.session.commit()
-            logger.info("Already charged workflow run %s, node execution %s", workflow_run_id, execution_id)
-            return
-
-        # 使用原子更新，避免并发问题，并减少一次查询
-        # UPDATE ... SET used_quota = used_quota + price WHERE account_id = ?
-        rows_updated = (
-            db.session.query(AccountMoneyExtend)
-            .filter(AccountMoneyExtend.account_id == payer_id)
-            .update({"used_quota": AccountMoneyExtend.used_quota + price}, synchronize_session=False)
-        )
-
-        if rows_updated == 0:
-            # 记录不存在，创建新记录
-            db.session.execute(
-                insert(AccountMoneyExtend).values(
-                    account_id=payer_id, used_quota=price, total_quota=dify_config.ACCOUNT_TOTAL_QUOTA
-                )
-            )
-
-        # 扣掉密钥的钱
-        if workflow_run_id:
-            # 只查询需要的字段
-            api_token_id_result = (
-                db.session.query(ApiTokenMessageJoinsExtend.app_token_id)
-                .filter(ApiTokenMessageJoinsExtend.record_id == workflow_run_id)
-                .first()
-            )
-
-            if api_token_id_result and api_token_id_result.app_token_id:
-                app_token_id = api_token_id_result.app_token_id
-                db.session.query(ApiTokenMoneyExtend).filter(ApiTokenMoneyExtend.app_token_id == app_token_id).update(
-                    {
-                        "accumulated_quota": func.coalesce(ApiTokenMoneyExtend.accumulated_quota, 0) + price,
-                        "day_used_quota": func.coalesce(ApiTokenMoneyExtend.day_used_quota, 0) + price,
-                        "month_used_quota": func.coalesce(ApiTokenMoneyExtend.month_used_quota, 0) + price,
-                    },
-                    synchronize_session=False,
-                )
-
-        db.session.commit()
     except Exception as exc:
         db.session.rollback()
         logger.exception(
             "Failed to charge workflow run %s, node execution %s",
-            workflow_run_id,
-            execution_id,
+            payload.get("workflow_run_id"),
+            payload.get("node_execution_id") or payload.get("id"),
         )
         raise self.retry(exc=exc, countdown=60) from exc

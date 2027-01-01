@@ -471,6 +471,9 @@ source_modules =
     services.workspace.service
     services.workspace.provisioning_service
     services.workspace.contracts
+    services.workspace.credential_grants_extend
+    services.workspace.budget_extend
+    services.workspace.resources_extend
 forbidden_modules =
     configs
     controllers
@@ -489,6 +492,12 @@ name = Console workspace operations reach persistence through application servic
 type = forbidden
 source_modules =
     controllers.console.workspace.workspace
+    controllers.console.managed_workspace_credentials_extend
+    controllers.console.managed_workspace_budget_extend
+    controllers.console.managed_workspace_resources_extend
+    controllers.console.managed_workspace_exit_extend
+    controllers.console.managed_workspace_members_extend
+    controllers.console.managed_workspace_owner_extend
 forbidden_modules =
     extensions.ext_database
     models

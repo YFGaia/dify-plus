@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.workflow.nodes.trigger_schedule.entities import ScheduleConfig
 from core.workflow.nodes.trigger_schedule.exc import ScheduleNotFoundError
 from libs.datetime_utils import ensure_naive_utc
-from models.account import Account, TenantAccountJoin, TenantAccountRole
+from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
 from models.enums import AppTriggerStatus, AppTriggerType
 from models.trigger import AppTrigger, WorkflowSchedulePlan
 from repositories.resource_access_extend import app_is_restricted
@@ -91,7 +91,9 @@ class TriggerScheduleRepository:
 
     @contextmanager
     def claim_due(self, *, now: datetime, limit: int) -> Generator[ClaimedSchedules]:
-        """Hold SKIP LOCKED claims until next-run updates and broker publication finish.
+        """Claim due schedules only in normal workspaces, leaving archived plans unchanged.
+
+        Hold SKIP LOCKED claims until next-run updates and broker publication finish.
 
         Broker I/O intentionally remains inside this bounded transaction: releasing
         these locks first would let another poller publish the same due schedules.
@@ -103,6 +105,9 @@ class TriggerScheduleRepository:
                 select(WorkflowSchedulePlan)
                 .where(
                     WorkflowSchedulePlan.next_run_at <= ensure_naive_utc(now),
+                    select(Tenant.id)
+                    .where(Tenant.id == WorkflowSchedulePlan.tenant_id, Tenant.status == TenantStatus.NORMAL)
+                    .exists(),
                     select(AppTrigger.id)
                     .where(
                         AppTrigger.tenant_id == WorkflowSchedulePlan.tenant_id,
@@ -124,11 +129,15 @@ class TriggerScheduleRepository:
     def get_for_execution(self, schedule_id: str) -> ScheduleExecution:
         """Return a detached schedule and its tenant owner or admin account ID.
 
-        Hide restricted schedules before resolving an owner or reserving quota.
+        Recheck the workspace after queueing, before resolving an owner or reserving quota.
         Raise ScheduleNotFoundError or AccountNotFoundError when either is missing.
         """
         with self._session_factory() as session:
-            schedule = session.get(WorkflowSchedulePlan, schedule_id)
+            schedule = session.scalar(
+                select(WorkflowSchedulePlan)
+                .join(Tenant, Tenant.id == WorkflowSchedulePlan.tenant_id)
+                .where(WorkflowSchedulePlan.id == schedule_id, Tenant.status == TenantStatus.NORMAL)
+            )
             if schedule is None or app_is_restricted(session, tenant_id=schedule.tenant_id, app_id=schedule.app_id):
                 raise ScheduleNotFoundError(f"Schedule {schedule_id} not found")
             membership = session.scalar(

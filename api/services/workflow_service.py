@@ -118,6 +118,7 @@ from models.workflow import (
 from repositories.app.console_repository import require_console_app
 from repositories.app.studio_access_extend import check_studio_graph, lock_studio_write
 from repositories.resource_access_extend import app_access_filter
+from repositories.resource_execution_extend import execution_limit_error
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 from repositories.workflow.version_repository import (
@@ -1604,6 +1605,8 @@ class WorkflowService:
             raise ValueError("Workflow does not belong to the application")
 
         with Session(bind=db.engine, expire_on_commit=False) as session, session.begin():
+            if denial := execution_limit_error(session, app_model.tenant_id, account.id):
+                raise ValueError(denial)
             draft_var_srv = WorkflowDraftVariableService(session)
             draft_var_srv.prefill_conversation_variable_default_values(draft_workflow, user_id=account.id)
 

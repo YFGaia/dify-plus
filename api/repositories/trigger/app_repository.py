@@ -9,6 +9,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from machinery.context import RequestContext
+from models.account import Tenant, TenantStatus
 from models.enums import AppTriggerStatus, AppTriggerType
 from models.model import App, AppMode
 from models.trigger import AppTrigger, WorkflowWebhookTrigger
@@ -55,7 +56,10 @@ class SQLAlchemyAppTriggerRepository(AppTriggerStore):
     def get_webhook_context(self, *, webhook_id: str, debug: bool) -> WebhookContext | UnavailableWebhook:
         with self._session_factory() as session:
             webhook = session.scalar(
-                select(WorkflowWebhookTrigger).where(WorkflowWebhookTrigger.webhook_id == webhook_id).limit(1)
+                select(WorkflowWebhookTrigger)
+                .join(Tenant, Tenant.id == WorkflowWebhookTrigger.tenant_id)
+                .where(WorkflowWebhookTrigger.webhook_id == webhook_id, Tenant.status == TenantStatus.NORMAL)
+                .limit(1)
             )
             if webhook is None or app_is_restricted(session, tenant_id=webhook.tenant_id, app_id=webhook.app_id):
                 raise WebhookNotFoundError(f"Webhook not found: {webhook_id}")

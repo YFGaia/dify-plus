@@ -31,6 +31,7 @@ from libs.helper import RateLimiter, TokenManager
 from libs.workspace_permission import check_workspace_member_invite_permission
 from models.account import Account, AccountStatus
 from repositories.account.repository import SQLAlchemyAccountRepository
+from repositories.workspace.workspace_repository import read_local_workspace_permission
 from services.account.login_adapters import DeploymentConsoleAuthPolicyGateway
 from services.account_activation_service import (
     AccountActivationEligibility,
@@ -1022,9 +1023,18 @@ class RedisInvitationTokenStore(InvitationTokenStore):
 
 
 class DeploymentWorkspaceInvitePolicy(WorkspaceInvitePolicy):
+    def __init__(self, database_client: sessionmaker[Session]) -> None:
+        """Use the shared session factory to recheck local policy at invitation acceptance."""
+        self._database_client = database_client
+
     @override
     def ensure_allowed(self, workspace_id: str) -> None:
-        check_workspace_member_invite_permission(workspace_id)
+        """Deny acceptance when the workspace now disallows invitations, including links issued earlier."""
+        if SystemFeatureService.supports_managed_workspaces():
+            permission = read_local_workspace_permission(self._database_client, workspace_id)
+            check_workspace_member_invite_permission(workspace_id, local_allowed=permission.allow_member_invite)
+        else:
+            check_workspace_member_invite_permission(workspace_id)
 
 
 class BillingAccountActivationEligibility(AccountActivationEligibility):

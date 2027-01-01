@@ -102,6 +102,16 @@ export type SpeechToTextDisabledError = ErrorResponse & {
   status: 400
 }
 
+export type InsufficientBalanceCallFailedError = ErrorResponse & {
+  code: 'Insufficient balance, call failed.'
+  status: 403
+}
+
+export type WorkspaceBudgetExceededError = ErrorResponse & {
+  code: 'workspace_budget_exceeded'
+  status: 403
+}
+
 export type AudioTooLargeError = ErrorResponse & {
   code: 'audio_too_large'
   status: 413
@@ -1249,7 +1259,11 @@ export type PostInstalledAppsByInstalledAppIdAudioToTextErrors = {
     | ProviderQuotaExceededError
     | SpeechToTextDisabledError
     | ErrorResponse
-  403: AccessDeniedError | ErrorResponse
+  403:
+    | AccessDeniedError
+    | InsufficientBalanceCallFailedError
+    | WorkspaceBudgetExceededError
+    | ErrorResponse
   404: InstalledAppNotFoundError | ErrorResponse
   413: AudioTooLargeError | ErrorResponse
   415: UnsupportedAudioTypeError | ErrorResponse
@@ -1360,6 +1374,7 @@ export type PostInstalledAppsByInstalledAppIdCompletionMessagesErrors = {
     | ErrorResponse
   403: AccessDeniedError | ErrorResponse
   404: InstalledAppNotFoundError | ErrorResponse
+  429: RateLimitError | ErrorResponse
   503: WebAppAccessUnavailableError | ErrorResponse
   default: ErrorResponse
 }
@@ -1785,7 +1800,12 @@ export type GetInstalledAppsByInstalledAppIdMessagesByMessageIdMoreLikeThisError
     | ProviderNotInitializeError
     | ProviderQuotaExceededError
     | ErrorResponse
-  403: AccessDeniedError | AppMoreLikeThisDisabledError | ErrorResponse
+  403:
+    | AccessDeniedError
+    | AppMoreLikeThisDisabledError
+    | InsufficientBalanceCallFailedError
+    | WorkspaceBudgetExceededError
+    | ErrorResponse
   404: InstalledAppNotFoundError | MessageNotFoundError | ErrorResponse
   503: WebAppAccessUnavailableError | ErrorResponse
   default: ErrorResponse
@@ -1822,7 +1842,12 @@ export type GetInstalledAppsByInstalledAppIdMessagesByMessageIdSuggestedQuestion
     | ProviderNotInitializeError
     | ProviderQuotaExceededError
     | ErrorResponse
-  403: AccessDeniedError | AppSuggestedQuestionsAfterAnswerDisabledError | ErrorResponse
+  403:
+    | AccessDeniedError
+    | AppSuggestedQuestionsAfterAnswerDisabledError
+    | InsufficientBalanceCallFailedError
+    | WorkspaceBudgetExceededError
+    | ErrorResponse
   404: ConversationNotFoundError | InstalledAppNotFoundError | MessageNotFoundError | ErrorResponse
   503: WebAppAccessUnavailableError | ErrorResponse
   default: ErrorResponse
@@ -1994,7 +2019,11 @@ export type PostInstalledAppsByInstalledAppIdTextToAudioErrors = {
     | ProviderNotInitializeError
     | ProviderQuotaExceededError
     | ErrorResponse
-  403: AccessDeniedError | ErrorResponse
+  403:
+    | AccessDeniedError
+    | InsufficientBalanceCallFailedError
+    | WorkspaceBudgetExceededError
+    | ErrorResponse
   404: InstalledAppNotFoundError | ErrorResponse
   503: WebAppAccessUnavailableError | ErrorResponse
   default: ErrorResponse

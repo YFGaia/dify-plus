@@ -1454,8 +1454,11 @@ class AgentAppRunner:
     def _persist_message_usage(
         *, message_id: str, usage: LLMUsage | None, stopped: bool = False, payer_account_id: str | None = None
     ) -> None:
-        """Commit terminal usage, payer charge and confirmed cancellation under the message lock."""
-        if not stopped and (usage is None or (usage.total_tokens <= 0 and usage.total_price <= 0)):
+        """Commit terminal usage, billing and confirmed cancellation under the message lock."""
+        measured = usage is not None and (
+            usage.total_tokens > 0 or usage.prompt_tokens > 0 or usage.completion_tokens > 0 or usage.total_price > 0
+        )
+        if not stopped and not measured:
             return
         try:
             # A stopped consumer may have committed its stop intent/partial
@@ -1475,7 +1478,7 @@ class AgentAppRunner:
                 metadata = {}
             if stopped:
                 metadata["agent_stop_confirmed"] = True
-            if usage is not None and (usage.total_tokens > 0 or usage.total_price > 0):
+            if usage is not None and measured:
                 message.message_tokens = usage.prompt_tokens
                 message.message_unit_price = usage.prompt_unit_price
                 message.message_price_unit = usage.prompt_price_unit
@@ -1490,15 +1493,15 @@ class AgentAppRunner:
             message.message_metadata = json.dumps(metadata, ensure_ascii=False)
             # Only the new stop path writes an unbilled estimate. Older positive
             # messages may already have been charged before receipts existed.
-            if (
-                payer_account_id
-                and usage is not None
-                and usage.total_price > 0
-                and (not previous_price or metadata.get("agent_stop_requested") is True)
-            ):
+            if measured:
                 from events.event_handlers.update_account_money_when_messaeg_created_extend import charge_message
 
-                charge_message(db.session, message=message, payer_account_id=payer_account_id)
+                charge_message(
+                    db.session,
+                    message=message,
+                    payer_account_id=payer_account_id,
+                    allow_new=not previous_price or metadata.get("agent_stop_requested") is True,
+                )
             db.session.commit()
         except Exception:
             db.session.rollback()

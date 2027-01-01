@@ -8,7 +8,13 @@ import { InviteButton } from './invite-button'
 import { MembersHeaderCard } from './members-header-card'
 import { MembersTable } from './members-table'
 
-export function MembersPageSkeleton({ canManageMembers }: { canManageMembers: boolean }) {
+export function MembersPageSkeleton({
+  canManageMembers,
+  canInvite,
+}: {
+  canManageMembers: boolean
+  canInvite: boolean
+}) {
   const { t } = useTranslation(['navigation'])
   const currentWorkspace = useAtomValue(currentWorkspaceAtom)
   const isCurrentWorkspaceOwner = useAtomValue(isCurrentWorkspaceOwnerAtom)
@@ -30,7 +36,7 @@ export function MembersPageSkeleton({ canManageMembers }: { canManageMembers: bo
             <SkeletonText className="mt-1 w-20 system-xs-medium" />
           </div>
         </div>
-        {canManageMembers && <InviteButton disabled />}
+        {canInvite && <InviteButton disabled />}
       </MembersHeaderCard>
       <div
         role="region"

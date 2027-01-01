@@ -91,6 +91,7 @@ from models.execution_extra_content import HumanInputContent
 from models.model import AppMode
 from models.workflow import Workflow, WorkflowRun
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
+from services.app.usage_extend import ApplicationUsage
 from services.file_reference_parser import trusted_upload_file_ids
 
 logger = logging.getLogger(__name__)
@@ -371,6 +372,7 @@ class AdvancedChatAppGenerateTaskPipeline(GraphRuntimeStateSupport):
                 features_dict["text_to_speech"].get("voice"),
                 features_dict["text_to_speech"].get("language"),
                 get_credit_usage_app_type(self._application_generate_entity.app_config.app_mode),
+                usage=ApplicationUsage.for_autoplay(self._application_generate_entity),
             )
 
         try:

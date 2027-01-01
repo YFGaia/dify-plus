@@ -49,7 +49,7 @@ from services.file_adapters import build_file_service
 from services.file_grant_gateways import FILE_CONTENT_AUDIENCE, FileGrantFileGateway
 from services.file_grant_service import MAX_FILE_GRANT_REFS, FileGrantService
 from tests.helpers.unit.file_grant_test_utils import issue_file_grant
-from tests.helpers.unit.model_factories import make_app
+from tests.helpers.unit.model_factories import make_app, make_tenant
 
 CONTROLLER_MODULE = "controllers.files.appdeploy_files"
 
@@ -99,6 +99,8 @@ def granted_config(config_overrides: Callable[..., None]) -> None:
 @pytest.fixture
 def sqlite_db(sqlite_engine: Engine) -> Iterator[FileGrantService]:
     factory = sessionmaker(bind=sqlite_engine, expire_on_commit=False)
+    with factory.begin() as session:
+        session.add(make_tenant(tenant_id=TENANT_ID))
     service = _build_file_grant_service(
         files=build_file_service(session_factory=factory),
         repository=FileGrantRepository(session_factory=factory),

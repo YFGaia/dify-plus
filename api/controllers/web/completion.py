@@ -37,8 +37,7 @@ from controllers.web.error import (
     WebExecutionResourcesChangedHTTPError,
 )
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
-from controllers.web.error_extend import AccountNoMoneyErrorExtend
-from controllers.web.wraps import WebApiResource, require_generation_payer
+from controllers.web.wraps import WEB_GENERATION_ERRORS, WebApiResource, require_generation_payer
 from core.app.apps.agent_app.errors import AgentAppNotPublishedError
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.errors.error import (
@@ -135,9 +134,10 @@ register_response_schema_models(web_ns, GeneratedAppResponse, SimpleResultRespon
 @web_ns.route("/completion-messages")
 class CompletionApi(WebApiResource):
     @error_responses(
-        AccountNoMoneyErrorExtend,
+        *WEB_GENERATION_ERRORS,
         AppUnavailableError,
         CompletionRequestError,
+        InvokeRateLimitHttpError,
         NotCompletionAppError,
         ProviderModelCurrentlyNotSupportError,
         ProviderNotInitializeError,
@@ -197,6 +197,8 @@ class CompletionApi(WebApiResource):
             raise ProviderQuotaExceededError() from caught_error
         except ModelCurrentlyNotSupportError as caught_error:
             raise ProviderModelCurrentlyNotSupportError() from caught_error
+        except InvokeRateLimitError as ex:
+            raise InvokeRateLimitHttpError(ex.description or None) from ex
         except InvokeError as e:
             raise CompletionRequestError(e.description) from e
         except ValueError as e:
@@ -241,7 +243,7 @@ class CompletionStopApi(WebApiResource):
 @web_ns.route("/chat-messages")
 class ChatApi(WebApiResource):
     @error_responses(
-        AccountNoMoneyErrorExtend,
+        *WEB_GENERATION_ERRORS,
         ConnectionCheckUnavailableHTTPError,
         ConnectionConfigurationHTTPError,
         ConnectionLoginRequiredError,

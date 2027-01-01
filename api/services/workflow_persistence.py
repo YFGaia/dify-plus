@@ -16,6 +16,7 @@ from kombu.exceptions import OperationalError as BrokerOperationalError
 
 from configs import dify_config
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, UserFrom, WorkflowAppGenerateEntity
+from core.db.session_factory import session_factory
 from core.logging.context import IdentityContext, get_logging_context, use_logging_context, validate_request_id
 from core.tools.workflow_as_tool.repository import WorkflowToolSource
 from core.workflow.node_execution import WorkflowNodeExecution as DifyWorkflowNodeExecution
@@ -61,6 +62,8 @@ from graphon.enums import (
 from graphon.node_events import NodeRunResult
 from libs.datetime_utils import naive_utc_now, to_utc_timestamp
 from repositories.entities.workflow_execution import WorkflowExecution
+from services.app.usage_extend import model_usage_price, reported_tokens
+from services.system_feature_service import SystemFeatureService
 from services.workflow.inspector_events import (
     publish_node_changed as _inspector_publish_node_changed,
 )
@@ -69,6 +72,8 @@ from services.workflow.inspector_events import (
 )
 from services.workflow.persistence import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
 from tasks.extend.update_account_money_when_workflow_node_execution_created_extend import (
+    can_bill_workflow_node,
+    stage_workflow_charge,
     update_account_money_when_workflow_node_execution_created_extend,
 )
 
@@ -111,6 +116,7 @@ class WorkflowPersistenceLayer(Layer):
         self._workflow_execution: WorkflowExecution | None = None
         self._node_execution_cache: dict[str, WorkflowNodeExecution] = {}
         self._failed_billing_dispatches: set[str] = set()
+        self._unpriced_billing_dispatches: set[str] = set()
         self._node_run_indices: Mapping[str, int] = {}
         self._workflow_tool_layers: dict[tuple[str, str], WorkflowPersistenceLayer] = {}
 
@@ -403,14 +409,27 @@ class WorkflowPersistenceLayer(Layer):
             node_id=domain_execution.node_id,
             status="succeeded",
         )
-        # Restored successes can predate receipts. Only retry a failed handoff observed in this run.
-        if domain_execution.node_type == BuiltinNodeTypes.LLM and (
-            not already_succeeded or event.id in self._failed_billing_dispatches
+        # Restored successes can predate receipts. Only retry a failed handoff or missing price from this run.
+        if (
+            not already_succeeded
+            or event.id in self._failed_billing_dispatches
+            or event.id in self._unpriced_billing_dispatches
         ):
             self._dispatch_node_billing(event, domain_execution)
 
     def _dispatch_node_billing(self, event: NodeRunSucceededEvent, execution: WorkflowNodeExecution) -> None:
-        """Enqueue persisted LLM usage, retrying a transient handoff once. Log failures without failing the run."""
+        """Settle one leaf result. A failed handoff must not change workflow status."""
+        result = event.node_run_result
+        version = event.node_version
+        if execution.node_type == BuiltinNodeTypes.AGENT:
+            # Graphon terminal events may default to version 1. Only the v2 adapter
+            # emits a backend terminal record. Legacy agents expose a list of logs.
+            log = result.metadata.get(WorkflowNodeExecutionMetadataKey.AGENT_LOG)
+            backend = log.get("agent_backend") if isinstance(log, Mapping) else None
+            if isinstance(backend, Mapping) and backend.get("status") == "succeeded" and backend.get("run_id"):
+                version = "2"
+        if not can_bill_workflow_node(execution.node_type, version):
+            return
         # 二开部分Begin - the engine actor and the admitted payer are distinct for EndUser calls.
         entity = self._application_generate_entity
         if self._user_from == UserFrom.ACCOUNT:
@@ -421,41 +440,71 @@ class WorkflowPersistenceLayer(Layer):
             payer = entity.extras.get("payer_account_id")
         else:
             return
-        if not payer:
+        workspace_billing = SystemFeatureService.supports_workspace_billing()
+        if not payer and not workspace_billing:
             return
 
-        result = event.node_run_result
-        usage = result.outputs.get("usage")
-        if isinstance(usage, Mapping) and usage.get("total_price"):
-            total_price, currency = usage["total_price"], usage.get("currency", "USD")
-        elif result.llm_usage is not None and result.llm_usage.total_price:
+        usage = result.outputs.get("usage") if execution.node_type == BuiltinNodeTypes.LLM else None
+        usage = usage if isinstance(usage, Mapping) else {}
+        tokens = reported_tokens(usage) or (reported_tokens(result.llm_usage) if result.llm_usage is not None else 0)
+        total_price = usage.get("total_price")
+        currency = usage.get("currency", "USD")
+        price = model_usage_price(total_price, currency, tokens, workspace_billing=workspace_billing)
+        if not price and result.llm_usage is not None and result.llm_usage.total_price:
             total_price, currency = result.llm_usage.total_price, result.llm_usage.currency
-        else:
+            price = model_usage_price(total_price, currency, tokens, workspace_billing=workspace_billing)
+        if price is None or (not price and event.id in self._unpriced_billing_dispatches):
             return
         run_id = self._get_workflow_execution().id_
         payload = {
             "id": execution.id,
             "node_execution_id": event.id,
             "node_type": execution.node_type,
+            "node_version": version,
             "workflow_run_id": run_id,
             "app_id": entity.app_config.app_id,
             "tenant_id": entity.app_config.tenant_id,
             "created_by": entity.user_id,
             "created_by_role": role.value,
             "payer_account_id": payer,
-            "outputs": {"usage": {"total_price": str(total_price), "currency": currency}},
+            "invoke_from": entity.invoke_from,
+            "app_token_id": entity.extras.get("app_token_id"),
         }
+        model_usage = {"total_price": str(total_price or 0), "currency": currency}
+        if workspace_billing and tokens:
+            model_usage["total_tokens"] = tokens
+        if execution.node_type == BuiltinNodeTypes.LLM:
+            payload["outputs"] = {"usage": model_usage}
+        else:
+            payload["llm_usage"] = model_usage
         try:
-            try:
-                update_account_money_when_workflow_node_execution_created_extend.delay(payload)
-            except (BrokerOperationalError, OSError):
-                # The broker may have received the first attempt. Both deliveries share one charge key.
-                update_account_money_when_workflow_node_execution_created_extend.delay(payload)
+            self._deliver_node_billing(payload)
             self._failed_billing_dispatches.discard(event.id)
+            if price:
+                self._unpriced_billing_dispatches.discard(event.id)
+            else:
+                # A later success may provide a missing price. Restored runs are never backfilled.
+                self._unpriced_billing_dispatches.add(event.id)
         except Exception:
             self._failed_billing_dispatches.add(event.id)
             logger.exception("Failed to enqueue billing for workflow run %s, node execution %s", run_id, event.id)
         # 二开部分End
+
+    @staticmethod
+    def _deliver_node_billing(payload: dict[str, Any]) -> None:
+        for attempt in range(2):
+            try:
+                update_account_money_when_workflow_node_execution_created_extend.delay(payload)
+                return
+            except (BrokerOperationalError, OSError):
+                if attempt == 1 and not SystemFeatureService.supports_workspace_billing():
+                    raise
+        # A lost acknowledgement can still deliver later. Use the same receipt key
+        # in a fresh transaction, independent of the workflow's own session.
+        logger.warning("Workflow billing broker unavailable, settling synchronously")
+        with session_factory.get_session_maker().begin() as session:
+            if not stage_workflow_charge(session, payload):
+                raise RuntimeError("Workflow billing fallback could not verify the charge")
 
     def _handle_node_failed(self, event: NodeRunFailedEvent) -> None:
         domain_execution = self._get_node_execution(event.id)

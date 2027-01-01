@@ -14,7 +14,7 @@ from core.logging.context import clear_request_context, get_identity_context, ge
 from extensions import ext_login
 from extensions.ext_application_services import ApplicationServices
 from extensions.ext_login import unauthorized_handler
-from models.account import TenantAccountRole
+from models.account import TenantAccountRole, TenantStatus
 from models.enums import EndUserType
 
 
@@ -108,9 +108,13 @@ def test_on_user_logged_in_logs_unsupported_user_type(caplog: pytest.LogCaptureF
 
 @pytest.mark.parametrize("token_transport", ["cookie", "header"])
 def test_console_path_without_blueprint_loads_account_from_valid_session(
-    sqlite_session: Session, config_overrides: Callable[..., None], token_transport: str
+    sqlite_session: Session,
+    config_overrides: Callable[..., None],
+    token_transport: str,
+    account_application_services: ApplicationServices,
 ) -> None:
     app = Flask(__name__)
+    ext_login.bind_account_loader(app, account_application_services.accounts.identity.load_user)
     config_overrides(
         SECRET_KEY="console-path-auth-regression-test-key",
         ADMIN_API_KEY_ENABLE=False,
@@ -128,7 +132,7 @@ def test_console_path_without_blueprint_loads_account_from_valid_session(
         )
     )
     sqlite_session.commit()
-    token = ext_login.AccountService.get_account_jwt_token(account)
+    token = ext_login.PassportService().issue({"user_id": account.id})
     headers = (
         {"Cookie": f"{COOKIE_NAME_ACCESS_TOKEN}={token}"}
         if token_transport == "cookie"
@@ -139,9 +143,14 @@ def test_console_path_without_blueprint_loads_account_from_valid_session(
         assert request.blueprint is None
         result = ext_login._load_user_from_request(request, sqlite_session)
 
-    assert result is account
+    assert isinstance(result, ext_login.Account)
+    assert result.id == account.id
     assert result.current_tenant_id == tenant.id
     assert result.current_role == TenantAccountRole.OWNER
+    tenant.status = TenantStatus.ARCHIVE
+    sqlite_session.commit()
+    with app.test_request_context("/console/api/test", headers=headers):
+        assert ext_login._load_user_from_request(request, sqlite_session) is None
 
 
 def test_console_path_without_blueprint_rejects_missing_token(
@@ -216,18 +225,22 @@ def test_admin_api_key_header_takes_precedence_over_console_cookie(
         COOKIE_DOMAIN="",
     )
 
-    with app.test_request_context(
-        "/console/api/test",
-        headers={
-            "Authorization": "Bearer admin-key",
-            "Cookie": f"{COOKIE_NAME_ACCESS_TOKEN}=console-session",
-            "X-WORKSPACE-ID": "workspace-id",
-        },
-    ):
+    headers = {
+        "Authorization": "Bearer admin-key",
+        "Cookie": f"{COOKIE_NAME_ACCESS_TOKEN}=console-session",
+        "X-WORKSPACE-ID": tenant.id,
+    }
+    with app.test_request_context("/console/api/test", headers=headers):
         result = ext_login._load_user_from_request(request, sqlite_session)
 
     assert result is account
     assert account.current_tenant is tenant
+
+    tenant.status = TenantStatus.ARCHIVE
+    sqlite_session.commit()
+    with app.test_request_context("/console/api/test", headers=headers):
+        with pytest.raises(Unauthorized, match="Invalid Authorization token"):
+            ext_login._load_user_from_request(request, sqlite_session)
 
 
 @pytest.mark.parametrize("route", ["personal", "inherited", "workspace", "function", "missing"])

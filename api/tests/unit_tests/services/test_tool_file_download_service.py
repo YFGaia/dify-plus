@@ -15,6 +15,7 @@ from services.tool_file_download_service import (
     ToolFileDownloadNotFoundError,
     ToolFileDownloadService,
 )
+from tests.helpers.unit.model_factories import make_tenant
 
 
 @pytest.fixture
@@ -39,7 +40,7 @@ def tool_files(sqlite_session_factory: sessionmaker[Session], storage: Storage) 
             size=2,
         )
         file.id = "file-id"
-        session.add(file)
+        session.add_all([make_tenant(tenant_id=file.tenant_id), file])
     return ToolFileManager()
 
 

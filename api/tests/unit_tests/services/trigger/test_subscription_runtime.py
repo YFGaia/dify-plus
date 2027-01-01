@@ -14,6 +14,7 @@ from core.plugin.impl.trigger import PluginTriggerClient
 from core.workflow.nodes.trigger_plugin.entities import TriggerEventNodeData
 from extensions.ext_application_services import application_services
 from extensions.ext_storage import storage
+from models.account import Tenant, TenantStatus
 from repositories.credentials.query_repository import CredentialQueryRepository
 from repositories.trigger.subscription_repository import TriggerSubscriptionRepository
 from services.trigger.debug_events import PluginTriggerDebugEvent
@@ -102,6 +103,17 @@ def test_runtime_lookup_requires_matching_tenant_and_explicit_subscription(
     assert result is None
     assert daemon.requests == []
     assert all(not session.in_transaction() and not session.identity_map for session in harness.metadata.sessions)
+
+
+def test_archived_workspace_disables_endpoint_and_runtime_credentials(harness: _Harness, daemon: _Daemon) -> None:
+    subscription = _add_subscription(harness)
+    repository = TriggerSubscriptionRepository(session_factory=harness.session_factory)
+    assert repository.get_by_endpoint(endpoint_id=subscription.endpoint_id) is not None
+    with harness.session_factory.begin() as session:
+        session.get_one(Tenant, harness.tenant_id).status = TenantStatus.ARCHIVE
+    assert repository.get_by_endpoint(endpoint_id=subscription.endpoint_id) is None
+    assert _get(harness, harness.tenant_id, subscription.id) is None
+    assert daemon.requests == []
 
 
 def test_provider_failure_propagates_after_runtime_repository_transaction_closes(

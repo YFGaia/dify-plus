@@ -356,6 +356,7 @@ export const zAccountQuotaPayload = z.object({
  */
 export const zManagedWorkspacePayload = z.object({
   name: z.string().min(1).max(255),
+  owner_email: z.string().max(255).nullish(),
   request_id: z.string(),
 })
 
@@ -364,6 +365,109 @@ export const zManagedWorkspacePayload = z.object({
  */
 export const zManagedWorkspaceResponse = z.object({
   workspace_id: z.string(),
+})
+
+/**
+ * ManagedWorkspaceOwnerUnavailableError
+ *
+ * Enter the email of a single active owner account.
+ */
+export const zManagedWorkspaceOwnerUnavailableError = zErrorResponse.and(
+  z.object({
+    code: z.literal('managed_workspace_owner_unavailable'),
+    status: z.literal(422),
+  }),
+)
+
+/**
+ * ManagedWorkspaceStatusConflictError
+ *
+ * The workspace status changed. Reload the workspace and try again.
+ */
+export const zManagedWorkspaceStatusConflictError = zErrorResponse.and(
+  z.object({
+    code: z.literal('managed_workspace_status_conflict'),
+    status: z.literal(409),
+  }),
+)
+
+/**
+ * WorkspaceBudgetPayload
+ */
+export const zWorkspaceBudgetPayload = z.object({
+  expected_limit_usd: z
+    .string()
+    .regex(/^(0|[1-9][0-9]{0,8})(\.[0-9]{1,7})?$/)
+    .nullable(),
+  monthly_limit_usd: z
+    .string()
+    .regex(/^(0|[1-9][0-9]{0,8})(\.[0-9]{1,7})?$/)
+    .nullable(),
+})
+
+/**
+ * WorkspaceBudgetConflictError
+ *
+ * Workspace status or budget changed. Reload and try again.
+ */
+export const zWorkspaceBudgetConflictError = zErrorResponse.and(
+  z.object({
+    code: z.literal('workspace_budget_conflict'),
+    status: z.literal(409),
+  }),
+)
+
+/**
+ * WorkspaceCredentialConflictError
+ *
+ * The credential or assignment changed. Reload and try again.
+ */
+export const zWorkspaceCredentialConflictError = zErrorResponse.and(
+  z.object({
+    code: z.literal('workspace_credential_conflict'),
+    status: z.literal(409),
+  }),
+)
+
+/**
+ * ManagedWorkspaceImpactResponse
+ */
+export const zManagedWorkspaceImpactResponse = z.object({
+  api_key_count: z.int(),
+  app_count: z.int(),
+  scheduled_trigger_count: z.int(),
+})
+
+/**
+ * LimitExceededError
+ *
+ * Unable to create account because the licensed seats limit was exceeded
+ */
+export const zLimitExceededError = zErrorResponse.and(
+  z.object({
+    code: z.literal('limit_exceeded'),
+    status: z.literal(400),
+  }),
+)
+
+/**
+ * WorkspacePluginPolicyConflictError
+ *
+ * Workspace status or plugin installation policy changed. Reload and try again.
+ */
+export const zWorkspacePluginPolicyConflictError = zErrorResponse.and(
+  z.object({
+    code: z.literal('workspace_plugin_policy_conflict'),
+    status: z.literal(409),
+  }),
+)
+
+/**
+ * ManagedWorkspaceOwnerTransferPayload
+ */
+export const zManagedWorkspaceOwnerTransferPayload = z.object({
+  expected_owner_id: z.uuid(),
+  new_owner_id: z.uuid(),
 })
 
 /**
@@ -544,6 +648,345 @@ export const zAccountQuotaListResponse = z.object({
   page: z.int(),
   page_size: z.int(),
   total: z.int(),
+})
+
+/**
+ * ManagedWorkspaceStatus
+ */
+export const zManagedWorkspaceStatus = z.enum(['archive', 'normal'])
+
+/**
+ * ManagedWorkspaceUpdatePayload
+ */
+export const zManagedWorkspaceUpdatePayload = z.object({
+  allow_member_invite: z.boolean().nullish(),
+  allow_owner_transfer: z.boolean().nullish(),
+  expected_status: zManagedWorkspaceStatus.nullish(),
+  name: z.string().min(1).max(255).nullish(),
+  status: zManagedWorkspaceStatus.nullish(),
+})
+
+/**
+ * WorkspaceAppSpendResponse
+ */
+export const zWorkspaceAppSpendResponse = z.object({
+  app_id: z.string(),
+  app_name: z.string().nullable(),
+  charge_count: z.int(),
+  used_usd: z.string(),
+})
+
+/**
+ * WorkspaceBudgetResponse
+ */
+export const zWorkspaceBudgetResponse = z.object({
+  apps: z.array(zWorkspaceAppSpendResponse),
+  charge_count: z.int(),
+  current_month: z.boolean(),
+  key_usage_usd: z.string(),
+  month: z.string(),
+  monthly_limit_usd: z.string().nullable(),
+  personal_usage_usd: z.string(),
+  remaining_usd: z.string().nullable(),
+  timezone: z.string(),
+  unpriced_audio_count: z.int(),
+  unpriced_model_count: z.int(),
+  used_usd: z.string(),
+  workspace_id: z.string(),
+})
+
+/**
+ * WorkspaceCredentialGrantKind
+ */
+export const zWorkspaceCredentialGrantKind = z.enum(['model', 'provider', 'tool'])
+
+/**
+ * WorkspaceGrantPayload
+ */
+export const zWorkspaceGrantPayload = z.object({
+  credential_id: z.uuid(),
+  kind: zWorkspaceCredentialGrantKind,
+})
+
+/**
+ * WorkspaceCredentialChoiceResponse
+ */
+export const zWorkspaceCredentialChoiceResponse = z.object({
+  available: z.boolean(),
+  credential_id: z.string(),
+  grant_id: z.string().nullable(),
+  kind: zWorkspaceCredentialGrantKind,
+  model: z.string().nullable(),
+  name: z.string(),
+  provider: z.string(),
+})
+
+/**
+ * WorkspaceGrantDirectoryResponse
+ */
+export const zWorkspaceGrantDirectoryResponse = z.object({
+  can_grant: z.boolean(),
+  credentials: z.array(zWorkspaceCredentialChoiceResponse),
+  source_workspace_id: z.string(),
+  workspace_id: z.string(),
+})
+
+/**
+ * WorkspaceExitManualCheck
+ */
+export const zWorkspaceExitManualCheck = z.enum([
+  'backups',
+  'billing',
+  'credentials',
+  'identity_bindings',
+  'running_tasks',
+  'shared_resources',
+  'storage',
+])
+
+/**
+ * ManagedWorkspaceExitPayload
+ */
+export const zManagedWorkspaceExitPayload = z.object({
+  checks: z.array(zWorkspaceExitManualCheck).max(7),
+  confirm_workspace_id: z.uuid(),
+  review_version: z.string().regex(/^[0-9a-f]{64}$/),
+})
+
+/**
+ * WorkspaceExitBlocker
+ */
+export const zWorkspaceExitBlocker = z.enum([
+  'initial_workspace',
+  'not_archived',
+  'unfinished_workflows',
+])
+
+/**
+ * WorkspaceRecoveryCheck
+ */
+export const zWorkspaceRecoveryCheck = z.enum([
+  'billing',
+  'credentials',
+  'owner_access',
+  'resources',
+  'scheduled_tasks',
+])
+
+/**
+ * ManagedWorkspaceRecoveryPayload
+ */
+export const zManagedWorkspaceRecoveryPayload = z.object({
+  checks: z.array(zWorkspaceRecoveryCheck).max(5),
+  confirm_workspace_id: z.uuid(),
+  review_version: z.string().regex(/^[0-9a-f]{64}$/),
+})
+
+/**
+ * ManagedMemberRole
+ */
+export const zManagedMemberRole = z.enum(['admin', 'dataset_operator', 'editor', 'normal'])
+
+/**
+ * ManagedMemberPayload
+ */
+export const zManagedMemberPayload = z.object({
+  email: z.string(),
+  role: zManagedMemberRole,
+})
+
+/**
+ * ManagedMemberResponse
+ */
+export const zManagedMemberResponse = z.object({
+  email: z.string(),
+  id: z.string(),
+  name: z.string(),
+  role: z.string(),
+  status: z.string(),
+})
+
+/**
+ * ManagedMemberPageResponse
+ */
+export const zManagedMemberPageResponse = z.object({
+  assignable_roles: z.array(zManagedMemberRole),
+  data: z.array(zManagedMemberResponse),
+  has_more: z.boolean(),
+  limit: z.int(),
+  page: z.int(),
+  total: z.int(),
+})
+
+/**
+ * TenantPluginInstallPermission
+ */
+export const zTenantPluginInstallPermission = z.enum(['admins', 'everyone', 'noone'])
+
+/**
+ * WorkspaceResourcesResponse
+ */
+export const zWorkspaceResourcesResponse = z.object({
+  can_edit: z.boolean(),
+  file_bytes: z.int(),
+  file_count: z.int(),
+  install_permission: zTenantPluginInstallPermission,
+  model_credentials: z.int(),
+  plugin_allowlist: z.array(z.string()).nullable(),
+  provider_credentials: z.int(),
+  tool_credentials: z.int(),
+  workspace_id: z.string(),
+})
+
+/**
+ * WorkspaceResourcesPayload
+ */
+export const zWorkspaceResourcesPayload = z.object({
+  expected_install_permission: zTenantPluginInstallPermission,
+  expected_plugin_allowlist: z
+    .array(
+      z
+        .string()
+        .max(255)
+        .regex(/^[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/),
+    )
+    .max(500)
+    .nullish(),
+  install_permission: zTenantPluginInstallPermission,
+  plugin_allowlist: z
+    .array(
+      z
+        .string()
+        .max(255)
+        .regex(/^[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/),
+    )
+    .max(500)
+    .nullish(),
+})
+
+/**
+ * ManagedWorkspaceOwnerResponse
+ */
+export const zManagedWorkspaceOwnerResponse = z.object({
+  email: z.string(),
+  id: z.string(),
+  name: z.string(),
+})
+
+/**
+ * ManagedWorkspaceItemResponse
+ */
+export const zManagedWorkspaceItemResponse = z.object({
+  allow_member_invite: z.boolean(),
+  allow_owner_transfer: z.boolean(),
+  created_at: z.int(),
+  id: z.string(),
+  is_exited: z.boolean(),
+  is_initial: z.boolean(),
+  member_count: z.int(),
+  name: z.string(),
+  owner: zManagedWorkspaceOwnerResponse.nullable(),
+  status: zManagedWorkspaceStatus,
+})
+
+/**
+ * ManagedWorkspaceListResponse
+ */
+export const zManagedWorkspaceListResponse = z.object({
+  data: z.array(zManagedWorkspaceItemResponse),
+  has_more: z.boolean(),
+  limit: z.int(),
+  page: z.int(),
+  total: z.int(),
+})
+
+/**
+ * ManagedWorkspaceAction
+ */
+export const zManagedWorkspaceAction = z.enum([
+  'managed_workspace.add_member',
+  'managed_workspace.archive',
+  'managed_workspace.create',
+  'managed_workspace.exit',
+  'managed_workspace.grant_credential',
+  'managed_workspace.recover',
+  'managed_workspace.rename',
+  'managed_workspace.restore',
+  'managed_workspace.revoke_credential',
+  'managed_workspace.transfer_owner',
+  'managed_workspace.update_budget',
+  'managed_workspace.update_permissions',
+  'managed_workspace.update_plugin_installation',
+])
+
+/**
+ * ManagedWorkspaceAuditEventResponse
+ */
+export const zManagedWorkspaceAuditEventResponse = z.object({
+  action: zManagedWorkspaceAction,
+  created_at: z.int(),
+  id: z.string(),
+  operator_id: z.string(),
+  operator_name: z.string().nullable(),
+})
+
+/**
+ * ManagedWorkspaceAuditResponse
+ */
+export const zManagedWorkspaceAuditResponse = z.object({
+  data: z.array(zManagedWorkspaceAuditEventResponse),
+  has_more: z.boolean(),
+  limit: z.int(),
+  page: z.int(),
+  total: z.int(),
+})
+
+/**
+ * ManagedWorkspaceExitBaselineResponse
+ */
+export const zManagedWorkspaceExitBaselineResponse = z.object({
+  agent_count: z.int(),
+  api_key_count: z.int(),
+  app_count: z.int(),
+  dataset_count: z.int(),
+  knowledge_fs_count: z.int(),
+  member_count: z.int(),
+  scheduled_trigger_count: z.int(),
+  unfinished_workflow_count: z.int(),
+})
+
+/**
+ * ManagedWorkspaceExitRecordResponse
+ */
+export const zManagedWorkspaceExitRecordResponse = z.object({
+  baseline: zManagedWorkspaceExitBaselineResponse,
+  exited_at: z.iso.datetime(),
+  manual_checks: z.array(zWorkspaceExitManualCheck),
+  recovery_checks: z.array(zWorkspaceRecoveryCheck),
+  restored_at: z.iso.datetime().nullable(),
+  revoked_grant_count: z.int(),
+})
+
+/**
+ * ManagedWorkspaceExitReviewResponse
+ */
+export const zManagedWorkspaceExitReviewResponse = z.object({
+  agent_count: z.int(),
+  api_key_count: z.int(),
+  app_count: z.int(),
+  blockers: z.array(zWorkspaceExitBlocker),
+  dataset_count: z.int(),
+  exit_record: zManagedWorkspaceExitRecordResponse.nullable(),
+  is_initial: z.boolean(),
+  knowledge_fs_count: z.int(),
+  manual_checks: z.array(zWorkspaceExitManualCheck),
+  member_count: z.int(),
+  recovery_checks: z.array(zWorkspaceRecoveryCheck),
+  review_version: z.string(),
+  scheduled_trigger_count: z.int(),
+  status: zManagedWorkspaceStatus,
+  unfinished_workflow_count: z.int(),
+  workspace_id: z.string(),
 })
 
 /**
@@ -1097,9 +1540,231 @@ export const zPostSystemManageExtendQuotaManagementSetBody = zAccountQuotaPayloa
  */
 export const zPostSystemManageExtendQuotaManagementSetResponse = zSimpleResultResponse
 
+export const zGetSystemManageExtendWorkspacesQuery = z.object({
+  keyword: z.string().max(255).optional().default(''),
+  limit: z.int().gte(1).lte(100).optional().default(20),
+  page: z.int().gte(1).lte(99999).optional().default(1),
+})
+
+/**
+ * Managed workspaces
+ */
+export const zGetSystemManageExtendWorkspacesResponse = zManagedWorkspaceListResponse
+
 export const zPostSystemManageExtendWorkspacesBody = zManagedWorkspacePayload
 
 /**
  * Workspace created
  */
 export const zPostSystemManageExtendWorkspacesResponse = zManagedWorkspaceResponse
+
+export const zPatchSystemManageExtendWorkspacesByWorkspaceIdBody = zManagedWorkspaceUpdatePayload
+
+export const zPatchSystemManageExtendWorkspacesByWorkspaceIdPath = z.object({
+  workspace_id: z.uuid(),
+})
+
+/**
+ * Workspace updated
+ */
+export const zPatchSystemManageExtendWorkspacesByWorkspaceIdResponse = zSimpleResultResponse
+
+export const zGetSystemManageExtendWorkspacesByWorkspaceIdAuditLogsPath = z.object({
+  workspace_id: z.uuid(),
+})
+
+export const zGetSystemManageExtendWorkspacesByWorkspaceIdAuditLogsQuery = z.object({
+  action: z
+    .enum([
+      'managed_workspace.add_member',
+      'managed_workspace.archive',
+      'managed_workspace.create',
+      'managed_workspace.exit',
+      'managed_workspace.grant_credential',
+      'managed_workspace.recover',
+      'managed_workspace.rename',
+      'managed_workspace.restore',
+      'managed_workspace.revoke_credential',
+      'managed_workspace.transfer_owner',
+      'managed_workspace.update_budget',
+      'managed_workspace.update_permissions',
+      'managed_workspace.update_plugin_installation',
+    ])
+    .optional(),
+  end_at: z.int().gte(0).lte(253402300799).optional(),
+  limit: z.int().gte(1).lte(100).optional().default(20),
+  operator: z.string().max(255).optional().default(''),
+  page: z.int().gte(1).lte(99999).optional().default(1),
+  start_at: z.int().gte(0).lte(253402300799).optional(),
+})
+
+/**
+ * Workspace administration events
+ */
+export const zGetSystemManageExtendWorkspacesByWorkspaceIdAuditLogsResponse =
+  zManagedWorkspaceAuditResponse
+
+export const zGetSystemManageExtendWorkspacesByWorkspaceIdBudgetPath = z.object({
+  workspace_id: z.uuid(),
+})
+
+export const zGetSystemManageExtendWorkspacesByWorkspaceIdBudgetQuery = z.object({
+  month: z
+    .string()
+    .regex(/^[1-8][0-9]{3}-(0[1-9]|1[0-2])$/)
+    .optional(),
+})
+
+/**
+ * Workspace spending
+ */
+export const zGetSystemManageExtendWorkspacesByWorkspaceIdBudgetResponse = zWorkspaceBudgetResponse
+
+export const zPutSystemManageExtendWorkspacesByWorkspaceIdBudgetBody = zWorkspaceBudgetPayload
+
+export const zPutSystemManageExtendWorkspacesByWorkspaceIdBudgetPath = z.object({
+  workspace_id: z.uuid(),
+})
+
+/**
+ * Workspace budget saved
+ */
+export const zPutSystemManageExtendWorkspacesByWorkspaceIdBudgetResponse = zSimpleResultResponse
+
+export const zGetSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsPath = z.object({
+  workspace_id: z.uuid(),
+})
+
+/**
+ * Workspace credential assignments
+ */
+export const zGetSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsResponse =
+  zWorkspaceGrantDirectoryResponse
+
+export const zPostSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsBody =
+  zWorkspaceGrantPayload
+
+export const zPostSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsPath = z.object({
+  workspace_id: z.uuid(),
+})
+
+/**
+ * Credential assigned
+ */
+export const zPostSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsResponse =
+  zSimpleResultResponse
+
+export const zDeleteSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsByGrantIdPath =
+  z.object({
+    grant_id: z.uuid(),
+    workspace_id: z.uuid(),
+  })
+
+/**
+ * Credential revoked
+ */
+export const zDeleteSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsByGrantIdResponse =
+  zSimpleResultResponse
+
+export const zPostSystemManageExtendWorkspacesByWorkspaceIdExitBody = zManagedWorkspaceExitPayload
+
+export const zPostSystemManageExtendWorkspacesByWorkspaceIdExitPath = z.object({
+  workspace_id: z.uuid(),
+})
+
+/**
+ * Workspace exit recorded
+ */
+export const zPostSystemManageExtendWorkspacesByWorkspaceIdExitResponse = zSimpleResultResponse
+
+export const zGetSystemManageExtendWorkspacesByWorkspaceIdExitReviewPath = z.object({
+  workspace_id: z.uuid(),
+})
+
+/**
+ * Exit review
+ */
+export const zGetSystemManageExtendWorkspacesByWorkspaceIdExitReviewResponse =
+  zManagedWorkspaceExitReviewResponse
+
+export const zGetSystemManageExtendWorkspacesByWorkspaceIdImpactPath = z.object({
+  workspace_id: z.uuid(),
+})
+
+/**
+ * Workspace impact counts
+ */
+export const zGetSystemManageExtendWorkspacesByWorkspaceIdImpactResponse =
+  zManagedWorkspaceImpactResponse
+
+export const zGetSystemManageExtendWorkspacesByWorkspaceIdMembersPath = z.object({
+  workspace_id: z.uuid(),
+})
+
+export const zGetSystemManageExtendWorkspacesByWorkspaceIdMembersQuery = z.object({
+  limit: z.int().gte(1).lte(100).optional().default(20),
+  page: z.int().gte(1).lte(99999).optional().default(1),
+})
+
+/**
+ * Local workspace members
+ */
+export const zGetSystemManageExtendWorkspacesByWorkspaceIdMembersResponse =
+  zManagedMemberPageResponse
+
+export const zPostSystemManageExtendWorkspacesByWorkspaceIdMembersBody = zManagedMemberPayload
+
+export const zPostSystemManageExtendWorkspacesByWorkspaceIdMembersPath = z.object({
+  workspace_id: z.uuid(),
+})
+
+/**
+ * Member added
+ */
+export const zPostSystemManageExtendWorkspacesByWorkspaceIdMembersResponse = zSimpleResultResponse
+
+export const zPostSystemManageExtendWorkspacesByWorkspaceIdRecoverBody =
+  zManagedWorkspaceRecoveryPayload
+
+export const zPostSystemManageExtendWorkspacesByWorkspaceIdRecoverPath = z.object({
+  workspace_id: z.uuid(),
+})
+
+/**
+ * Workspace recovered
+ */
+export const zPostSystemManageExtendWorkspacesByWorkspaceIdRecoverResponse = zSimpleResultResponse
+
+export const zGetSystemManageExtendWorkspacesByWorkspaceIdResourcesPath = z.object({
+  workspace_id: z.uuid(),
+})
+
+/**
+ * Workspace resources
+ */
+export const zGetSystemManageExtendWorkspacesByWorkspaceIdResourcesResponse =
+  zWorkspaceResourcesResponse
+
+export const zPutSystemManageExtendWorkspacesByWorkspaceIdResourcesBody = zWorkspaceResourcesPayload
+
+export const zPutSystemManageExtendWorkspacesByWorkspaceIdResourcesPath = z.object({
+  workspace_id: z.uuid(),
+})
+
+/**
+ * Plugin installation policy saved
+ */
+export const zPutSystemManageExtendWorkspacesByWorkspaceIdResourcesResponse = zSimpleResultResponse
+
+export const zPostSystemManageExtendWorkspacesByWorkspaceIdTransferOwnerBody =
+  zManagedWorkspaceOwnerTransferPayload
+
+export const zPostSystemManageExtendWorkspacesByWorkspaceIdTransferOwnerPath = z.object({
+  workspace_id: z.uuid(),
+})
+
+/**
+ * Ownership transferred
+ */
+export const zPostSystemManageExtendWorkspacesByWorkspaceIdTransferOwnerResponse =
+  zSimpleResultResponse

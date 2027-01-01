@@ -14,6 +14,7 @@ from controllers.service_api.app.error_extend import (
     ApiTokenDayNoMoneyErrorExtend,
     ApiTokenMonthNoMoneyErrorExtend,
 )
+from enums import DeploymentEdition
 from extensions.ext_application_services import ApplicationServices
 from models.account import TenantStatus
 from models.account_money_extend import AccountMoneyExtend
@@ -40,8 +41,10 @@ def identity(sqlite_session: Session, application_service_graph: ApplicationServ
     return record, credential, account.id, tenant, membership
 
 
-def test_quota_boundaries(identity, sqlite_session: Session) -> None:
+@pytest.mark.parametrize("edition", [DeploymentEdition.CLOUD, DeploymentEdition.COMMUNITY])
+def test_quota_boundaries(identity, sqlite_session: Session, config_overrides, edition: DeploymentEdition) -> None:
     """Exact caps reject, -1 disables only key limits, and cumulative usage never blocks a request."""
+    config_overrides(DEPLOYMENT_EDITION=edition)
     app, credential, account_id, _, _ = identity
     balance = AccountMoneyExtend(account_id=account_id, total_quota=1, used_quota=0)
     quota = ApiTokenMoneyExtend(
@@ -75,7 +78,7 @@ def test_quota_boundaries(identity, sqlite_session: Session) -> None:
             setattr(quota, f"{kind}_limit_quota", limit)
             setattr(quota, f"{kind}_used_quota", used)
         sqlite_session.commit()
-        if error:
+        if error and not (kind == "account" and edition == DeploymentEdition.COMMUNITY):
             with pytest.raises(error):
                 wraps.validate_token_quota_extend(app, credential)
         else:

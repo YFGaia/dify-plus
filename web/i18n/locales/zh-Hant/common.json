@@ -406,6 +406,9 @@
   "workspace.create.name": "工作空間名稱",
   "workspace.create.namePlaceholder": "例如：我的工作空間",
   "workspace.create.nameRequired": "請輸入工作空間名稱。",
+  "workspace.create.ownerEmail": "擁有者電子郵件（選填）",
+  "workspace.create.ownerHint": "留空則由你擔任擁有者。費用由空間負擔，沙箱權限取決於擁有者的電子郵件。",
+  "workspace.create.ownerUnavailable": "請輸入僅對應一個有效帳號的電子郵件。",
   "workspace.create.title": "建立工作空間",
   "you": "你"
 }

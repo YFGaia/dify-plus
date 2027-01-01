@@ -25,6 +25,7 @@ from models.account import (
     TenantPluginAutoUpgradeStrategy,
     TenantStatus,
 )
+from models.model import OperationLog
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.account_errors import AccountNotFoundError
@@ -755,6 +756,48 @@ def test_activation_prepare_failure_rolls_back_membership_and_first_creation_tim
         assert owner.first_workspace_created_at is None
         assert session.scalar(select(Tenant.id)) is None
         assert session.scalar(select(TenantAccountJoin.id)) is None
+
+
+def test_delegated_workspace_only_grants_the_named_active_account(
+    gateway: tuple[WorkspaceProvisioningService, Signal],
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    service, _ = gateway
+    with sqlite_session_factory.begin() as session:
+        admin = Account(name="Admin", email="admin@example.test")
+        owner = Account(name="Owner", email="Owner@example.test")
+        session.add_all(
+            [
+                admin,
+                owner,
+                Account(name="Inactive", email="inactive@example.test", status=AccountStatus.BANNED),
+                Account(name="First", email="duplicate@example.test"),
+                Account(name="Second", email="Duplicate@example.test"),
+            ]
+        )
+        admin_id, owner_id = admin.id, owner.id
+
+    workspace_id = str(uuid4())
+    for email in ("absent@example.test", "inactive@example.test", "duplicate@example.test"):
+        with pytest.raises(WorkspaceOwnerNotFoundError):
+            service.create_managed_workspace(
+                account_id=admin_id, name="Team", workspace_id=workspace_id, owner_email=email
+            )
+    service.create_managed_workspace(
+        account_id=admin_id, name="Team", workspace_id=workspace_id, owner_email="owner@example.test"
+    )
+    with pytest.raises(WorkspaceIDConflictError):
+        service.create_managed_workspace(account_id=admin_id, name="Replay", workspace_id=workspace_id)
+    with sqlite_session_factory() as session:
+        grant = session.scalars(select(TenantAccountJoin)).one()
+        audit = session.scalars(select(OperationLog)).one()
+        assert (audit.tenant_id, audit.account_id, audit.action) == (workspace_id, admin_id, "managed_workspace.create")
+        assert (grant.tenant_id, grant.account_id, grant.role, grant.current) == (
+            workspace_id,
+            owner_id,
+            TenantAccountRole.OWNER,
+            False,
+        )
 
 
 def test_managed_workspace_preserves_current_membership_and_rejects_replay(

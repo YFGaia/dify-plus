@@ -101,6 +101,10 @@ class _InvitationQuota:
             raise self.error
 
 
+_INVITEE_ID = "00000000-0000-4000-8000-000000000001"
+_WORKSPACE_ID = "00000000-0000-4000-8000-000000000002"
+
+
 def _invitation_gateway(
     session_factory: sessionmaker[Session], tokens: RedisInvitationTokenStore, quotas: _InvitationQuota
 ) -> tuple[adapters.AccountActivationConsoleAuthInvitationGateway, AccountActivationService]:
@@ -108,7 +112,7 @@ def _invitation_gateway(
     activation = AccountActivationService(
         tokens=tokens,
         accounts=accounts,
-        workspace_policy=DeploymentWorkspaceInvitePolicy(),
+        workspace_policy=DeploymentWorkspaceInvitePolicy(session_factory),
         eligibility=BillingAccountActivationEligibility(enabled=False),
         invitation_admission=quotas,
         capacity=_OpenCapacity(),
@@ -154,17 +158,17 @@ def test_invitation_gateway_restores_editor_membership_without_revoking_token(
 ) -> None:
     redis, commands = redis_transport
     payload = (
-        b'{"account_id":"account-1","email":"user@example.com","workspace_id":"workspace-1",'
-        b'"role":"editor","requires_setup":false}'
+        f'{{"account_id":"{_INVITEE_ID}","email":"user@example.com","workspace_id":"{_WORKSPACE_ID}",'.encode()
+        + b'"role":"editor","requires_setup":false}'
     )
     commands.side_effect = lambda command, key, *_args, **_kwargs: (
         None if command == "GET" and str(key).endswith(":state") else payload
     )
     with sqlite_session_factory.begin() as session:
         account = Account(name="User", email="user@example.com", status=AccountStatus.ACTIVE)
-        account.id = "account-1"
+        account.id = _INVITEE_ID
         tenant = Tenant(name="Workspace")
-        tenant.id = "workspace-1"
+        tenant.id = _WORKSPACE_ID
         session.add_all([account, tenant])
     tokens = RedisInvitationTokenStore(redis=redis)
     monkeypatch.setattr(
@@ -178,13 +182,13 @@ def test_invitation_gateway_restores_editor_membership_without_revoking_token(
     assert gateway.ensure_membership(account_id="different-account", email="user@example.com", token="token-1") is False
     with sqlite_session_factory() as session:
         assert session.scalar(select(TenantAccountJoin)) is None
-    assert gateway.ensure_membership(account_id="account-1", email="user@example.com", token="token-1") is True
+    assert gateway.ensure_membership(account_id=_INVITEE_ID, email="user@example.com", token="token-1") is True
 
     with sqlite_session_factory() as session:
-        persisted = session.get(Account, "account-1")
+        persisted = session.get(Account, _INVITEE_ID)
         membership = session.scalar(select(TenantAccountJoin))
         assert persisted is not None
-        assert persisted.id == "account-1"
+        assert persisted.id == _INVITEE_ID
         assert persisted.status == AccountStatus.ACTIVE
         assert persisted.name == "User"
         assert membership is not None
@@ -789,19 +793,19 @@ def _invited_world(
     commands.side_effect = RedisCommandEmulator()
     with sqlite_session_factory.begin() as session:
         account = Account(name="invitee", email="invitee@example.com", status=status)
-        account.id = "account-1"
+        account.id = _INVITEE_ID
         if password:
             account.password = "hash"
             account.password_salt = "salt"
         workspace = Tenant(name="Workspace")
-        workspace.id = "workspace-1"
+        workspace.id = _WORKSPACE_ID
         session.add_all([account, workspace])
     tokens = RedisInvitationTokenStore(redis=redis)
     token = tokens.create(
         InvitationToken(
-            account_id="account-1",
+            account_id=_INVITEE_ID,
             email="invitee@example.com",
-            workspace_id="workspace-1",
+            workspace_id=_WORKSPACE_ID,
             role="editor",
             requires_setup=status == AccountStatus.PENDING,
         )
@@ -867,7 +871,7 @@ def test_sign_in_with_invitation_issues_a_session_and_joins_only_on_acceptance(
             )
         )
 
-    assert dependencies.sessions.issued == ["account-1"]
+    assert dependencies.sessions.issued == [_INVITEE_ID]
     assert dependencies.workspaces_provisioning.account_ids == []
     assert _memberships(sqlite_session_factory) == []
 
@@ -878,12 +882,12 @@ def test_sign_in_with_invitation_issues_a_session_and_joins_only_on_acceptance(
             interface_language="en-US" if status == AccountStatus.PENDING else None,
             timezone="UTC" if status == AccountStatus.PENDING else None,
         ),
-        authenticated_account_id="account-1",
+        authenticated_account_id=_INVITEE_ID,
     )
 
-    assert _memberships(sqlite_session_factory) == [("workspace-1", TenantAccountRole.EDITOR, True)]
+    assert _memberships(sqlite_session_factory) == [(_WORKSPACE_ID, TenantAccountRole.EDITOR, True)]
     with sqlite_session_factory() as session:
-        account = session.get(Account, "account-1")
+        account = session.get(Account, _INVITEE_ID)
         assert account is not None
         assert account.status == AccountStatus.ACTIVE
         assert account.initialized_at is not None
@@ -951,7 +955,7 @@ def test_cloud_password_login_recovers_uninitialized_account_already_in_workspac
         status=AccountStatus.UNINITIALIZED,
     )
     with sqlite_session_factory.begin() as session:
-        session.add(TenantAccountJoin(tenant_id="workspace-1", account_id="account-1", role=TenantAccountRole.NORMAL))
+        session.add(TenantAccountJoin(tenant_id=_WORKSPACE_ID, account_id=_INVITEE_ID, role=TenantAccountRole.NORMAL))
 
     result = dependencies.service(defer_workspace_creation=True).login_with_password(
         PasswordLoginCommand(
@@ -966,7 +970,7 @@ def test_cloud_password_login_recovers_uninitialized_account_already_in_workspac
     assert result.tokens is not None
     assert dependencies.workspaces_provisioning.account_ids == []
     with sqlite_session_factory() as session:
-        account = session.get(Account, "account-1")
+        account = session.get(Account, _INVITEE_ID)
         assert account is not None
         assert account.status == AccountStatus.ACTIVE
         assert account.initialized_at is not None

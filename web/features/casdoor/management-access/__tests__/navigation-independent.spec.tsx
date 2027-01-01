@@ -2,11 +2,12 @@ import { QueryClient } from '@tanstack/react-query'
 import { act, render as renderWithoutRouter, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import SystemManageLayout from '@/app/routes/console/system-manage-extend/layout'
 import SystemManageNavExtend from '@/app/components/main-nav/components/system-manage-nav-extend'
+import SystemManageLayout from '@/app/routes/console/system-manage-extend/layout'
 import { consoleQuery } from '@/service/console'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import { seedCurrentWorkspaceQuery } from '@/test/console/current-workspace'
+import { seedSystemFeatures } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 
@@ -49,6 +50,7 @@ beforeEach(() => {
 function mount(
   client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } }),
 ) {
+  seedSystemFeatures(client)
   seedCurrentWorkspaceQuery(client, { id: initialWorkspace, role: 'owner' })
   seedAccountProfileQuery(client, { id: accountId })
   const render = createRouterTestRenderer(

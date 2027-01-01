@@ -64,6 +64,7 @@ from repositories.entities.workflow_pause import WorkflowPauseEntity
 from services.app_generate_service import AppGenerateService
 from services.workflow_event_snapshot_service import _build_paused_snapshot_events
 from tests.helpers.unit.config_override import apply_config_overrides
+from tests.helpers.unit.model_factories import make_tenant
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 """Dedicated tests for HITL behavior exposed through the Service API."""
@@ -498,6 +499,8 @@ class TestHitlServiceApi:
         user = _hitl_service_api_end_user(user_id="user-id", app_id="app-id", tenant_id="tenant-id")
 
         with sqlite_session_maker() as session:
+            session.add_all([make_tenant(tenant_id=app_model.tenant_id), app_model])
+            session.commit()
             result = AppGenerateService(knowledge_retrieval=make_knowledge_retriever()).generate(
                 session=session,
                 app_model=app_model,

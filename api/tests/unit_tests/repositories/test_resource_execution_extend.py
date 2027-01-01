@@ -5,12 +5,28 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.features.rate_limiting.rate_limit import RateLimit, RateLimitGenerator
-from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
+from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
 from models.model import App, AppMode
 from models.resource_access_extend import ResourcePolicyExtend
 from repositories.resource_execution_extend import ExecutionAccess, execution_allowed
 from services.app_generate_service import _guard_output
 from tests.helpers.unit.model_factories import make_end_user
+
+
+def test_inherited_app_rechecks_workspace_after_dispatch(sqlite_session: Session) -> None:
+    workspace = Tenant(name="A")
+    app = App(tenant_id=workspace.id, name="A", mode=AppMode.WORKFLOW, enable_site=True, enable_api=True)
+    sqlite_session.add_all([workspace, app])
+    sqlite_session.commit()
+    user = make_end_user(tenant_id=workspace.id, app_id=app.id, end_user_id="guest", is_anonymous=True)
+    browser = ExecutionAccess.resolve(app, user, InvokeFrom.WEB_APP, None)
+    machine = ExecutionAccess.resolve(app, user, InvokeFrom.SERVICE_API, None)
+    assert browser.allowed(sqlite_session)
+    assert machine.allowed(sqlite_session)
+    workspace.status = TenantStatus.ARCHIVE
+    sqlite_session.commit()
+    assert not browser.allowed(sqlite_session)
+    assert not machine.allowed(sqlite_session)
 
 
 def test_webapp_requires_bound_actor_and_current_membership(sqlite_session: Session) -> None:

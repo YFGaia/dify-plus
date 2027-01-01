@@ -28,7 +28,7 @@ from extensions.otel import AppGenerateHandler, trace_span
 from libs.datetime_utils import naive_utc_now
 from models.model import Account, App, AppMode, EndUser
 from models.workflow import Workflow
-from repositories.resource_execution_extend import ExecutionAccess, execution_allowed
+from repositories.resource_execution_extend import ExecutionAccess, execution_limit_error
 from services.app_definition_query_service import require_service_api_end_user_workflow_access
 from services.consumer_service import CONSUMER_APP_MODES
 from services.end_user_connection_execution_adapters import (
@@ -47,6 +47,7 @@ from services.errors.llm import InvokeRateLimitError
 from services.feature_service import FeatureService
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.quota_service import QuotaService, unlimited
+from services.system_feature_service import SystemFeatureService
 from services.webapp_actor_extend import verified_console_account
 from services.workflow_execution_identity import build_workflow_execution_identity
 from services.workflow_run_agg import WorkflowRunAgg
@@ -196,6 +197,12 @@ class AppGenerateService:
             raise ValueError("An explicit payer requires an admitted EndUser.")
         if app_token_id is not None and (invoke_from != InvokeFrom.SERVICE_API or not payer_account_id):
             raise ValueError("Application key billing requires a Service API payer.")
+        if (
+            invoke_from == InvokeFrom.OPENAPI
+            and isinstance(user, Account)
+            and SystemFeatureService.supports_workspace_billing()
+        ):
+            payer_account_id = user.id
         billing = (
             AppBillingIdentity(payer_account_id=payer_account_id, app_token_id=app_token_id)
             if payer_account_id is not None
@@ -206,6 +213,8 @@ class AppGenerateService:
         access = ExecutionAccess.resolve(app_model, user, invoke_from, web_actor)
         if not access.allowed(session) or (web_actor and payer_account_id and payer_account_id != web_actor):
             raise PermissionError("Application access denied.")
+        if denial := access.limit_error(session, user):
+            raise InvokeRateLimitError(denial)
         sessions = sessionmaker_for(session)
         used_at = naive_utc_now()
         result = self._run_with_guardrails(
@@ -631,8 +640,10 @@ class AppGenerateService:
         session: Session,
         streaming: bool = True,
     ):
-        if not execution_allowed(session, app_model, user, InvokeFrom.DEBUGGER):
+        if not ExecutionAccess.resolve(app_model, user, InvokeFrom.DEBUGGER, None).allowed(session):
             raise PermissionError("Application access denied.")
+        if denial := execution_limit_error(session, app_model.tenant_id, user.id):
+            raise ValueError(denial)
         match app_model.mode:
             case AppMode.COMPLETION | AppMode.CHAT | AppMode.AGENT_CHAT:
                 raise ValueError(f"Invalid app mode {app_model.mode}")
@@ -696,8 +707,10 @@ class AppGenerateService:
         session: Session,
         streaming: bool = True,
     ):
-        if not execution_allowed(session, app_model, user, InvokeFrom.DEBUGGER):
+        if not ExecutionAccess.resolve(app_model, user, InvokeFrom.DEBUGGER, None).allowed(session):
             raise PermissionError("Application access denied.")
+        if denial := execution_limit_error(session, app_model.tenant_id, user.id):
+            raise ValueError(denial)
         match app_model.mode:
             case AppMode.COMPLETION | AppMode.CHAT | AppMode.AGENT_CHAT:
                 raise ValueError(f"Invalid app mode {app_model.mode}")

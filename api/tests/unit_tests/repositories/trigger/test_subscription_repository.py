@@ -15,6 +15,7 @@ from sqlalchemy.pool import QueuePool
 
 from core.plugin.entities.plugin_daemon import CredentialType
 from extensions.ext_redis import RedisClientWrapper
+from models.account import Tenant
 from models.enums import PermissionEnum
 from models.provider_ids import TriggerProviderID
 from models.trigger import TriggerSubscription, WorkflowPluginTrigger
@@ -154,8 +155,11 @@ def test_get_by_endpoint_returns_detached_encrypted_snapshot_and_releases_connec
     sqlite_session_factory: sessionmaker[Session],
     sqlite_engine: Engine,
 ) -> None:
-    expected = _snapshot()
-    decoy = _snapshot()
+    owner, other = Tenant(name="Endpoint"), Tenant(name="Other")
+    with sqlite_session_factory.begin() as session:
+        session.add_all([owner, other])
+    expected = replace(_snapshot(), tenant_id=owner.id)
+    decoy = replace(_snapshot(), tenant_id=other.id)
     _persist(sqlite_session_factory, decoy, expected)
     pool = sqlite_engine.pool
     assert isinstance(pool, QueuePool)
@@ -181,7 +185,10 @@ def test_get_by_endpoint_does_not_fall_back_to_another_valid_subscription(
     sqlite_session_factory: sessionmaker[Session],
     sqlite_engine: Engine,
 ) -> None:
-    decoy = _snapshot()
+    owner = Tenant(name="Endpoint")
+    with sqlite_session_factory.begin() as session:
+        session.add(owner)
+    decoy = replace(_snapshot(), tenant_id=owner.id)
     _persist(sqlite_session_factory, decoy)
 
     assert repository.get_by_endpoint(endpoint_id=str(uuid4())) is None

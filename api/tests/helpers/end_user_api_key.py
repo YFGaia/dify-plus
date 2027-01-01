@@ -23,7 +23,7 @@ from core.tools.entities.tool_entities import (
 from core.tools.plugin_tool.provider import PluginToolProviderController
 from extensions.ext_redis import redis_client
 from libs.uuid_utils import uuidv7
-from models.account import Account, AccountStatus
+from models.account import Account, AccountStatus, Tenant
 from models.enums import AppStatus, EndUserType
 from models.model import App, AppMode, EndUser
 from models.workflow import Workflow, WorkflowType
@@ -200,7 +200,8 @@ class ConnectionHarness:
 
 
 def make_harness(sessions: sessionmaker[Session]) -> ConnectionHarness:
-    tenant_id = str(uuidv7())
+    tenant = Tenant(name="Consumer workspace")
+    tenant_id = tenant.id
     with sessions.begin() as session:
         account = Account(
             name="Consumer",
@@ -209,7 +210,7 @@ def make_harness(sessions: sessionmaker[Session]) -> ConnectionHarness:
             interface_language="en-US",
             timezone="UTC",
         )
-        session.add(account)
+        session.add_all([tenant, account])
         app = App(
             tenant_id=tenant_id,
             name="App",

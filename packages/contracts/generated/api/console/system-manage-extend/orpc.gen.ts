@@ -3,12 +3,22 @@
 import { oc } from '@orpc/contract'
 import * as z from 'zod'
 import {
+  zLimitExceededError,
+  zManagedWorkspaceOwnerUnavailableError,
+  zManagedWorkspaceStatusConflictError,
+  zWorkspaceBudgetConflictError,
+  zWorkspaceCredentialConflictError,
+  zWorkspacePluginPolicyConflictError,
+} from './zod.gen.ts'
+import {
   zDeleteSystemManageExtendCodeExecutionControlByRecordIdPath,
   zDeleteSystemManageExtendCodeExecutionControlByRecordIdResponse,
   zDeleteSystemManageExtendForwardTokensBySeqPath,
   zDeleteSystemManageExtendForwardTokensBySeqResponse,
   zDeleteSystemManageExtendIntegrationDingtalkRegistrationByTransactionIdPath,
   zDeleteSystemManageExtendIntegrationDingtalkRegistrationByTransactionIdResponse,
+  zDeleteSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsByGrantIdPath,
+  zDeleteSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsByGrantIdResponse,
   zGetSystemManageExtendCodeExecutionControlResponse,
   zGetSystemManageExtendForwardTokensResponse,
   zGetSystemManageExtendIntegrationCasdoorLocalMembershipQuery,
@@ -29,6 +39,28 @@ import {
   zGetSystemManageExtendPermissionsResponse,
   zGetSystemManageExtendQuotaManagementQuery,
   zGetSystemManageExtendQuotaManagementResponse,
+  zGetSystemManageExtendWorkspacesByWorkspaceIdAuditLogsPath,
+  zGetSystemManageExtendWorkspacesByWorkspaceIdAuditLogsQuery,
+  zGetSystemManageExtendWorkspacesByWorkspaceIdAuditLogsResponse,
+  zGetSystemManageExtendWorkspacesByWorkspaceIdBudgetPath,
+  zGetSystemManageExtendWorkspacesByWorkspaceIdBudgetQuery,
+  zGetSystemManageExtendWorkspacesByWorkspaceIdBudgetResponse,
+  zGetSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsPath,
+  zGetSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsResponse,
+  zGetSystemManageExtendWorkspacesByWorkspaceIdExitReviewPath,
+  zGetSystemManageExtendWorkspacesByWorkspaceIdExitReviewResponse,
+  zGetSystemManageExtendWorkspacesByWorkspaceIdImpactPath,
+  zGetSystemManageExtendWorkspacesByWorkspaceIdImpactResponse,
+  zGetSystemManageExtendWorkspacesByWorkspaceIdMembersPath,
+  zGetSystemManageExtendWorkspacesByWorkspaceIdMembersQuery,
+  zGetSystemManageExtendWorkspacesByWorkspaceIdMembersResponse,
+  zGetSystemManageExtendWorkspacesByWorkspaceIdResourcesPath,
+  zGetSystemManageExtendWorkspacesByWorkspaceIdResourcesResponse,
+  zGetSystemManageExtendWorkspacesQuery,
+  zGetSystemManageExtendWorkspacesResponse,
+  zPatchSystemManageExtendWorkspacesByWorkspaceIdBody,
+  zPatchSystemManageExtendWorkspacesByWorkspaceIdPath,
+  zPatchSystemManageExtendWorkspacesByWorkspaceIdResponse,
   zPostSystemManageExtendCodeExecutionControlBody,
   zPostSystemManageExtendCodeExecutionControlResponse,
   zPostSystemManageExtendForwardTokensBody,
@@ -78,9 +110,30 @@ import {
   zPostSystemManageExtendQuotaManagementSetBody,
   zPostSystemManageExtendQuotaManagementSetResponse,
   zPostSystemManageExtendWorkspacesBody,
+  zPostSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsBody,
+  zPostSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsPath,
+  zPostSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsResponse,
+  zPostSystemManageExtendWorkspacesByWorkspaceIdExitBody,
+  zPostSystemManageExtendWorkspacesByWorkspaceIdExitPath,
+  zPostSystemManageExtendWorkspacesByWorkspaceIdExitResponse,
+  zPostSystemManageExtendWorkspacesByWorkspaceIdMembersBody,
+  zPostSystemManageExtendWorkspacesByWorkspaceIdMembersPath,
+  zPostSystemManageExtendWorkspacesByWorkspaceIdMembersResponse,
+  zPostSystemManageExtendWorkspacesByWorkspaceIdRecoverBody,
+  zPostSystemManageExtendWorkspacesByWorkspaceIdRecoverPath,
+  zPostSystemManageExtendWorkspacesByWorkspaceIdRecoverResponse,
+  zPostSystemManageExtendWorkspacesByWorkspaceIdTransferOwnerBody,
+  zPostSystemManageExtendWorkspacesByWorkspaceIdTransferOwnerPath,
+  zPostSystemManageExtendWorkspacesByWorkspaceIdTransferOwnerResponse,
   zPostSystemManageExtendWorkspacesResponse,
   zPutSystemManageExtendIntegrationCasdoorBody,
   zPutSystemManageExtendIntegrationCasdoorResponse,
+  zPutSystemManageExtendWorkspacesByWorkspaceIdBudgetBody,
+  zPutSystemManageExtendWorkspacesByWorkspaceIdBudgetPath,
+  zPutSystemManageExtendWorkspacesByWorkspaceIdBudgetResponse,
+  zPutSystemManageExtendWorkspacesByWorkspaceIdResourcesBody,
+  zPutSystemManageExtendWorkspacesByWorkspaceIdResourcesPath,
+  zPutSystemManageExtendWorkspacesByWorkspaceIdResourcesResponse,
 } from './zod.gen.ts'
 
 /**
@@ -835,23 +888,450 @@ export const quotaManagement = {
 }
 
 /**
- * Create an additional workspace owned by the current initialization-workspace administrator
+ * List approved management events for one workspace
+ *
+ * Never return raw log content or IP addresses.
+ */
+export const get15 = oc
+  .route({
+    description: 'Never return raw log content or IP addresses.',
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getSystemManageExtendWorkspacesByWorkspaceIdAuditLogs',
+    path: '/system-manage-extend/workspaces/{workspace_id}/audit-logs',
+    summary: 'List approved management events for one workspace',
+    tags: ['default'],
+  })
+  .input(
+    z.object({
+      params: zGetSystemManageExtendWorkspacesByWorkspaceIdAuditLogsPath,
+      query: zGetSystemManageExtendWorkspacesByWorkspaceIdAuditLogsQuery.optional(),
+    }),
+  )
+  .output(zGetSystemManageExtendWorkspacesByWorkspaceIdAuditLogsResponse)
+
+export const auditLogs = {
+  get: get15,
+}
+
+/**
+ * Return a single admitted workspace's month without exposing credential values or billing identities
+ */
+export const get16 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getSystemManageExtendWorkspacesByWorkspaceIdBudget',
+    path: '/system-manage-extend/workspaces/{workspace_id}/budget',
+    summary:
+      "Return a single admitted workspace's month without exposing credential values or billing identities",
+    tags: ['default'],
+  })
+  .input(
+    z.object({
+      params: zGetSystemManageExtendWorkspacesByWorkspaceIdBudgetPath,
+      query: zGetSystemManageExtendWorkspacesByWorkspaceIdBudgetQuery.optional(),
+    }),
+  )
+  .output(zGetSystemManageExtendWorkspacesByWorkspaceIdBudgetResponse)
+
+/**
+ * Compare and set the recurring ceiling
+ *
+ * Reject stale edits or archived targets without a partial write.
+ */
+export const put2 = oc
+  .route({
+    description: 'Reject stale edits or archived targets without a partial write.',
+    inputStructure: 'detailed',
+    method: 'PUT',
+    operationId: 'putSystemManageExtendWorkspacesByWorkspaceIdBudget',
+    path: '/system-manage-extend/workspaces/{workspace_id}/budget',
+    summary: 'Compare and set the recurring ceiling',
+    tags: ['default'],
+  })
+  .input(
+    z.object({
+      body: zPutSystemManageExtendWorkspacesByWorkspaceIdBudgetBody,
+      params: zPutSystemManageExtendWorkspacesByWorkspaceIdBudgetPath,
+    }),
+  )
+  .output(zPutSystemManageExtendWorkspacesByWorkspaceIdBudgetResponse)
+  .errors({ workspace_budget_conflict: { status: 409, data: zWorkspaceBudgetConflictError } })
+
+export const budget = {
+  get: get16,
+  put: put2,
+}
+
+/**
+ * Revoke this specific assignment, even for an archived workspace
+ */
+export const delete4 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'DELETE',
+    operationId: 'deleteSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsByGrantId',
+    path: '/system-manage-extend/workspaces/{workspace_id}/credential-grants/{grant_id}',
+    summary: 'Revoke this specific assignment, even for an archived workspace',
+    tags: ['default'],
+  })
+  .input(
+    z.object({
+      params: zDeleteSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsByGrantIdPath,
+    }),
+  )
+  .output(zDeleteSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsByGrantIdResponse)
+  .errors({
+    workspace_credential_conflict: { status: 409, data: zWorkspaceCredentialConflictError },
+  })
+
+export const byGrantId = {
+  delete: delete4,
+}
+
+/**
+ * List team credentials eligible for assignment and revocable references
+ */
+export const get17 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getSystemManageExtendWorkspacesByWorkspaceIdCredentialGrants',
+    path: '/system-manage-extend/workspaces/{workspace_id}/credential-grants',
+    summary: 'List team credentials eligible for assignment and revocable references',
+    tags: ['default'],
+  })
+  .input(z.object({ params: zGetSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsPath }))
+  .output(zGetSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsResponse)
+
+/**
+ * Assign one use reference from the installation workspace
  */
 export const post27 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postSystemManageExtendWorkspacesByWorkspaceIdCredentialGrants',
+    path: '/system-manage-extend/workspaces/{workspace_id}/credential-grants',
+    summary: 'Assign one use reference from the installation workspace',
+    tags: ['default'],
+  })
+  .input(
+    z.object({
+      body: zPostSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsBody,
+      params: zPostSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsPath,
+    }),
+  )
+  .output(zPostSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsResponse)
+  .errors({
+    workspace_credential_conflict: { status: 409, data: zWorkspaceCredentialConflictError },
+  })
+
+export const credentialGrants = {
+  get: get17,
+  post: post27,
+  byGrantId,
+}
+
+/**
+ * Seal an archived workspace after review
+ *
+ * Retain its resources and revoke shared grants.
+ */
+export const post28 = oc
+  .route({
+    description: 'Retain its resources and revoke shared grants.',
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postSystemManageExtendWorkspacesByWorkspaceIdExit',
+    path: '/system-manage-extend/workspaces/{workspace_id}/exit',
+    summary: 'Seal an archived workspace after review',
+    tags: ['default'],
+  })
+  .input(
+    z.object({
+      body: zPostSystemManageExtendWorkspacesByWorkspaceIdExitBody,
+      params: zPostSystemManageExtendWorkspacesByWorkspaceIdExitPath,
+    }),
+  )
+  .output(zPostSystemManageExtendWorkspacesByWorkspaceIdExitResponse)
+  .errors({
+    managed_workspace_status_conflict: { status: 409, data: zManagedWorkspaceStatusConflictError },
+  })
+
+export const exit = {
+  post: post28,
+}
+
+/**
+ * Return uncached counts and review requirements
+ *
+ * No cleanup or membership changes are triggered.
+ */
+export const get18 = oc
+  .route({
+    description: 'No cleanup or membership changes are triggered.',
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getSystemManageExtendWorkspacesByWorkspaceIdExitReview',
+    path: '/system-manage-extend/workspaces/{workspace_id}/exit-review',
+    summary: 'Return uncached counts and review requirements',
+    tags: ['default'],
+  })
+  .input(z.object({ params: zGetSystemManageExtendWorkspacesByWorkspaceIdExitReviewPath }))
+  .output(zGetSystemManageExtendWorkspacesByWorkspaceIdExitReviewResponse)
+
+export const exitReview = {
+  get: get18,
+}
+
+/**
+ * Show counts only to an admitted Community administrator, without switching or changing the workspace
+ */
+export const get19 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getSystemManageExtendWorkspacesByWorkspaceIdImpact',
+    path: '/system-manage-extend/workspaces/{workspace_id}/impact',
+    summary:
+      'Show counts only to an admitted Community administrator, without switching or changing the workspace',
+    tags: ['default'],
+  })
+  .input(z.object({ params: zGetSystemManageExtendWorkspacesByWorkspaceIdImpactPath }))
+  .output(zGetSystemManageExtendWorkspacesByWorkspaceIdImpactResponse)
+
+export const impact = {
+  get: get19,
+}
+
+/**
+ * Return local membership metadata for the requested workspace without switching to it
+ */
+export const get20 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getSystemManageExtendWorkspacesByWorkspaceIdMembers',
+    path: '/system-manage-extend/workspaces/{workspace_id}/members',
+    summary: 'Return local membership metadata for the requested workspace without switching to it',
+    tags: ['default'],
+  })
+  .input(
+    z.object({
+      params: zGetSystemManageExtendWorkspacesByWorkspaceIdMembersPath,
+      query: zGetSystemManageExtendWorkspacesByWorkspaceIdMembersQuery.optional(),
+    }),
+  )
+  .output(zGetSystemManageExtendWorkspacesByWorkspaceIdMembersResponse)
+
+/**
+ * Add an existing active account once
+ *
+ * Never change the role of an existing member.
+ */
+export const post29 = oc
+  .route({
+    description: 'Never change the role of an existing member.',
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postSystemManageExtendWorkspacesByWorkspaceIdMembers',
+    path: '/system-manage-extend/workspaces/{workspace_id}/members',
+    summary: 'Add an existing active account once',
+    tags: ['default'],
+  })
+  .input(
+    z.object({
+      body: zPostSystemManageExtendWorkspacesByWorkspaceIdMembersBody,
+      params: zPostSystemManageExtendWorkspacesByWorkspaceIdMembersPath,
+    }),
+  )
+  .output(zPostSystemManageExtendWorkspacesByWorkspaceIdMembersResponse)
+  .errors({ limit_exceeded: { status: 400, data: zLimitExceededError } })
+
+export const members = {
+  get: get20,
+  post: post29,
+}
+
+/**
+ * Reopen a reviewed exit without restoring revoked grants or replaying tasks
+ */
+export const post30 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postSystemManageExtendWorkspacesByWorkspaceIdRecover',
+    path: '/system-manage-extend/workspaces/{workspace_id}/recover',
+    summary: 'Reopen a reviewed exit without restoring revoked grants or replaying tasks',
+    tags: ['default'],
+  })
+  .input(
+    z.object({
+      body: zPostSystemManageExtendWorkspacesByWorkspaceIdRecoverBody,
+      params: zPostSystemManageExtendWorkspacesByWorkspaceIdRecoverPath,
+    }),
+  )
+  .output(zPostSystemManageExtendWorkspacesByWorkspaceIdRecoverResponse)
+  .errors({
+    managed_workspace_status_conflict: { status: 409, data: zManagedWorkspaceStatusConflictError },
+  })
+
+export const recover = {
+  post: post30,
+}
+
+/**
+ * Return counts only, with no access to credential or file contents
+ */
+export const get21 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getSystemManageExtendWorkspacesByWorkspaceIdResources',
+    path: '/system-manage-extend/workspaces/{workspace_id}/resources',
+    summary: 'Return counts only, with no access to credential or file contents',
+    tags: ['default'],
+  })
+  .input(z.object({ params: zGetSystemManageExtendWorkspacesByWorkspaceIdResourcesPath }))
+  .output(zGetSystemManageExtendWorkspacesByWorkspaceIdResourcesResponse)
+
+/**
+ * Compare and set the native installation policy for an active workspace
+ */
+export const put3 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'PUT',
+    operationId: 'putSystemManageExtendWorkspacesByWorkspaceIdResources',
+    path: '/system-manage-extend/workspaces/{workspace_id}/resources',
+    summary: 'Compare and set the native installation policy for an active workspace',
+    tags: ['default'],
+  })
+  .input(
+    z.object({
+      body: zPutSystemManageExtendWorkspacesByWorkspaceIdResourcesBody,
+      params: zPutSystemManageExtendWorkspacesByWorkspaceIdResourcesPath,
+    }),
+  )
+  .output(zPutSystemManageExtendWorkspacesByWorkspaceIdResourcesResponse)
+  .errors({
+    workspace_plugin_policy_conflict: { status: 409, data: zWorkspacePluginPolicyConflictError },
+  })
+
+export const resources = {
+  get: get21,
+  put: put3,
+}
+
+/**
+ * Transfer a managed workspace once
+ *
+ * A notification failure cannot undo a committed change.
+ */
+export const post31 = oc
+  .route({
+    description: 'A notification failure cannot undo a committed change.',
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postSystemManageExtendWorkspacesByWorkspaceIdTransferOwner',
+    path: '/system-manage-extend/workspaces/{workspace_id}/transfer-owner',
+    summary: 'Transfer a managed workspace once',
+    tags: ['default'],
+  })
+  .input(
+    z.object({
+      body: zPostSystemManageExtendWorkspacesByWorkspaceIdTransferOwnerBody,
+      params: zPostSystemManageExtendWorkspacesByWorkspaceIdTransferOwnerPath,
+    }),
+  )
+  .output(zPostSystemManageExtendWorkspacesByWorkspaceIdTransferOwnerResponse)
+
+export const transferOwner = {
+  post: post31,
+}
+
+/**
+ * Update a workspace atomically for a Community administrator, preserving all memberships
+ */
+export const patch = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'PATCH',
+    operationId: 'patchSystemManageExtendWorkspacesByWorkspaceId',
+    path: '/system-manage-extend/workspaces/{workspace_id}',
+    summary:
+      'Update a workspace atomically for a Community administrator, preserving all memberships',
+    tags: ['default'],
+  })
+  .input(
+    z.object({
+      body: zPatchSystemManageExtendWorkspacesByWorkspaceIdBody,
+      params: zPatchSystemManageExtendWorkspacesByWorkspaceIdPath,
+    }),
+  )
+  .output(zPatchSystemManageExtendWorkspacesByWorkspaceIdResponse)
+  .errors({
+    managed_workspace_status_conflict: { status: 409, data: zManagedWorkspaceStatusConflictError },
+  })
+
+export const byWorkspaceId = {
+  patch,
+  auditLogs,
+  budget,
+  credentialGrants,
+  exit,
+  exitReview,
+  impact,
+  members,
+  recover,
+  resources,
+  transferOwner,
+}
+
+/**
+ * Return one metadata page to an admitted Community administrator without changing membership
+ */
+export const get22 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getSystemManageExtendWorkspaces',
+    path: '/system-manage-extend/workspaces',
+    summary:
+      'Return one metadata page to an admitted Community administrator without changing membership',
+    tags: ['default'],
+  })
+  .input(z.object({ query: zGetSystemManageExtendWorkspacesQuery.optional() }).optional())
+  .output(zGetSystemManageExtendWorkspacesResponse)
+
+/**
+ * Provision for the admitted administrator or a designated active account, preserving the caller's scope
+ */
+export const post32 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postSystemManageExtendWorkspaces',
     path: '/system-manage-extend/workspaces',
     summary:
-      'Create an additional workspace owned by the current initialization-workspace administrator',
+      "Provision for the admitted administrator or a designated active account, preserving the caller's scope",
     tags: ['default'],
   })
   .input(z.object({ body: zPostSystemManageExtendWorkspacesBody }))
   .output(zPostSystemManageExtendWorkspacesResponse)
+  .errors({
+    managed_workspace_owner_unavailable: {
+      status: 422,
+      data: zManagedWorkspaceOwnerUnavailableError,
+    },
+  })
 
 export const workspaces2 = {
-  post: post27,
+  get: get22,
+  post: post32,
+  byWorkspaceId,
 }
 
 export const systemManageExtend = {

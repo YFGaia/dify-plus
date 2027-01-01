@@ -1,9 +1,15 @@
 from dataclasses import dataclass
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
-from models.account import TenantPluginDebugPermission, TenantPluginInstallPermission, TenantPluginPermission
+from models.account import (
+    Tenant,
+    TenantPluginDebugPermission,
+    TenantPluginInstallPermission,
+    TenantPluginPermission,
+    TenantStatus,
+)
 
 
 def may_install_plugins(permission: TenantPluginInstallPermission, *, is_admin_or_owner: bool) -> bool:
@@ -22,6 +28,14 @@ class PluginPermissions:
 
 
 class PluginPermissionService:
+    @staticmethod
+    def get_install_allowlist(tenant_id: str, *, session: Session) -> list[str] | None:
+        """Read the workspace policy without exposing unrelated settings to the installer."""
+        tenant = session.get(Tenant, tenant_id, options=[load_only(Tenant.status, Tenant.custom_config)])
+        if tenant is None or tenant.status != TenantStatus.NORMAL:
+            return []
+        return tenant.custom_config_dict.get("dify_plus_plugin_allowlist")
+
     @staticmethod
     def get_effective_permissions(tenant_id: str, *, session: Session) -> PluginPermissions:
         """The permissions in force: the workspace's saved ones, else the defaults."""

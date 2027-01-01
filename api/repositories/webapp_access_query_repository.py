@@ -11,7 +11,7 @@ from core.app.public_runtime import published_app_filter
 from models.account import TenantAccountJoin
 from models.enums import AppStatus
 from models.model import App, EndUser, Site
-from repositories.resource_access_extend import app_access_filter
+from repositories.resource_access_extend import active_app_workspace_filter, app_access_filter
 from services.entities.authentication_entities import WebAppSessionRecord
 from services.entities.passport_entities import WebAppResourceAccess
 from services.web_authentication_service import WebAppSessionQuery
@@ -49,6 +49,7 @@ class WebAppAccessQueryRepository(WebAppAccessQuery, WebAppSessionQuery):
                         Site.status == AppStatus.NORMAL,
                         App.status == AppStatus.NORMAL,
                         App.enable_site.is_(True),
+                        active_app_workspace_filter(),
                         published_app_filter(),
                     )
                     .limit(1)
@@ -59,14 +60,14 @@ class WebAppAccessQueryRepository(WebAppAccessQuery, WebAppSessionQuery):
 
     @override
     def resource_access(self, app_id: str, account_id: str | None) -> WebAppResourceAccess:
-        """Resolve both resource mode and current workspace grant in one snapshot. Unknown apps deny."""
+        """Read access in one snapshot. Unknown apps and archived workspaces deny even inherited access."""
         stmt = (
             select(
                 app_access_filter(tenant_id=None, account_id=None, action="machine"),
                 webapp_member_filter(account_id),
             )
             .select_from(App)
-            .where(App.id == app_id)
+            .where(App.id == app_id, active_app_workspace_filter())
         )
         try:
             with self._session_factory() as session:
@@ -100,6 +101,7 @@ class WebAppAccessQueryRepository(WebAppAccessQuery, WebAppSessionQuery):
                             Site.status == AppStatus.NORMAL,
                             App.status == AppStatus.NORMAL,
                             App.enable_site.is_(True),
+                            active_app_workspace_filter(),
                             published_app_filter(),
                         )
                         .limit(1)
@@ -130,6 +132,7 @@ class WebAppAccessQueryRepository(WebAppAccessQuery, WebAppSessionQuery):
                 Site.status == AppStatus.NORMAL,
                 EndUser.id == end_user_id,
                 EndUser.tenant_id == App.tenant_id,
+                active_app_workspace_filter(),
             )
             .limit(1)
         )

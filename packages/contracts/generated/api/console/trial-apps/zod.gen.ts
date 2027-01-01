@@ -163,6 +163,18 @@ export const zSpeechToTextDisabledError = zErrorResponse.and(
 )
 
 /**
+ * InsufficientBalanceCallFailedError
+ *
+ * 余额不足，调用失败！
+ */
+export const zInsufficientBalanceCallFailedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('Insufficient balance, call failed.'),
+    status: z.literal(403),
+  }),
+)
+
+/**
  * TrialAppFeatureDisabledError
  *
  * Trial app feature is not enabled.
@@ -194,6 +206,18 @@ export const zTrialAppLimitExceededError = zErrorResponse.and(
 export const zTrialAppNotAllowedError = zErrorResponse.and(
   z.object({
     code: z.literal('trial_app_not_allowed'),
+    status: z.literal(403),
+  }),
+)
+
+/**
+ * WorkspaceBudgetExceededError
+ *
+ * Workspace monthly budget exceeded.
+ */
+export const zWorkspaceBudgetExceededError = zErrorResponse.and(
+  z.object({
+    code: z.literal('workspace_budget_exceeded'),
     status: z.literal(403),
   }),
 )

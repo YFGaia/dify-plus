@@ -15,7 +15,7 @@ from models.dataset import Dataset
 from models.model import App
 from models.resource_access_token import ResourceAccessToken, ResourceAccessTokenRelation
 from repositories.knowledge.dataset_read_repository import lock_dataset_row_for_child_write
-from repositories.resource_access_extend import app_is_restricted
+from repositories.resource_access_extend import app_is_restricted, machine_app_filter
 from services.auth.resource_access_token_contracts import (
     BoundResource,
     ResourceAccessTokenAccess,
@@ -298,7 +298,7 @@ class ResourceAccessTokenRepository(ResourceAccessTokenStore):
 
     @classmethod
     def _access(cls, session: Session, token_filter: ColumnElement[bool]) -> ResourceAccessTokenAccess:
-        """Read the token, bindings, and parent state from one database snapshot."""
+        """Read bindings and parent state together. A restricted app is unavailable to existing machine grants."""
 
         rows = session.execute(
             select(
@@ -318,7 +318,9 @@ class ResourceAccessTokenRepository(ResourceAccessTokenStore):
             )
             .outerjoin(
                 App,
-                (App.id == ResourceAccessTokenRelation.app_id) & (App.tenant_id == ResourceAccessToken.tenant_id),
+                (App.id == ResourceAccessTokenRelation.app_id)
+                & (App.tenant_id == ResourceAccessToken.tenant_id)
+                & machine_app_filter(None),
             )
             .outerjoin(
                 Dataset,

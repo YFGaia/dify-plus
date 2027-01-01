@@ -130,6 +130,7 @@ from services.agent_calls.contracts import (
 )
 from services.agent_calls.logs import AgentCallLogs
 from services.agent_calls.service import AgentCallService
+from tests.helpers.unit.model_factories import make_app
 from tests.unit_tests.core.app.task_pipeline.test_easy_ui_based_generate_task_pipeline import (
     _make_entity,
     _make_pipeline,
@@ -2229,7 +2230,7 @@ def test_confirmed_stop_survives_late_usage_without_an_answer(sqlite_session: Se
     """A confirmed cancellation is durable even before usage arrives."""
     message = _message_record()
     message.message_metadata = '{"agent_stop_requested": true}'
-    sqlite_session.add(message)
+    sqlite_session.add_all([make_app(), message])
     sqlite_session.commit()
     AgentAppRunner._persist_message_usage(message_id=message.id, usage=None, stopped=True, payer_account_id="owner")
     sqlite_session.expire_all()
@@ -2246,5 +2247,41 @@ def test_confirmed_stop_survives_late_usage_without_an_answer(sqlite_session: Se
     assert json.loads(stored.message_metadata or "{}")["agent_stop_confirmed"] is True
     receipt = sqlite_session.get_one(BillingReceiptExtend, f"message:{message.id}")
     assert receipt.payer_account_id == "owner"
+    assert (receipt.tenant_id, receipt.app_id) == ("tenant-1", "app-1")
     assert receipt.price_usd == Decimal("0.21")
     assert sqlite_session.scalar(select(AccountMoneyExtend.used_quota)) == Decimal("0.21")
+
+
+@pytest.mark.parametrize("source", [ModelInvokeFrom.SERVICE_API, ModelInvokeFrom.WEB_APP])
+def test_agent_terminal_without_personal_identity_charges_workspace_once(
+    sqlite_session: Session, source: ModelInvokeFrom
+) -> None:
+    message = _message_record()
+    message.invoke_from = source
+    sqlite_session.add_all([make_app(), message])
+    sqlite_session.commit()
+    usage = LLMUsage.from_metadata({"total_price": "0.21", "currency": "USD"})
+    for _ in range(2):
+        AgentAppRunner._persist_message_usage(message_id=message.id, usage=usage)
+    receipt = sqlite_session.scalars(select(BillingReceiptExtend)).one()
+    assert (receipt.tenant_id, receipt.app_id, receipt.payer_account_id) == ("tenant-1", "app-1", None)
+    assert receipt.price_usd == Decimal("0.21")
+    assert sqlite_session.scalar(select(AccountMoneyExtend)) is None
+
+
+def test_agent_total_tokens_only_preserves_a_single_late_price(sqlite_session: Session) -> None:
+    message = _message_record()
+    sqlite_session.add_all([make_app(), message])
+    sqlite_session.commit()
+    for price, currency in [("0", "USD"), ("2", "unsupported")]:
+        usage = LLMUsage.from_metadata({"total_tokens": 41, "total_price": price, "currency": currency})
+        AgentAppRunner._persist_message_usage(message_id=message.id, usage=usage, payer_account_id="user")
+    receipt = sqlite_session.scalars(select(BillingReceiptExtend)).one()
+    assert (receipt.tenant_id, receipt.payer_account_id, receipt.price_usd) == ("tenant-1", "user", 0)
+    assert sqlite_session.scalar(select(AccountMoneyExtend)) is None
+    for _ in range(2):
+        usage = LLMUsage.from_metadata({"total_tokens": 41, "total_price": "0.21", "currency": "USD"})
+        AgentAppRunner._persist_message_usage(message_id=message.id, usage=usage, payer_account_id="user")
+    sqlite_session.refresh(receipt)
+    assert receipt.price_usd == Decimal("0.21")
+    assert sqlite_session.scalars(select(AccountMoneyExtend)).one().used_quota == Decimal("0.21")

@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.app.public_runtime import published_app_filter
 from models.enums import AppStatus, EndUserType
 from models.model import App, EndUser, Site
+from repositories.resource_access_extend import active_app_workspace_filter
 from services.app.audio.contracts import WebAudioAppRef
 from services.entities.passport_entities import (
     EndUserRecord,
@@ -21,6 +22,7 @@ from services.webapp_access_query_service import WebAppAccessAppNotFoundError
 
 
 def _active_web_app_stmt(app_code: str):
+    """Resolve a published site by code only while its owning workspace is active."""
     return (
         select(Site.id, App.id, App.tenant_id, Site.code)
         .select_from(Site)
@@ -30,6 +32,7 @@ def _active_web_app_stmt(app_code: str):
             Site.status == AppStatus.NORMAL,
             App.status == AppStatus.NORMAL,
             App.enable_site.is_(True),
+            active_app_workspace_filter(),
             published_app_filter(),
         )
     )

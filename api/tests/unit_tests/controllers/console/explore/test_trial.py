@@ -568,6 +568,7 @@ class _AsrCall:
     app: AudioAppRef
     content: bytes | None
     mime_type: str | None
+    account_id: str
 
 
 @dataclass(frozen=True)
@@ -609,9 +610,11 @@ class _TrialAudioRuntime:
         assert self.sessions
         assert all(not session.in_transaction() and not session.identity_map for session in self.sessions)
 
-    def transcript_asr(self, *, app: AudioAppRef, audio: AudioUpload | None) -> dict[str, str]:
+    def transcript_asr(self, *, app: AudioAppRef, audio: AudioUpload | None, account_id: str) -> dict[str, str]:
         self._assert_admission_closed()
-        self.calls.append(_AsrCall(app, audio.stream.read() if audio else None, audio.mime_type if audio else None))
+        self.calls.append(
+            _AsrCall(app, audio.stream.read() if audio else None, audio.mime_type if audio else None, account_id)
+        )
         if self.error is not None:
             raise self.error
         if audio is None:
@@ -696,6 +699,7 @@ class TestTrialAudioCases:
         monkeypatch: pytest.MonkeyPatch,
         config_overrides: Callable[..., None],
         sqlite_session_factory: sessionmaker[Session],
+        application_service_graph: ApplicationServices,
     ) -> _TrialAudioHarness:
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, INIT_PASSWORD="", LOGIN_DISABLED=False)
         state = _TrialAudioFeaturestate()
@@ -743,6 +747,7 @@ class TestTrialAudioCases:
         monkeypatch.setattr(login_module, "current_user", account)
         monkeypatch.setattr(login_module, "check_csrf_token", csrf)
         app = _cached_trial_app("audio")
+        monkeypatch.setitem(app.extensions, "application_services", application_service_graph)
         return _TrialAudioHarness(app, account, target, trial, sqlite_session_factory, runtime, state)
 
     # spec: explore-recommendations-and-trials/a-voice-cannot-enable-disabled-trial-speech
@@ -775,7 +780,12 @@ class TestTrialAudioCases:
         assert response.headers["Content-Type"] == "application/json"
         assert int(response.headers["Content-Length"]) == len(response.data)
         assert harness.runtime.calls == [
-            _AsrCall(AudioAppRef(harness.target.id, harness.target.tenant_id, "chat"), b"audio input", "audio/x-m4a")
+            _AsrCall(
+                AudioAppRef(harness.target.id, harness.target.tenant_id, "chat"),
+                b"audio input",
+                "audio/x-m4a",
+                harness.account.id,
+            )
         ]
         assert harness.target.tenant_id != harness.account.current_tenant_id
         assert harness.state.events == ["setup", "csrf", "feature"]
@@ -866,7 +876,7 @@ class TestTrialAudioCases:
 
         _trial_audio_assert_error(response, 400, "no_audio_uploaded")
         assert harness.runtime.calls == [
-            _AsrCall(AudioAppRef(harness.target.id, harness.target.tenant_id, "chat"), None, None)
+            _AsrCall(AudioAppRef(harness.target.id, harness.target.tenant_id, "chat"), None, None, harness.account.id)
         ]
         assert harness.usage() is None
 

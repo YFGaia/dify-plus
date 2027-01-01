@@ -35,7 +35,7 @@ from graphon.engine_events import (
 from graphon.file.runtime import use_workflow_file_runtime
 from graphon.runtime import RuntimeState, VariablePool
 from graphon.runtime.read_only_wrappers import ReadOnlyRuntimeStateWrapper
-from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
+from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
 from models.enums import CreatorUserRole, EndUserType, WorkflowTriggerStatus
 from models.model import App, AppMode, EndUser
 from models.resource_access_extend import ResourcePolicyExtend
@@ -45,6 +45,7 @@ from repositories.sqlalchemy_workflow_trigger_log_repository import (
     SQLAlchemyWorkflowTriggerExecutionRepository,
 )
 from services.errors.app import WorkflowNotFoundError
+from services.errors.llm import InvokeRateLimitError
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.trigger.execution_gateway import WorkflowTriggerExecutionGateway
 from services.trigger.execution_layer import TriggerPostLayer
@@ -154,6 +155,50 @@ def test_runtime_starts_after_status_commit_and_connection_release(
         assert row.error == ("provider execution failed" if failure else None)
         assert row.elapsed_time is not None
         assert row.elapsed_time >= 0
+        assert row.finished_at is not None
+
+
+def test_budget_exhaustion_rejects_new_and_queued_triggers(
+    logs: SQLAlchemyWorkflowTriggerExecutionRepository,
+    execution: TriggerExecution,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.get_one(Tenant, execution.log.tenant_id).custom_config = '{"dify_plus_monthly_limit_usd":"0"}'
+    with pytest.raises(InvokeRateLimitError, match="Workspace monthly budget"):
+        logs.create_pending(
+            actor=execution.actor,
+            trigger_data=execution.data,
+            workflow_id=execution.workflow_id,
+            queue="workflow_sandbox",
+        )
+    with pytest.raises(InvokeRateLimitError, match="Workspace monthly budget"):
+        logs.get_execution_models(execution)
+
+
+def test_archive_rejects_new_trigger_logs_and_fails_work_already_in_the_queue(
+    logs: SQLAlchemyWorkflowTriggerExecutionRepository,
+    execution: TriggerExecution,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.get_one(Tenant, execution.log.tenant_id).status = TenantStatus.ARCHIVE
+    with pytest.raises(WorkflowNotFoundError):
+        logs.create_pending(
+            actor=execution.actor,
+            trigger_data=execution.data,
+            workflow_id=execution.workflow_id,
+            queue="workflow_sandbox",
+        )
+
+    def run(value: TriggerExecution, _at: datetime) -> None:
+        logs.get_execution_models(value)
+        pytest.fail("An archived workspace must not reach the workflow generator")
+
+    TriggerExecutionService(logs=logs, run=run).execute(execution.log.id)
+    with sqlite_session_factory() as session:
+        row = session.scalars(select(WorkflowTriggerLog)).one()
+        assert row.status == WorkflowTriggerStatus.FAILED
         assert row.finished_at is not None
 
 

@@ -66,6 +66,7 @@ class ServiceApiEndUserContext(AppRequestContext):
 
     app_mode: str
     end_user_id: str
+    app_token_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

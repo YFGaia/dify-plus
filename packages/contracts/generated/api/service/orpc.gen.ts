@@ -63,6 +63,7 @@ import {
   zUnsupportedFileTypeError,
   zWorkflowVersionExecutionNotAllowedError,
   zWorkspaceArchivedError,
+  zWorkspaceBudgetExceededError,
   zWorkspaceNotFoundError,
 } from './zod.gen.ts'
 import {
@@ -780,6 +781,7 @@ export const post3 = oc
     },
     unsupported_audio_type: { status: 415, data: zUnsupportedAudioTypeError },
     workspace_archived: { status: 403, data: zWorkspaceArchivedError },
+    workspace_budget_exceeded: { status: 403, data: zWorkspaceBudgetExceededError },
     workspace_not_found: { status: 403, data: zWorkspaceNotFoundError },
   })
 
@@ -861,6 +863,7 @@ export const post5 = oc
       status: 403,
       data: zWorkflowVersionExecutionNotAllowedError,
     },
+    workspace_budget_exceeded: { status: 403, data: zWorkspaceBudgetExceededError },
   })
 
 export const chatMessages = {
@@ -936,6 +939,7 @@ export const post7 = oc
       status: 403,
       data: zTheMonthlyCallLimitForThisKeyHasBeenReachedTheCallFailedError,
     },
+    workspace_budget_exceeded: { status: 403, data: zWorkspaceBudgetExceededError },
   })
 
 export const completionMessages = {
@@ -990,6 +994,7 @@ export const post8 = oc
       data: zTheMonthlyCallLimitForThisKeyHasBeenReachedTheCallFailedError,
     },
     workspace_archived: { status: 403, data: zWorkspaceArchivedError },
+    workspace_budget_exceeded: { status: 403, data: zWorkspaceBudgetExceededError },
     workspace_not_found: { status: 403, data: zWorkspaceNotFoundError },
   })
 
@@ -5042,6 +5047,7 @@ export const get61 = oc
       data: zTheMonthlyCallLimitForThisKeyHasBeenReachedTheCallFailedError,
     },
     workspace_archived: { status: 403, data: zWorkspaceArchivedError },
+    workspace_budget_exceeded: { status: 403, data: zWorkspaceBudgetExceededError },
     workspace_not_found: { status: 403, data: zWorkspaceNotFoundError },
   })
 
@@ -5199,6 +5205,7 @@ export const post59 = oc
       data: zTheMonthlyCallLimitForThisKeyHasBeenReachedTheCallFailedError,
     },
     workspace_archived: { status: 403, data: zWorkspaceArchivedError },
+    workspace_budget_exceeded: { status: 403, data: zWorkspaceBudgetExceededError },
     workspace_not_found: { status: 403, data: zWorkspaceNotFoundError },
   })
 
@@ -5329,6 +5336,7 @@ export const post60 = oc
       status: 403,
       data: zTriggerWorkflowServiceModeUnavailableError,
     },
+    workspace_budget_exceeded: { status: 403, data: zWorkspaceBudgetExceededError },
   })
 
 export const run3 = {
@@ -5422,6 +5430,7 @@ export const post62 = oc
       status: 403,
       data: zWorkflowVersionExecutionNotAllowedError,
     },
+    workspace_budget_exceeded: { status: 403, data: zWorkspaceBudgetExceededError },
   })
 
 export const run4 = {

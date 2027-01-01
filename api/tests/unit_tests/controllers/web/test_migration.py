@@ -36,7 +36,7 @@ from enums import WebAppAccessMode
 from extensions.ext_application_services import build_webapp_access
 from extensions.ext_redis import RedisClientWrapper, redis_client
 from libs.passport import PassportService
-from models.account import Account, AccountStatus
+from models.account import Account, AccountStatus, Tenant
 from models.end_user_connection import (
     AppConnection,
     EndUserConnection,
@@ -710,8 +710,9 @@ def test_discovery_and_batch_claim_are_scoped_across_apps(
     base = harness.oauth.base
     selected = base.service.create_api_key(base.context, base.command())
     with base.sessions.begin() as session:
-        app = App(tenant_id=str(uuid4()), name="Another App", mode=AppMode.WORKFLOW, enable_site=True, enable_api=True)
-        session.add(app)
+        tenant = Tenant(name="Another workspace")
+        app = App(tenant_id=tenant.id, name="Another App", mode=AppMode.WORKFLOW, enable_site=True, enable_api=True)
+        session.add_all([tenant, app])
         session.flush()
         site = Site(
             app_id=app.id,

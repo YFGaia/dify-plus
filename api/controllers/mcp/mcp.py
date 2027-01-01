@@ -25,11 +25,12 @@ from libs import helper
 from models.enums import EndUserType
 from models.model import App, AppMCPServer, AppMode, EndUser
 from repositories.app_scoped_end_user_repository import AppScopedEndUserRepo
-from repositories.resource_access_extend import machine_app_filter
+from repositories.resource_access_extend import active_app_workspace_filter, machine_app_filter
 from services.app.mcp_server_service import AppMCPServerStatus
 from services.enterprise.base import MCPTokenError
 from services.enterprise.enterprise_service import EnterpriseService
 from services.errors.app import TriggerWorkflowServiceModeUnavailableError
+from services.errors.llm import InvokeRateLimitError
 from services.feature_service import FeatureService
 
 _MCP_METHODS = frozenset(
@@ -240,7 +241,7 @@ class MCPAppApi(Resource):
         return helper.compact_generate_response(error_response)
 
     def _get_mcp_server_and_app(self, server_code: str, session: Session) -> tuple[AppMCPServer, App]:
-        """Get and validate MCP server and app in one query session"""
+        """Resolve a machine-visible app in the server's active workspace or return the opaque identity error."""
         mcp_server = session.scalar(select(AppMCPServer).where(AppMCPServer.server_code == server_code).limit(1))
         if not mcp_server:
             raise MCPServerNotFoundError()
@@ -250,6 +251,7 @@ class MCPAppApi(Resource):
             .where(
                 App.id == mcp_server.app_id,
                 App.tenant_id == mcp_server.tenant_id,
+                active_app_workspace_filter(),
                 machine_app_filter(mcp_server.tenant_id),
             )
             .limit(1)
@@ -543,6 +545,8 @@ def handle_mcp_request(
             case _:
                 return create_error_response(mcp_types.METHOD_NOT_FOUND, f"Method not found: {request_type.__name__}")
 
+    except InvokeRateLimitError as e:
+        return create_error_response(mcp_types.INVALID_REQUEST, str(e), data={"code": "rate_limit_error"})
     except TriggerWorkflowServiceModeUnavailableError as e:
         return create_error_response(
             mcp_types.INVALID_REQUEST,

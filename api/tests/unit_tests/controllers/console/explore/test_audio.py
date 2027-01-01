@@ -21,9 +21,11 @@ from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotIni
 from core.plugin.entities.plugin_daemon import PluginDaemonInnerError
 from core.plugin.impl.model import PluginModelClient
 from extensions.application_services.agent import build_agent_app_repository
+from extensions.ext_application_services import ApplicationServices
 from graphon.model_runtime.errors.invoke import InvokeError
 from models import AccountTrialAppRecord, App, AppMode, AppModelConfig, InstalledApp
-from models.account import Account, AccountStatus, TenantAccountJoin, TenantAccountRole
+from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole
+from models.account_money_extend import AccountMoneyExtend
 from models.agent import (
     Agent,
     AgentConfigDraft,
@@ -179,8 +181,12 @@ def _audio_services(runtime: _Runtime) -> _Services:
 
 @pytest.fixture
 def runtime(
-    harness: _Harness, monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]
+    harness: _Harness,
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+    application_service_graph: ApplicationServices,
 ) -> _Runtime:
+    monkeypatch.setitem(harness.app.extensions, "application_services", application_service_graph)
     tenant = harness.account.current_tenant
     assert tenant is not None
     with sqlite_session_factory.begin() as session:
@@ -215,6 +221,25 @@ def _error(response: TestResponse, *, status: int, code: str, message: str | Non
         assert body["message"] == message
     assert response.headers["Content-Type"] == "application/json"
     assert int(response.headers["Content-Length"]) == len(response.data)
+
+
+def test_audio_checks_app_owner_budget_and_installed_user_limit_before_provider(runtime: _Runtime) -> None:
+    owner_id = runtime.harness.target_app.tenant_id
+    with runtime.factory.begin() as session:
+        owner = Tenant(name="Owner")
+        owner.id = owner_id
+        owner.custom_config = '{"dify_plus_monthly_limit_usd":"0"}'
+        session.add(owner)
+    assert runtime.request("audio-to-text").status_code == 403
+    with runtime.factory.begin() as session:
+        session.get_one(Tenant, owner_id).custom_config = "{}"
+        money = AccountMoneyExtend()
+        money.account_id = runtime.harness.account.id
+        money.total_quota = money.used_quota = 1
+        session.add(money)
+    assert runtime.request("text-to-audio").status_code == 403
+    assert not runtime.asr_calls
+    assert not runtime.tts_calls
 
 
 @pytest.mark.parametrize("text", ["识别完成", ""])

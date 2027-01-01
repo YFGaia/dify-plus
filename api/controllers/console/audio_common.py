@@ -25,6 +25,7 @@ from controllers.console.app.error import (
     SpeechToTextDisabledError,
     UnsupportedAudioTypeError,
 )
+from controllers.console.flask_admission import require_generation_limits
 from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
@@ -104,6 +105,7 @@ def recheck_audio_run(context: RequestContext, checks: Sequence[RBACCheck]) -> N
     if not dify_config.RBAC_ENABLED and role not in AUDIO_EDIT_ROLES:
         raise ForbiddenError()
     enforce_rbac_checks(tenant_id=context.active_workspace_id, account_id=context.account_id, checks=checks)
+    require_generation_limits(context.active_workspace_id, context.account_id)
 
 
 @contextmanager

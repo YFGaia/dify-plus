@@ -1,6 +1,7 @@
 import io
 from collections.abc import Generator
 from typing import Any, override
+from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
@@ -14,6 +15,7 @@ from core.tools.entities.tool_entities import ToolInvokeMessage, ToolParameter
 from graphon.file import FileType
 from graphon.file.file_manager import download
 from graphon.model_runtime.entities.model_entities import ModelType
+from services.app.usage_extend import ApplicationUsage
 from services.model_provider.service import ModelProviderService
 
 
@@ -47,6 +49,8 @@ class ASRTool(BuiltinTool):
             model=model,
         )
         text = model_instance.invoke_speech2text(file=audio_binary)
+        if runtime.tenant_id:
+            ApplicationUsage(tenant_id=runtime.tenant_id, app_id=app_id).audio("asr", str(uuid4()))
         yield self.create_text_message(text)
 
     def get_available_models(self) -> list[tuple[str, str]]:

@@ -4,13 +4,14 @@ import { act, render as renderWithoutRouter, screen, waitFor, within } from '@te
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import SystemManageNavExtend from '@/app/components/main-nav/components/system-manage-nav-extend'
 import SystemManageLayout from '@/app/routes/console/system-manage-extend/layout'
 import SystemIntegrationPage from '@/app/routes/console/system-manage-extend/system-integration/page'
-import SystemManageNavExtend from '@/app/components/main-nav/components/system-manage-nav-extend'
 import { logoutMutationOptions } from '@/service/common-queries'
 import { consoleQuery } from '@/service/console'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import { seedCurrentWorkspaceQuery } from '@/test/console/current-workspace'
+import { seedSystemFeatures } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 
@@ -118,6 +119,7 @@ function mount({
   const client =
     queryClient ??
     new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+  seedSystemFeatures(client)
   seedCurrentWorkspaceQuery(client, { role, id: workspaceId })
   seedAccountProfileQuery(client, { id: accountId })
   const onUrlUpdate = vi.fn()
@@ -187,7 +189,10 @@ describe('global system management through composed owners and generated transpo
         within(screen.getByRole('navigation', { name: 'extend.systemManage.title' })).getAllByRole(
           'link',
         ),
-      ).toHaveLength(3)
+      ).toHaveLength(4)
+      expect(
+        screen.getByRole('link', { name: 'extend.systemManage.menu.workspaces' }),
+      ).toHaveAttribute('href', '/system-manage-extend/workspaces')
       for (const label of ['dingtalk', 'oauth2', 'casdoor'])
         expect(
           screen.getByRole('button', { name: `extend.systemManage.${label}.title` }),
@@ -232,6 +237,7 @@ describe('global system management through composed owners and generated transpo
   )
   it.each([
     '/system-manage-extend',
+    '/system-manage-extend/workspaces',
     '/system-manage-extend/quota-management',
     '/system-manage-extend/code-execution-control',
   ])('denied direct %s never mounts children', async (path) => {

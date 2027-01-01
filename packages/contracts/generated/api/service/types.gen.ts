@@ -4738,6 +4738,11 @@ export type WorkspaceArchivedError = ErrorResponse & {
   status: 403
 }
 
+export type WorkspaceBudgetExceededError = ErrorResponse & {
+  code: 'workspace_budget_exceeded'
+  status: 403
+}
+
 export type WorkspaceNotFoundError = ErrorResponse & {
   code: 'workspace_not_found'
   status: 403
@@ -5082,6 +5087,7 @@ export type PostAudioToTextErrors = {
     | TheDailyCallLimitForThisKeyHasBeenReachedTheCallFailedError
     | TheMonthlyCallLimitForThisKeyHasBeenReachedTheCallFailedError
     | WorkspaceArchivedError
+    | WorkspaceBudgetExceededError
     | WorkspaceNotFoundError
     | ErrorResponse
   413: AudioTooLargeError | ErrorResponse
@@ -5121,6 +5127,7 @@ export type PostChatMessagesErrors = {
     | TheDailyCallLimitForThisKeyHasBeenReachedTheCallFailedError
     | TheMonthlyCallLimitForThisKeyHasBeenReachedTheCallFailedError
     | WorkflowVersionExecutionNotAllowedError
+    | WorkspaceBudgetExceededError
     | ErrorResponse
   404: ErrorResponse
   429: RateLimitError | ErrorResponse
@@ -5182,6 +5189,7 @@ export type PostCompletionMessagesErrors = {
     | InsufficientBalanceCallFailedError
     | TheDailyCallLimitForThisKeyHasBeenReachedTheCallFailedError
     | TheMonthlyCallLimitForThisKeyHasBeenReachedTheCallFailedError
+    | WorkspaceBudgetExceededError
     | ErrorResponse
   429: RateLimitError | ErrorResponse
   500: ErrorResponse
@@ -5315,6 +5323,7 @@ export type PostConversationsByConversationIdNameErrors = {
     | TheDailyCallLimitForThisKeyHasBeenReachedTheCallFailedError
     | TheMonthlyCallLimitForThisKeyHasBeenReachedTheCallFailedError
     | WorkspaceArchivedError
+    | WorkspaceBudgetExceededError
     | WorkspaceNotFoundError
     | ErrorResponse
   404: ConversationFirstMessageNotFoundError | ConversationNotFoundError | ErrorResponse
@@ -9349,6 +9358,7 @@ export type GetMessagesByMessageIdSuggestedErrors = {
     | TheDailyCallLimitForThisKeyHasBeenReachedTheCallFailedError
     | TheMonthlyCallLimitForThisKeyHasBeenReachedTheCallFailedError
     | WorkspaceArchivedError
+    | WorkspaceBudgetExceededError
     | WorkspaceNotFoundError
     | ErrorResponse
   404: AgentVersionNotFoundError | ErrorResponse
@@ -9456,6 +9466,7 @@ export type PostTextToAudioErrors = {
     | TheDailyCallLimitForThisKeyHasBeenReachedTheCallFailedError
     | TheMonthlyCallLimitForThisKeyHasBeenReachedTheCallFailedError
     | WorkspaceArchivedError
+    | WorkspaceBudgetExceededError
     | WorkspaceNotFoundError
     | ErrorResponse
   422: ErrorResponse
@@ -9554,6 +9565,7 @@ export type PostWorkflowsRunErrors = {
     | TheDailyCallLimitForThisKeyHasBeenReachedTheCallFailedError
     | TheMonthlyCallLimitForThisKeyHasBeenReachedTheCallFailedError
     | TriggerWorkflowServiceModeUnavailableError
+    | WorkspaceBudgetExceededError
     | ErrorResponse
   429: RateLimitError | ErrorResponse
   500: ErrorResponse
@@ -9645,6 +9657,7 @@ export type PostWorkflowsByWorkflowIdRunErrors = {
     | TheMonthlyCallLimitForThisKeyHasBeenReachedTheCallFailedError
     | TriggerWorkflowServiceModeUnavailableError
     | WorkflowVersionExecutionNotAllowedError
+    | WorkspaceBudgetExceededError
     | ErrorResponse
   404: ErrorResponse
   429: RateLimitError | ErrorResponse

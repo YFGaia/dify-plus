@@ -9,7 +9,7 @@ from typing import override
 import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
-from models.account import Account, AccountStatus, TenantAccountJoin
+from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantStatus
 from models.knowledge_agent import KnowledgeAgentGrantSpace, KnowledgeAgentWorkspaceSetting
 from models.oauth import OAuthAccessToken, OAuthClient, OAuthGrant
 from repositories.oauth.grant_repository import live_grant
@@ -56,6 +56,7 @@ class SQLAlchemyKnowledgeAgentConnectionRepository(KnowledgeConnections, Workspa
 
     @override
     def bearer(self, token_id: str, *, now: datetime) -> BearerConnection | None:
+        """Read the token's current connection. A missing or archived grant workspace admits no bearer."""
         with self._sessions() as session:
             found = session.execute(
                 sa.select(
@@ -68,6 +69,7 @@ class SQLAlchemyKnowledgeAgentConnectionRepository(KnowledgeConnections, Workspa
                     OAuthClient.name,
                 )
                 .join(OAuthGrant, OAuthGrant.id == OAuthAccessToken.grant_id)
+                .join(Tenant, Tenant.id == OAuthGrant.tenant_id)
                 .outerjoin(Account, Account.id == OAuthGrant.account_id)
                 .outerjoin(
                     TenantAccountJoin,
@@ -81,7 +83,7 @@ class SQLAlchemyKnowledgeAgentConnectionRepository(KnowledgeConnections, Workspa
                     KnowledgeAgentWorkspaceSetting.tenant_id == OAuthGrant.tenant_id,
                 )
                 .outerjoin(OAuthClient, OAuthClient.id == OAuthGrant.client_ref)
-                .where(OAuthAccessToken.id == token_id)
+                .where(OAuthAccessToken.id == token_id, Tenant.status == TenantStatus.NORMAL)
                 .limit(1)
             ).first()
             if found is None:

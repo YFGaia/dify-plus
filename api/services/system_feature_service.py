@@ -148,8 +148,13 @@ class SystemFeatureService:
         return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.COMMUNITY and not dify_config.RBAC_ENABLED
 
     @staticmethod
-    def supports_managed_workspace_creation() -> bool:
-        """Plus administrators can provision extra Community workspaces independently of signup."""
+    def supports_managed_workspaces() -> bool:
+        """Allow instance workspace administration on Community deployments independently of signup."""
+        return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.COMMUNITY
+
+    @staticmethod
+    def supports_workspace_billing() -> bool:
+        """Only Community charges the application workspace independently of personal limits."""
         return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.COMMUNITY
 
     @classmethod

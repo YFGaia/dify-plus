@@ -66,6 +66,7 @@ from graphon.runtime import RuntimeState
 from models import Account
 from models.model import EndUser
 from models.workflow import Workflow, WorkflowAppLog, WorkflowAppLogCreatedFrom
+from services.app.usage_extend import ApplicationUsage
 
 logger = logging.getLogger(__name__)
 
@@ -263,6 +264,7 @@ class WorkflowAppGenerateTaskPipeline(GraphRuntimeStateSupport):
                 features_dict["text_to_speech"].get("voice"),
                 features_dict["text_to_speech"].get("language"),
                 get_credit_usage_app_type(self._application_generate_entity.app_config.app_mode),
+                usage=ApplicationUsage.for_autoplay(self._application_generate_entity),
             )
 
         try:

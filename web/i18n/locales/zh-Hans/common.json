@@ -406,6 +406,9 @@
   "workspace.create.name": "工作空间名称",
   "workspace.create.namePlaceholder": "例如：我的工作空间",
   "workspace.create.nameRequired": "请输入工作空间名称。",
+  "workspace.create.ownerEmail": "所有者邮箱（可选）",
+  "workspace.create.ownerHint": "留空则由你担任所有者。费用由空间承担，沙箱权限取决于所有者邮箱。",
+  "workspace.create.ownerUnavailable": "请输入仅对应一个有效账号的邮箱。",
   "workspace.create.title": "创建工作空间",
   "you": "你"
 }

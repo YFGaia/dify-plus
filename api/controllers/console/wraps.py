@@ -479,6 +479,11 @@ def is_allow_transfer_owner[**P, R](view: Callable[P, R]) -> Callable[P, R]:
         check_workspace_owner_transfer_permission(
             current_tenant_id,
             owner_transfer_allowed=features.is_allow_transfer_workspace,
+            local_allowed=(
+                application_services().workspaces.management.local_permission(current_tenant_id).allow_owner_transfer
+                if features.is_allow_transfer_workspace and SystemFeatureService.supports_managed_workspaces()
+                else True
+            ),
         )
         return view(*args, **kwargs)
 

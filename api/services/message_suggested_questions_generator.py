@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING, cast
+from uuid import uuid4
 
 from dify_trace_sdk.events import SuggestedQuestionsGenerated
 from flask import current_app
@@ -21,8 +22,11 @@ from graphon.model_runtime.entities.llm_entities import LLMResult
 from graphon.model_runtime.entities.message_entities import PromptMessage, UserPromptMessage
 from graphon.model_runtime.entities.model_entities import ModelType, ParameterType
 from libs.datetime_utils import measure_time
+from services.app.usage_extend import ApplicationUsage
+from services.entities.message_entities import MessageAccount
 from services.message_suggested_questions_parser import SuggestedQuestionsAfterAnswerOutputParser
 from services.tracing.scopes import UNCORRELATED, TraceScopes
+from services.webapp_actor_extend import verified_console_account
 
 if TYPE_CHECKING:
     from core.memory.token_buffer_memory import PreparedHistory
@@ -126,7 +130,14 @@ class SuggestedQuestionsGenerator:
             model = self._prepare_model(tenant_id=context.tenant_id, model_config=model_config)
             db.session.remove()
             questions: list[str] = (
-                list(self._invoke(prepared_model=model, histories=histories, instruction_prompt=instruction_prompt))
+                list(
+                    self._invoke(
+                        prepared_model=model,
+                        histories=histories,
+                        instruction_prompt=instruction_prompt,
+                        context=context,
+                    )
+                )
                 if model is not None
                 else []
             )
@@ -225,6 +236,7 @@ class SuggestedQuestionsGenerator:
         histories: str,
         *,
         instruction_prompt: str | None = None,
+        context: "SuggestedQuestionsContext | None" = None,
     ) -> Sequence[str]:
         """Generate with an already resolved model without repeating model resolution."""
         output_parser = SuggestedQuestionsAfterAnswerOutputParser(instruction_prompt=instruction_prompt)
@@ -247,6 +259,7 @@ class SuggestedQuestionsGenerator:
                 model_parameters = _default_suggested_questions_model_parameters(model_instance)
                 stop = []
 
+            execution_id = str(uuid4())
             with use_plugin_daemon_request_timeout(_SUGGESTED_QUESTIONS_TIMEOUT_SECONDS):
                 response: LLMResult = model_instance.invoke_llm(
                     prompt_messages=list(prompt_messages),
@@ -255,6 +268,18 @@ class SuggestedQuestionsGenerator:
                     stream=False,
                 )
 
+            if context is not None:
+                account_id = None
+                if isinstance(context.actor, MessageAccount):
+                    account_id = context.actor.account_id
+                elif context.invoke_from == "web-app":
+                    account_id = verified_console_account(context.app_id, context.actor.end_user_id)
+                ApplicationUsage(
+                    tenant_id=context.tenant_id,
+                    app_id=context.app_id,
+                    account_id=account_id,
+                    key_id=context.app_token_id,
+                ).suggested_questions(execution_id, response.usage)
             text_content = response.message.get_text_content()
             questions = output_parser.parse(text_content) if text_content else []
         except Exception:

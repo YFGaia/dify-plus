@@ -21,7 +21,7 @@ from blinker import Signal
 from dify_agent.protocol.tool_call_limits import AGENT_TOOL_ACTIVITY_META_KEY, AgentToolActivity, ToolCallLimitMetadata
 from dify_trace_sdk.emitter import TraceScope
 from dify_trace_sdk.events import MessageCompleted, TraceCorrelation, TraceEvent
-from sqlalchemy import Connection, Engine, event, select
+from sqlalchemy import Connection, Engine, event, insert, select
 from sqlalchemy.engine.interfaces import DBAPICursor, ExecutionContext
 from sqlalchemy.orm import Session
 
@@ -108,11 +108,12 @@ from models.account import Account
 from models.account_money_extend import AccountMoneyExtend
 from models.api_token_money_extend import ApiTokenMessageJoinsExtend, ApiTokenMoneyExtend
 from models.billing_receipt_extend import BillingReceiptExtend
-from models.enums import ConversationFromSource, CreatorUserRole, MessageFileBelongsTo, MessageStatus
-from models.model import AppMode, Message, MessageAgentThought, MessageAnnotation, MessageFile
+from models.enums import ApiTokenType, ConversationFromSource, CreatorUserRole, MessageFileBelongsTo, MessageStatus
+from models.model import ApiToken, AppMode, Message, MessageAgentThought, MessageAnnotation, MessageFile
 from repositories.conversation_access import ConversationAccessDeniedError
 from repositories.file.upload_file_repository import UploadFileReferenceNotFoundError
 from repositories.message_projection import snapshot_agent_thought
+from services.app.usage_extend import ApplicationUsage
 from services.knowledge.entities.citation import RetrievalSourceMetadata
 from services.moderation_invocation_errors import ModerationUnavailableInvocationError
 from tests.helpers.unit.core.model_fixtures import make_model_config
@@ -821,9 +822,15 @@ class TestSaveMessage:
         created_messages.connect(handle)
         sqlite_session.add_all(
             [
-                ApiTokenMessageJoinsExtend(app_token_id="key", record_id="msg"),
-                ApiTokenMoneyExtend(app_token_id="key", day_used_quota=0, month_used_quota=0, accumulated_quota=0),
+                make_app(app_id="app", tenant_id="tenant"),
+                ApiToken(id="key", type=ApiTokenType.APP, token="ignored", app_id="app", tenant_id="tenant"),
             ]
+        )
+        sqlite_session.execute(insert(ApiTokenMessageJoinsExtend).values(app_token_id="key", record_id="msg"))
+        sqlite_session.execute(
+            insert(ApiTokenMoneyExtend).values(
+                app_token_id="key", day_used_quota=0, month_used_quota=0, accumulated_quota=0
+            )
         )
         stored_message()
         entity = AgentAppGenerateEntity(
@@ -849,8 +856,9 @@ class TestSaveMessage:
         assert _saved(sqlite_session).total_price == actual
         receipt = sqlite_session.scalars(select(BillingReceiptExtend)).one()
         assert (receipt.charge_key, receipt.price_usd) == ("message:msg", actual)
-        payer = sqlite_session.scalars(select(AccountMoneyExtend)).one()
-        assert (payer.account_id, payer.used_quota) == ("owner", actual)
+        assert (receipt.tenant_id, receipt.app_id, receipt.app_token_id) == ("tenant", "app", "key")
+        assert receipt.payer_account_id is None
+        assert sqlite_session.scalar(select(AccountMoneyExtend)) is None
         key = sqlite_session.scalars(select(ApiTokenMoneyExtend)).one()
         assert (key.day_used_quota, key.month_used_quota, key.accumulated_quota) == (actual, actual, actual)
 
@@ -1234,8 +1242,9 @@ class TestSpeech:
         publisher = _ScriptedPublisher()
 
         def create(
-            tenant_id: str, voice: str, language: str | None, app_type: CreditUsageAppType
+            tenant_id: str, voice: str, language: str | None, app_type: CreditUsageAppType, *, usage: ApplicationUsage
         ) -> _ScriptedPublisher:
+            assert usage.tenant_id == tenant_id
             assert publisher.arguments is None
             publisher.arguments = (tenant_id, voice, language, app_type)
             return publisher

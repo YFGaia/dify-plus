@@ -34,6 +34,7 @@ from graphon.model_runtime.model_providers.base.large_language_model import norm
 from graphon.model_runtime.protocols.runtime import ModelRuntime
 from graphon.model_runtime.protocols.tts_runtime import TTSChunk, TTSModelVoice
 from models.provider_ids import ModelProviderID
+from services.credentials.shared_runtime_extend import invoke_model
 from services.plugin.dispatch_identity import PluginDispatchIdentity
 
 # `TS` means tenant scope
@@ -326,7 +327,9 @@ class PluginModelRuntime(ModelRuntime):
             app_id = None
         plugin_id, provider_name = self._split_provider(provider)
         if app_id is None:
-            result = self.client.invoke_llm(
+            result = invoke_model(
+                ModelType.LLM,
+                self.client.invoke_llm,
                 tenant_id=self.tenant_id,
                 user_id=self.user_id,
                 plugin_id=plugin_id,
@@ -341,7 +344,9 @@ class PluginModelRuntime(ModelRuntime):
                 stream=stream,
             )
         else:
-            result = self.client.invoke_llm(
+            result = invoke_model(
+                ModelType.LLM,
+                self.client.invoke_llm,
                 tenant_id=self.tenant_id,
                 user_id=self.user_id,
                 plugin_id=plugin_id,
@@ -524,7 +529,9 @@ class PluginModelRuntime(ModelRuntime):
     ) -> EmbeddingResult:
         """Pass only internal correlation IDs to the client, leaving the billing mapping unchanged."""
         plugin_id, provider_name = self._split_provider(provider)
-        return self.client.invoke_text_embedding(
+        return invoke_model(
+            ModelType.TEXT_EMBEDDING,
+            self.client.invoke_text_embedding,
             request_metadata=security_audit.embedding_metadata(request_metadata),
             tenant_id=self.tenant_id,
             user_id=self.user_id,
@@ -550,7 +557,9 @@ class PluginModelRuntime(ModelRuntime):
     ) -> EmbeddingResult:
         """Pass only internal correlation IDs to the client, leaving the billing mapping unchanged."""
         plugin_id, provider_name = self._split_provider(provider)
-        return self.client.invoke_multimodal_embedding(
+        return invoke_model(
+            ModelType.TEXT_EMBEDDING,
+            self.client.invoke_multimodal_embedding,
             request_metadata=security_audit.embedding_metadata(request_metadata),
             tenant_id=self.tenant_id,
             user_id=self.user_id,
@@ -599,7 +608,9 @@ class PluginModelRuntime(ModelRuntime):
     ) -> RerankResult:
         del request_metadata
         plugin_id, provider_name = self._split_provider(provider)
-        return self.client.invoke_rerank(
+        return invoke_model(
+            ModelType.RERANK,
+            self.client.invoke_rerank,
             tenant_id=self.tenant_id,
             user_id=self.user_id,
             plugin_id=plugin_id,
@@ -628,7 +639,9 @@ class PluginModelRuntime(ModelRuntime):
     ) -> RerankResult:
         del request_metadata
         plugin_id, provider_name = self._split_provider(provider)
-        return self.client.invoke_multimodal_rerank(
+        return invoke_model(
+            ModelType.RERANK,
+            self.client.invoke_multimodal_rerank,
             tenant_id=self.tenant_id,
             user_id=self.user_id,
             plugin_id=plugin_id,

@@ -30,6 +30,7 @@ from controllers.web.error import (
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from extensions.ext_application_services import ApplicationServices
 from graphon.model_runtime.errors.invoke import InvokeError
+from models.account import Tenant
 from models.enums import ConversationFromSource, CustomizeTokenStrategy
 from models.model import App, AppMode, AppModelConfig, EndUser, Site
 from models.model_extend import AppExtend
@@ -42,7 +43,7 @@ from tests.helpers.unit.audio_runtime_fixtures import (
     change_during_audio_parse,
     checked_audio_stream,
 )
-from tests.helpers.unit.model_factories import make_app, make_conversation, make_end_user, make_message
+from tests.helpers.unit.model_factories import make_app, make_conversation, make_end_user, make_message, make_tenant
 
 
 @pytest.fixture
@@ -64,7 +65,9 @@ def web_app(sqlite_session: Session, app: Flask, application_service_graph: Appl
         default_language="en-US",
         customize_token_strategy=CustomizeTokenStrategy.NOT_ALLOW,
     )
-    sqlite_session.add_all([model, site, _end_user(), AppExtend(app_id=model.id, webapp_auth_enabled=False)])
+    sqlite_session.add_all(
+        [make_tenant(), model, site, _end_user(), AppExtend(app_id=model.id, webapp_auth_enabled=False)]
+    )
     sqlite_session.commit()
     return model
 
@@ -354,6 +357,24 @@ def _request_audio(flask: Flask, operation: str) -> TestResponse:
             "/api/audio-to-text", data={"file": (BytesIO(b"audio"), "a.mp3", "audio/mp3")}, headers=headers
         )
     return client.post("/api/text-to-audio", json={"text": "hello"}, headers=headers)
+
+
+@pytest.mark.parametrize("operation", ["audio-to-text", "text-to-audio"])
+def test_web_audio_rejects_exhausted_app_budget_before_provider_lookup(
+    web_app: App,
+    application_service_graph: ApplicationServices,
+    sqlite_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    audio_runtime: AudioRuntimeObservations,
+    operation: str,
+) -> None:
+    flask = _audio_app(web_app, application_service_graph, monkeypatch, enterprise=False)
+    sqlite_session.get_one(Tenant, web_app.tenant_id).custom_config = '{"dify_plus_monthly_limit_usd":"0"}'
+    sqlite_session.commit()
+    response = _request_audio(flask, operation)
+    assert response.status_code == 403, response.data
+    assert response.get_json()["code"] == "workspace_budget_exceeded"
+    assert not audio_runtime.resolutions
 
 
 # spec: webapp-runtime-and-conversations/web-audio-rechecks-passport-access-after-input-parsing

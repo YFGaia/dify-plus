@@ -79,6 +79,7 @@ from models.account import (
 )
 from models.provider_ids import ToolProviderID
 from services.entities.model_provider_entities import ProviderEntityResponse
+from services.errors.plugin import PluginInstallationForbiddenError
 from services.plugin.plugin_auto_upgrade_service import PluginAutoUpgradeService
 from services.plugin.plugin_permission_service import PluginPermissionService
 from services.tools.tools_transform_service import ToolTransformService
@@ -864,6 +865,8 @@ class PluginInstallFromPkgApi(Resource):
     def post(self, req_data: ParserPluginIdentifiers, tenant_id: str):
         try:
             response = PluginService.install_from_local_pkg(tenant_id, req_data.plugin_unique_identifiers)
+        except PluginInstallationForbiddenError as e:
+            raise Forbidden(e.description) from e
         except PluginDaemonClientSideError as e:
             raise PluginOperationError(e.description) from e
 
@@ -892,6 +895,8 @@ class PluginInstallFromGithubApi(Resource):
                 req_data.version,
                 req_data.package,
             )
+        except PluginInstallationForbiddenError as e:
+            raise Forbidden(e.description) from e
         except PluginDaemonClientSideError as e:
             raise PluginOperationError(e.description) from e
 
@@ -913,6 +918,8 @@ class PluginInstallFromMarketplaceApi(Resource):
     def post(self, req_data: ParserPluginIdentifiers, tenant_id: str):
         try:
             response = PluginService.install_from_marketplace_pkg(tenant_id, req_data.plugin_unique_identifiers)
+        except PluginInstallationForbiddenError as e:
+            raise Forbidden(e.description) from e
         except PluginDaemonClientSideError as e:
             raise PluginOperationError(e.description) from e
 
@@ -1073,6 +1080,8 @@ class PluginUpgradeFromMarketplaceApi(Resource):
                     tenant_id, req_data.original_plugin_unique_identifier, req_data.new_plugin_unique_identifier
                 )
             )
+        except PluginInstallationForbiddenError as e:
+            raise Forbidden(e.description) from e
         except PluginDaemonClientSideError as e:
             raise PluginOperationError(e.description) from e
 
@@ -1102,6 +1111,8 @@ class PluginUpgradeFromGithubApi(Resource):
                     req_data.package,
                 )
             )
+        except PluginInstallationForbiddenError as e:
+            raise Forbidden(e.description) from e
         except PluginDaemonClientSideError as e:
             raise PluginOperationError(e.description) from e
 

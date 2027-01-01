@@ -9,6 +9,7 @@ from models.model import UploadFile
 from models.tools import ToolFile
 from repositories.file.file_grant_repository import FileGrantRepository
 from services.entities.file_grant_entities import FileGrantContext, FileKind, FileRef, ResolvedFile
+from tests.helpers.unit.model_factories import make_tenant
 
 _TENANT_ID = "22222222-2222-4222-8222-222222222222"
 _USER_ID = "11111111-1111-4111-8111-111111111111"
@@ -56,6 +57,7 @@ def test_resolve_owned_files_rejects_each_mismatched_owner_dimension(
 ) -> None:
     """Given committed files differing in one owner dimension, return only the caller's file."""
     with sqlite_session_factory.begin() as session:
+        session.add_all(make_tenant(tenant_id=workspace_id) for workspace_id in {_TENANT_ID, tenant_id})
         session.add(_upload(file_id=_FILE_ID, tenant_id=_TENANT_ID, owner_id=_USER_ID))
         if kind == FileKind.UPLOAD:
             session.add(_upload(file_id=_OTHER_FILE_ID, tenant_id=tenant_id, owner_id=owner_id, role=role))
@@ -88,6 +90,7 @@ def test_resolve_owned_files_preserves_order_duplicates_and_file_kind(
 ) -> None:
     """Resolve overlapping table IDs without mixing kinds, losing missing slots or deduplicating results."""
     with sqlite_session_factory.begin() as session:
+        session.add(make_tenant(tenant_id=_TENANT_ID))
         session.add(_upload(file_id=_FILE_ID, tenant_id=_TENANT_ID, owner_id=_USER_ID))
         tool_file = ToolFile(
             tenant_id=_TENANT_ID,
@@ -127,6 +130,7 @@ def test_resolve_owned_files_uses_one_query_per_file_kind(
     end_user_id = "11111111-1111-4111-8111-111111111111"
     tenant_id = "22222222-2222-4222-8222-222222222222"
     with sqlite_session_factory.begin() as session:
+        session.add(make_tenant(tenant_id=tenant_id))
         upload = UploadFile(
             tenant_id=tenant_id,
             storage_type=StorageType.OPENDAL,

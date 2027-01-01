@@ -73,6 +73,13 @@ async function setup(
           members: { pendingInvitations: { get: async () => ({ invitations: [] }) } },
         },
         current: {
+          permission: {
+            get: () => ({
+              workspace_id: TEST_WORKSPACE_ID,
+              allow_member_invite: true,
+              allow_owner_transfer: true,
+            }),
+          },
           members: {
             get: async () => ({ accounts }),
             byMemberId: {

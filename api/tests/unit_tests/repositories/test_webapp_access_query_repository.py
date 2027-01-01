@@ -7,6 +7,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.public_runtime import published_app_filter
+from models.account import Tenant, TenantStatus
 from models.agent import (
     Agent,
     AgentConfigRevision,
@@ -23,17 +24,20 @@ from models.model import CustomizeTokenStrategy as _public_app_availability_Cust
 from models.workflow import Workflow, WorkflowType
 from repositories.web_passport_repository import WebPassportRepository
 from repositories.webapp_access_query_repository import WebAppAccessQueryRepository
+from services.entities.passport_entities import WebAppResourceAccess
 from services.webapp_access_query_service import WebAppAccessUnavailableError
 
 """Exercise the shared public publication gate using real persisted owner chains."""
 
 
 def _app(session: Session, mode: AppMode) -> App:
+    tenant = Tenant(name="WebApp workspace")
     app = App(
-        id=str(uuid4()), tenant_id=str(uuid4()), name="Private fixture", mode=mode, enable_site=True, enable_api=True
+        id=str(uuid4()), tenant_id=tenant.id, name="Private fixture", mode=mode, enable_site=True, enable_api=True
     )
     session.add_all(
         [
+            tenant,
             app,
             Site(
                 app_id=app.id,
@@ -216,6 +220,9 @@ _OTHER_TENANT_ID = "55555555-5555-5555-5555-555555555555"
 
 
 def _persist_webapp_session(session: Session, *, enable_site: bool = True) -> None:
+    tenant = Tenant(name="Session workspace")
+    tenant.id = _TENANT_ID
+    session.add(tenant)
     session.add(
         App(
             id=_APP_ID,
@@ -253,13 +260,15 @@ def _persist_webapp_session(session: Session, *, enable_site: bool = True) -> No
 
 def test_find_app_id_by_code_returns_matching_site_app(sqlite_session_factory: sessionmaker[Session]) -> None:
     with sqlite_session_factory.begin() as session:
+        tenant = Tenant(name="WebApp workspace")
+        session.add(tenant)
         config = AppModelConfig(app_id=_APP_ID)
         config.id = "22222222-2222-2222-2222-222222222222"
         session.add(config)
         session.add(
             App(
                 id=_APP_ID,
-                tenant_id=_APP_ID,
+                tenant_id=tenant.id,
                 name="Test App",
                 mode=AppMode.CHAT,
                 enable_site=True,
@@ -289,13 +298,15 @@ def test_inactive_or_dangling_site_does_not_resolve_as_public_app(
 ) -> None:
     with sqlite_session_factory.begin() as session:
         if disabled != "deleted-app":
+            tenant = Tenant(name="WebApp workspace")
+            session.add(tenant)
             config = AppModelConfig(app_id=_APP_ID)
             config.id = "22222222-2222-2222-2222-222222222222"
             session.add(config)
             session.add(
                 App(
                     id=_APP_ID,
-                    tenant_id=_APP_ID,
+                    tenant_id=tenant.id,
                     name="Test App",
                     mode=AppMode.CHAT,
                     enable_site=disabled != "app",
@@ -366,6 +377,20 @@ def test_find_active_session_returns_framework_neutral_record(
 
     assert record is not None
     assert record.end_user_session_id == "browser-session"
+
+
+def test_archived_workspace_rejects_an_inherited_app_and_existing_session(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    _persist_webapp_session(sqlite_session)
+    repository = WebAppAccessQueryRepository(session_factory=sqlite_session_factory)
+    workspace = sqlite_session.get(Tenant, _TENANT_ID)
+    assert workspace is not None
+    assert repository.resource_access(_APP_ID, None) is WebAppResourceAccess.INHERITED
+    workspace.status = TenantStatus.ARCHIVE
+    sqlite_session.commit()
+    assert repository.resource_access(_APP_ID, None) is WebAppResourceAccess.DENIED
+    assert repository.find_active_session(app_id=_APP_ID, app_code="site-code", end_user_id=_END_USER_ID) is None
 
 
 def test_find_active_session_rejects_disabled_app(

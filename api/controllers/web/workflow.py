@@ -32,8 +32,7 @@ from controllers.web.error import (
     WebExecutionResourcesChangedHTTPError,
 )
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
-from controllers.web.error_extend import AccountNoMoneyErrorExtend
-from controllers.web.wraps import WebApiResource, require_generation_payer
+from controllers.web.wraps import WEB_GENERATION_ERRORS, WebApiResource, require_generation_payer
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.errors.error import (
     ModelCurrentlyNotSupportError,
@@ -69,7 +68,7 @@ register_response_schema_models(web_ns, GeneratedAppResponse, SimpleResultRespon
 @web_ns.route("/workflows/run")
 class WorkflowRunApi(WebApiResource):
     @error_responses(
-        AccountNoMoneyErrorExtend,
+        *WEB_GENERATION_ERRORS,
         ConnectionCheckUnavailableHTTPError,
         ConnectionConfigurationHTTPError,
         ConnectionLoginRequiredError,

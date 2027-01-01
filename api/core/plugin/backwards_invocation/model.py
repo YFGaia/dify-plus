@@ -61,6 +61,7 @@ from graphon.model_runtime.entities.message_entities import (
 from graphon.model_runtime.entities.model_entities import ModelType
 from models.account import Tenant
 from models.provider_ids import ModelProviderID
+from services.app.usage_extend import ApplicationUsage
 
 
 def _json_compatible(value: Any) -> Any:
@@ -520,7 +521,7 @@ class PluginModelBackwardsInvocation(BaseBackwardsInvocation):
         def handle() -> Generator[dict[str, Any]]:
             response = model_instance.invoke_tts(content_text=payload.content_text, voice=payload.voice)
             audio_stream, mime_type = inspect_audio_stream(response, get_model_audio_mime_type(model_instance))
-            for chunk in audio_stream:
+            for chunk in ApplicationUsage(tenant_id=tenant.id).audio_stream(audio_stream):
                 yield {"result": hexlify(chunk).decode("utf-8"), "mime_type": mime_type}
 
         return handle()
@@ -546,6 +547,7 @@ class PluginModelBackwardsInvocation(BaseBackwardsInvocation):
             temp.seek(0)
 
             response = model_instance.invoke_speech2text(file=temp)
+            ApplicationUsage(tenant_id=tenant.id).audio("asr", str(uuid4()))
 
             return {
                 "result": response,

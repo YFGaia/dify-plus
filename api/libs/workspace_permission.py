@@ -4,7 +4,7 @@ Workspace permission helper functions.
 These helpers check both billing/plan level and workspace-specific policy level permissions.
 Checks are performed at two levels:
 1. Billing/plan level - via an injected owner-transfer policy value
-2. Workspace policy level - via EnterpriseService (admin-configured per workspace)
+2. Workspace policy level - local Community policy or EnterpriseService
 """
 
 import logging
@@ -18,7 +18,7 @@ from services.enterprise.enterprise_service import EnterpriseService
 logger = logging.getLogger(__name__)
 
 
-def check_workspace_member_invite_permission(workspace_id: str) -> None:
+def check_workspace_member_invite_permission(workspace_id: str, *, local_allowed: bool = True) -> None:
     """
     Check if workspace allows member invitations at both billing and policy levels.
 
@@ -28,10 +28,13 @@ def check_workspace_member_invite_permission(workspace_id: str) -> None:
 
     Args:
         workspace_id: The workspace ID to check permissions for
+        local_allowed: Local policy supplied by the Community adapter.
 
     Raises:
         Forbidden: If either billing plan or workspace policy prohibits member invitations
     """
+    if not local_allowed:
+        raise Forbidden("Workspace policy prohibits member invitations")
     # Check the enterprise workspace policy only in the Enterprise edition.
     if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.ENTERPRISE:
         try:
@@ -48,6 +51,7 @@ def check_workspace_owner_transfer_permission(
     workspace_id: str,
     *,
     owner_transfer_allowed: bool,
+    local_allowed: bool = True,
 ) -> None:
     """
     Check if workspace allows owner transfer at both billing and policy levels.
@@ -59,12 +63,15 @@ def check_workspace_owner_transfer_permission(
     Args:
         workspace_id: The workspace ID to check permissions for
         owner_transfer_allowed: Whether the workspace plan permits ownership transfer
+        local_allowed: Local policy supplied by the Community adapter.
 
     Raises:
         Forbidden: If either billing plan or workspace policy prohibits ownership transfer
     """
     if not owner_transfer_allowed:
         raise Forbidden("Your current plan does not allow workspace ownership transfer")
+    if not local_allowed:
+        raise Forbidden("Workspace policy prohibits ownership transfer")
 
     # Check the enterprise workspace policy only in the Enterprise edition.
     if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.ENTERPRISE:

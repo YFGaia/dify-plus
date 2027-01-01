@@ -3,6 +3,7 @@ import type {
   TenantListItemResponse,
 } from '@dify/contracts/api/console/workspaces/types.gen'
 import { zLicenseStatus } from '@dify/contracts/api/console/system-features/zod.gen'
+import { ORPCError } from '@orpc/client'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
@@ -694,6 +695,37 @@ describe('Managed workspace creation', () => {
     renderWorkspaceCard({ systemFeatures: { deployment_edition: 'COMMUNITY' } })
     await user.click(screen.getByRole('button', { name: workspaceMenuAccessibleName }))
     expect(screen.queryByText('common.workspace.create.title')).not.toBeInTheDocument()
+  })
+
+  it('allows correcting an unavailable owner without switching or issuing a second request ID', async () => {
+    const user = userEvent.setup()
+    managedWorkspace.allowed = true
+    managedWorkspace.create
+      .mockRejectedValueOnce(
+        new ORPCError('managed_workspace_owner_unavailable', { defined: true, status: 422 }),
+      )
+      .mockResolvedValue({ workspace_id: 'assigned' })
+    renderWorkspaceCard({ systemFeatures: { deployment_edition: 'COMMUNITY' } })
+    await user.click(screen.getByRole('button', { name: workspaceMenuAccessibleName }))
+    await user.click(screen.getByRole('button', { name: 'common.workspace.create.title' }))
+    await user.type(
+      screen.getByRole('textbox', { name: 'common.workspace.create.name' }),
+      'Finance',
+    )
+    const owner = screen.getByRole('textbox', { name: 'common.workspace.create.ownerEmail' })
+    await user.type(owner, 'inactive@example.test')
+    await user.click(screen.getByRole('button', { name: 'common.operation.create' }))
+    await screen.findByText('common.workspace.create.ownerUnavailable')
+    await user.clear(owner)
+    await user.type(owner, 'finance@example.test')
+    await user.click(screen.getByRole('button', { name: 'common.operation.create' }))
+    await screen.findByRole('button', { name: 'common.workspace.create.title' })
+    expect(managedWorkspace.create.mock.calls[1]?.[0].body).toEqual({
+      name: 'Finance',
+      request_id: managedWorkspace.create.mock.calls[0]?.[0].body.request_id,
+      owner_email: 'finance@example.test',
+    })
+    expect(mockSwitchWorkspace).not.toHaveBeenCalled()
   })
 
   it('creates a named workspace without switching and ignores double submission', async () => {

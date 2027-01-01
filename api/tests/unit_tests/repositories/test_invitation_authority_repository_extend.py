@@ -608,7 +608,7 @@ def test_migration_head_link_and_schema_match_without_executing_migration(monkey
     assert migration["revision"] == "023_invitation_authority"
     assert migration["down_revision"] == "022_casdoor_avatar_cursor"
     scripts = ScriptDirectory(str(ROOT / "api/migrations_extend"))
-    assert scripts.get_heads() == ["028_resource_access"]
+    assert scripts.get_heads() == ["030_workspace_grants"]
     assert migration["revision"] in {revision.revision for revision in scripts.walk_revisions()}
     metadata = sa.MetaData()
     drops = []

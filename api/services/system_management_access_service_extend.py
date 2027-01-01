@@ -29,7 +29,10 @@ class SystemManagementMembership:
 
 class SystemManagementAccessService:
     @staticmethod
-    def membership(account: object | None, *, session: Session) -> SystemManagementMembership | None:
+    def membership(
+        account: object | None, *, session: Session, for_update: bool = False
+    ) -> SystemManagementMembership | None:
+        """Return an admitted administrator or None. Writers may lock the authorization rows through commit."""
         # Only authenticated local Account principals reach management. IdP
         # projections and arbitrary objects cannot impersonate one by its id.
         if not isinstance(account, Account):
@@ -45,7 +48,7 @@ class SystemManagementAccessService:
         # Selecting scalar columns bypasses the identity map's cached attributes.
         # Authorization must not flush unrelated pending writes on a read path.
         with session.no_autoflush:
-            rows = session.execute(
+            query = (
                 select(TenantAccountJoin.tenant_id, TenantAccountJoin.role, SystemManagementScopeExtend.tenant_id)
                 .join(Account, Account.id == TenantAccountJoin.account_id)
                 .join(Tenant, Tenant.id == TenantAccountJoin.tenant_id)
@@ -57,7 +60,8 @@ class SystemManagementAccessService:
                     TenantAccountJoin.current.is_(True),
                     Tenant.status == TenantStatus.NORMAL,
                 )
-            ).all()
+            )
+            rows = session.execute(query.with_for_update() if for_update else query).all()
         # Corrupt multiple current joins must never pick a convenient workspace.
         if len(rows) != 1:
             return None

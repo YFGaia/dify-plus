@@ -210,7 +210,7 @@ def test_model_preparation_failure_preserves_historical_config_and_inputs(
     harness.assert_closed()
 
 
-def test_shared_repository_preserves_each_use_cases_deleted_conversation_policy(
+def test_deleted_conversation_cannot_start_another_generation(
     harness: _Harness, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
     with sqlite_session_factory.begin() as session:
@@ -230,9 +230,11 @@ def test_shared_repository_preserves_each_use_cases_deleted_conversation_policy(
             )
         assert session.in_transaction()
 
-    assert harness.source().historical_model_config_id == harness.historical_config_id
-    with pytest.raises(ValueError, match="Invalid plugin id invalid/provider"):
+    assert harness.source().historical_model_config_id is None
+    with pytest.raises(MoreLikeThisConfigNotFoundError):
         harness.generate()
+    assert harness.scoped_sessions == []
+    assert harness.committed_sessions == []
     harness.assert_closed()
 
 

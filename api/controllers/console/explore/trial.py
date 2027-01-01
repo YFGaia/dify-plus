@@ -78,7 +78,11 @@ from controllers.console.explore.error import (
 )
 from controllers.console.explore.trial_app_admission import get_trial_app, get_trial_app_for_stop, trial_access_errors
 from controllers.console.files import FILE_UPLOAD_PARAMS, upload_file_from_request_context
-from controllers.console.flask_admission import console_account_admission
+from controllers.console.flask_admission import (
+    GENERATION_LIMIT_ERRORS,
+    console_account_admission,
+    require_generation_limits,
+)
 from controllers.console.remote_files import RemoteFileUploadPayload, upload_remote_file
 from controllers.console.wraps import cloud_edition_billing_resource_check, model_validate
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
@@ -728,6 +732,7 @@ class TrialChatTaskStopApi(Resource):
 )
 class TrialMessageSuggestedQuestionApi(Resource):
     @error_responses(
+        *GENERATION_LIMIT_ERRORS,
         AgentVersionNotFoundHTTPError,
         AppSuggestedQuestionsAfterAnswerDisabledError,
         AppUnavailableError,
@@ -744,6 +749,7 @@ class TrialMessageSuggestedQuestionApi(Resource):
         if trial_app.app_mode not in {"chat", "agent-chat", "agent", "advanced-chat"}:
             raise NotChatAppError()
 
+        require_generation_limits(trial_app.tenant_id, request_context.account_id)
         try:
             questions = application_services().message_suggested_questions.get_suggested_questions(
                 app_id=trial_app.app_id,
@@ -783,6 +789,7 @@ class TrialMessageSuggestedQuestionApi(Resource):
 @contextmanager
 def _trial_audio(context: RequestContext, app: TrialAppRef) -> Generator[TrialReservation]:
     """Keep the reservation through the response's initial MIME inspection."""
+    require_generation_limits(app.tenant_id, context.account_id)
     with (
         audio_errors(CONSOLE_AUDIO_ERRORS),
         trial_access_errors(),
@@ -799,6 +806,7 @@ def _trial_audio(context: RequestContext, app: TrialAppRef) -> Generator[TrialRe
 )
 class TrialChatAudioApi(Resource):
     @error_responses(
+        *GENERATION_LIMIT_ERRORS,
         AppUnavailableError,
         AudioTooLargeError,
         CompletionRequestError,
@@ -825,6 +833,7 @@ class TrialChatAudioApi(Resource):
             transcript = application_services().apps.audio.transcript_asr(
                 app=AudioAppRef(app_id=trial_app.app_id, tenant_id=trial_app.tenant_id, app_mode=trial_app.app_mode),
                 audio=audio,
+                account_id=request_context.account_id,
             )
             return dump_response(AudioTranscriptResponse, transcript)
 
@@ -835,6 +844,7 @@ class TrialChatAudioApi(Resource):
 )
 class TrialChatTextApi(Resource):
     @error_responses(
+        *GENERATION_LIMIT_ERRORS,
         AppUnavailableError,
         CompletionRequestError,
         ProviderModelCurrentlyNotSupportError,

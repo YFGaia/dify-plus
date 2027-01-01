@@ -37,6 +37,7 @@ from models.provider_ids import ToolProviderID
 from models.tools import BuiltinToolProvider, ToolOAuthSystemClient, ToolOAuthTenantClient
 from repositories.end_user_connection_repository import EndUserConnectionRepository
 from services.credentials.query import CredentialQuery, ToolCredentialRecord
+from services.credentials.shared_runtime_extend import search_route, verified_routes
 from services.plugin.dispatch_identity import PluginOAuthClientConfig
 from services.tools.tools_transform_service import ToolTransformService
 
@@ -617,6 +618,7 @@ class BuiltinToolManageService:
 
         # get all user added providers
         db_providers: list[BuiltinToolProvider] = ToolManager.list_default_builtin_providers(tenant_id)
+        routes = verified_routes(tenant_id, tools=True)
 
         # rewrite db_providers
         for db_provider in db_providers:
@@ -650,6 +652,24 @@ class BuiltinToolManageService:
                 ToolTransformService.repack_provider(tenant_id=tenant_id, provider=user_builtin_provider)
 
                 tools = provider_controller.get_tools()
+                if not user_builtin_provider.is_team_authorization and isinstance(
+                    provider_controller, PluginToolProviderController
+                ):
+                    shared_tools = [
+                        tool
+                        for tool in tools
+                        if not tool.entity.has_runtime_parameters
+                        and search_route(
+                            routes,
+                            user_builtin_provider.name,
+                            provider_controller.plugin_unique_identifier,
+                            tool.entity.identity.name,
+                        )
+                    ]
+                    if shared_tools:
+                        user_builtin_provider.is_team_authorization = True
+                        user_builtin_provider.allow_delete = False
+                        tools = shared_tools
                 for tool in tools or []:
                     user_builtin_provider.tools.append(
                         ToolTransformService.convert_tool_entity_to_api_entity(

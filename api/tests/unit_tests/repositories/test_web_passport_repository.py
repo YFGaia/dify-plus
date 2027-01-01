@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from fields.end_user_fields import EndUserDetail, SimpleEndUser
+from models.account import Tenant
 from models.enums import CustomizeTokenStrategy, EndUserType
 from models.model import App, AppMode, AppModelConfig, EndUser, IconType, Site
 from repositories.app_scoped_end_user_repository import AppScopedEndUserRepo
@@ -46,7 +47,9 @@ def _persist_webapp(
         customize_token_strategy=CustomizeTokenStrategy.UUID,
         code=app_code,
     )
-    session.add_all([app, site])
+    tenant = Tenant(name="WebApp workspace")
+    tenant.id = app.tenant_id
+    session.add_all([tenant, app, site])
     if published:
         config = AppModelConfig(app_id=app.id)
         config.id = _stable_uuid(f"config:{identity}")

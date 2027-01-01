@@ -23,8 +23,7 @@ from controllers.web.error import (
     ProviderNotInitializeError,
     ProviderQuotaExceededError,
 )
-from controllers.web.error_extend import AccountNoMoneyErrorExtend
-from controllers.web.wraps import WebApiResource, require_generation_payer
+from controllers.web.wraps import WEB_GENERATION_ERRORS, WebApiResource, require_generation_payer
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from extensions.ext_application_services import application_services
 from fields.conversation_fields import ResultResponse
@@ -176,7 +175,7 @@ class MessageFeedbackApi(WebApiResource):
 @web_ns.route("/messages/<uuid:message_id>/more-like-this")
 class MessageMoreLikeThisApi(WebApiResource):
     @error_responses(
-        AccountNoMoneyErrorExtend,
+        *WEB_GENERATION_ERRORS,
         AppMoreLikeThisDisabledError,
         AppUnavailableError,
         CompletionRequestError,
@@ -254,6 +253,7 @@ class MessageMoreLikeThisApi(WebApiResource):
 @web_ns.route("/messages/<uuid:message_id>/suggested-questions")
 class MessageSuggestedQuestionApi(WebApiResource):
     @error_responses(
+        *WEB_GENERATION_ERRORS,
         AgentVersionNotFoundError,
         AppSuggestedQuestionsAfterAnswerDisabledError,
         AppUnavailableError,
@@ -293,6 +293,7 @@ class MessageSuggestedQuestionApi(WebApiResource):
         if app_mode not in {AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT}:
             raise NotChatAppError()
 
+        require_generation_payer(app_model, end_user)
         message_id_str = str(message_id)
 
         try:

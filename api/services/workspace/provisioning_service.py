@@ -3,6 +3,7 @@
 import logging
 from collections.abc import Callable
 from contextlib import AbstractContextManager, suppress
+from dataclasses import replace
 from typing import Protocol
 
 from enums.account import TenantAccountRole
@@ -23,6 +24,8 @@ logger = logging.getLogger(__name__)
 
 
 class WorkspaceOwnerQuery(Protocol):
+    def unique_email_id(self, email: str) -> str | None: ...
+
     def find_first_by_email(self, email: str) -> AccountSnapshot | None: ...
 
     def get(self, account_id: str) -> AccountSnapshot | None: ...
@@ -59,6 +62,7 @@ class WorkspaceProvisioningStore(Protocol):
         before_commit: Callable[[], None],
         first_workspace_after_joining: str | None = None,
         requested_workspace: tuple[str, str] | None = None,
+        managed_owner_email: str | None = None,
     ) -> CreatedWorkspace | None:
         """Hold the owner lock from eligibility checks through commit.
 
@@ -70,6 +74,8 @@ class WorkspaceProvisioningStore(Protocol):
         to ``active`` (with ``initialized_at`` set) in the same lock window while
         returning None. A requested (ID, name) is reserved by the workspace
         primary key before preparation can create resources for the ID.
+        A managed owner email requires a unique active match to the supplied
+        owner ID under lock before any resource is created.
         """
         ...
 
@@ -199,17 +205,31 @@ class WorkspaceProvisioningService:
         assert workspace is not None
         return workspace
 
-    def create_managed_workspace(self, *, account_id: str, name: str, workspace_id: str) -> CreatedWorkspace:
+    def create_managed_workspace(
+        self, *, account_id: str, name: str, workspace_id: str, owner_email: str | None = None
+    ) -> CreatedWorkspace:
         """Provision for an admitted instance administrator and keep their current workspace.
 
         The caller supplies the authenticated account and a stable, account-scoped
         request ID. The store reserves that ID before preparing keys or defaults.
+        If supplied, the email must identify one active account. Only that
+        account receives membership. Otherwise the administrator is the owner.
         The signup policy applies only to self-service creation.
         """
         owner = self._owners.get(account_id)
         if owner is None or owner.status != "active":
             raise WorkSpaceNotAllowedCreateError()
-        workspace = self._create(name=name, owner_id=account_id, enforce_capacity=True, workspace_id=workspace_id)
+        owner_id = account_id if owner_email is None else self._owners.unique_email_id(owner_email)
+        if owner_id is None:
+            raise WorkspaceOwnerNotFoundError()
+        workspace = self._create(
+            name=name,
+            owner_id=owner_id,
+            enforce_capacity=True,
+            workspace_id=workspace_id,
+            managed_owner_email=owner_email,
+            managed_actor_id=account_id,
+        )
         assert workspace is not None
         return workspace
 
@@ -237,7 +257,11 @@ class WorkspaceProvisioningService:
         only_if_no_active_workspace: bool = False,
         first_workspace_after_joining: str | None = None,
         workspace_id: str | None = None,
+        managed_owner_email: str | None = None,
+        managed_actor_id: str | None = None,
     ) -> CreatedWorkspace | None:
+        """Prepare defaults only after admission and owner checks. Notify only for committed workspaces."""
+
         def provision(before_commit: Callable[[], None]) -> CreatedWorkspace | None:
             conditional_creation = only_if_no_active_workspace or first_workspace_after_joining is not None
             if enforce_capacity and not conditional_creation and not self._policies.has_workspace_capacity():
@@ -258,6 +282,8 @@ class WorkspaceProvisioningService:
                 )
                 if owner_id is not None:
                     self._effects.bind_owner(creation.id, owner_id)
+                if managed_actor_id is not None:
+                    creation = replace(creation, managed_actor_id=managed_actor_id)
                 return creation
 
             return self._provisioning.provision(
@@ -268,6 +294,7 @@ class WorkspaceProvisioningService:
                 before_commit=before_commit,
                 first_workspace_after_joining=first_workspace_after_joining,
                 requested_workspace=(workspace_id, name) if workspace_id is not None else None,
+                managed_owner_email=managed_owner_email,
             )
 
         if enforce_capacity:

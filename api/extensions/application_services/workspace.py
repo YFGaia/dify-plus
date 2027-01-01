@@ -16,16 +16,22 @@ from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.app.console_repository import ConsoleAppRepository
 from repositories.credentials.query_repository import CredentialQueryRepository
 from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
+from repositories.workspace.budget_extend import WorkspaceBudgetRepository
+from repositories.workspace.credential_grants_extend import WorkspaceCredentialGrantRepository
 from repositories.workspace.resource_cleanup_repository import WorkspaceResourceCleanupRepository
+from repositories.workspace.resources_extend import WorkspaceResourcesRepository
 from repositories.workspace.workspace_repository import WorkspaceMemberRemovalRepository, WorkspaceRepository
 from services.account.adapters import RedisInvitationTokenStore
 from services.api_token_service import ApiTokenCache
 from services.file_service import FileService
 from services.plugin.plugin_parameter_gateway import DaemonPluginParameterGateway
 from services.plugin.plugin_parameter_service import PluginParameterService, PluginParameterSubscriptions
+from services.system_feature_service import SystemFeatureService
 from services.trigger.provider_loader import PluginTriggerProviderLoader
 from services.trigger.trigger_subscription_builder_service import TriggerSubscriptionBuilderQuery
+from services.workspace.budget_extend import WorkspaceBudget
 from services.workspace.contracts import WorkspaceMemberRemovalRequest
+from services.workspace.credential_grants_extend import WorkspaceCredentialGrants
 from services.workspace.gateways import (
     DeploymentWorkspaceCreationPolicy,
     DeploymentWorkspaceFeatureGateway,
@@ -49,11 +55,15 @@ from services.workspace.member_service import (
 )
 from services.workspace.provisioning_service import WorkspaceProvisioningService
 from services.workspace.resource_cleanup_service import WorkspaceResourceCleanupService
+from services.workspace.resources_extend import WorkspaceResources
 from services.workspace.service import WorkspaceQueryService, WorkspaceService
 
 
 @dataclass(frozen=True, slots=True)
 class WorkspaceServices:
+    resources: WorkspaceResources
+    credential_grants: WorkspaceCredentialGrants
+    budget: WorkspaceBudget
     queries: WorkspaceQueryService
     management: WorkspaceService
     provisioning: WorkspaceProvisioningService
@@ -92,6 +102,7 @@ def build_workspace_membership_services(
     """Build the workspace prerequisites shared by account registration and invitations."""
     members = WorkspaceMemberService(
         workspaces=workspaces,
+        use_local_permissions=SystemFeatureService.supports_managed_workspaces(),
         begin_member_removal=partial(member_removal_transaction, database_client),
         accounts=accounts,
         access=DeploymentWorkspaceMemberAccessGateway(invitations=invitation_tokens),
@@ -128,9 +139,13 @@ def build_workspace_services(
     trigger_providers: PluginTriggerProviderLoader,
 ) -> WorkspaceServices:
     return WorkspaceServices(
+        resources=WorkspaceResourcesRepository(database_client),
+        credential_grants=WorkspaceCredentialGrantRepository(database_client),
+        budget=WorkspaceBudgetRepository(database_client),
         queries=WorkspaceQueryService(workspaces=workspaces, plans=DeploymentWorkspacePlanGateway()),
         management=WorkspaceService(
             workspaces=workspaces,
+            use_local_permissions=SystemFeatureService.supports_managed_workspaces(),
             features=DeploymentWorkspaceFeatureGateway(),
             logos=WorkspaceFileGateway(files=files),
         ),

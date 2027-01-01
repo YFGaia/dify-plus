@@ -63,6 +63,7 @@ from models.provider import (
     TenantPreferredModelProvider,
 )
 from models.provider_ids import ModelProviderID
+from services.credentials.shared_runtime_extend import SharedModelCredentials, SharedRoute, model_routes
 
 logger = logging.getLogger(__name__)
 
@@ -229,6 +230,7 @@ class ProviderConfiguration(BaseModel):
     _cached_provider_schema: ProviderEntity | None = PrivateAttr(default=None)
     _original_provider_configurate_methods: tuple[ConfigurateMethod, ...] = PrivateAttr(default_factory=tuple)
     _policy_checked_credential_ids: set[str] = PrivateAttr(default_factory=set)
+    _shared_models: dict[tuple[ModelType, str], SharedRoute] = PrivateAttr(default_factory=dict)
 
     @classmethod
     def model_validate_with_configurate_methods_registry(
@@ -290,10 +292,38 @@ class ProviderConfiguration(BaseModel):
                 )
         return self
 
-    def bind_model_runtime(self, model_runtime: ModelRuntime) -> None:
-        """Attach the already-composed runtime for request-bound call chains."""
+    def bind_model_runtime(self, model_runtime: ModelRuntime, *, shared_routes: tuple[SharedRoute, ...] = ()) -> None:
+        """Bind the request runtime. Only unconfigured, enabled routes may use a shared reference."""
+        from core.plugin.entities.plugin_daemon import PluginModelProviderDeclaration
+        from core.plugin.impl.model_runtime import PluginModelRuntime
+
         self._bound_model_runtime = model_runtime
         self._cached_provider_schema = self.provider
+        self._shared_models = {}
+        if (
+            shared_routes
+            and isinstance(model_runtime, PluginModelRuntime)
+            and model_runtime.tenant_id == self.tenant_id
+            and isinstance(self.provider, PluginModelProviderDeclaration)
+            and self.using_provider_type == ProviderType.CUSTOM
+            and not self.custom_configuration.provider
+        ):
+            excluded = {(c.model_type, c.model) for c in self.custom_configuration.models}
+            excluded.update(
+                (s.model_type, s.model)
+                for s in self.model_settings
+                if not s.enabled or s.load_balancing_enabled or s.load_balancing_configs
+            )
+            self._shared_models = model_routes(
+                shared_routes,
+                self.provider.provider,
+                self.provider.plugin_unique_identifier,
+                [m for m in self.provider.models if (m.model_type, m.model) not in excluded],
+            )
+
+    def uses_shared_model(self, model_type: ModelType, model: str) -> bool:
+        """True only when a grant substitutes for an absent workspace credential on this request."""
+        return self.using_provider_type == ProviderType.CUSTOM and (model_type, model) in self._shared_models
 
     def _get_original_provider_configurate_methods(self) -> list[ConfigurateMethod]:
         return list(self._original_provider_configurate_methods)
@@ -342,7 +372,7 @@ class ProviderConfiguration(BaseModel):
         """Return the enabled model's credentials, or None when unavailable.
 
         A caller may supply a fresh source to capture the exact selection after policy checks.
-        The returned dictionary and policy behavior are unchanged. No history is consulted.
+        A shared route returns an empty mapping with a dispatch-only binding. No secret leaves the source here.
         """
         self._require_model_enabled(model_type, model)
 
@@ -390,6 +420,8 @@ class ProviderConfiguration(BaseModel):
             if source is not None:
                 source.provider_type = ProviderType.CUSTOM
                 source.credential_id = current_credential_id
+            if credentials is None and (route := self._shared_models.get((model_type, model))):
+                return SharedModelCredentials(route, model_type, model)
             return credentials
 
     def _check_credential_policy_once(self, credential_id: str) -> None:
@@ -2145,7 +2177,8 @@ class ProviderConfiguration(BaseModel):
                 if requested_predefined_model and model and m.model != model:
                     continue
 
-                status = ModelStatus.ACTIVE if credentials else ModelStatus.NO_CONFIGURE
+                configured = bool(credentials) or self.uses_shared_model(m.model_type, m.model)
+                status = ModelStatus.ACTIVE if configured else ModelStatus.NO_CONFIGURE
                 load_balancing_enabled = False
                 has_invalid_load_balancing_configs = False
                 if m.model_type in model_setting_map and m.model in model_setting_map[m.model_type]:

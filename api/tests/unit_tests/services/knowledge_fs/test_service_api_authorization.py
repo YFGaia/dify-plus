@@ -5,6 +5,7 @@ import uuid
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
+from models.account import Tenant, TenantStatus
 from models.enums import ApiTokenBindingResourceType, ApiTokenType
 from models.knowledge_fs import (
     KnowledgeFSAuthorizationRevision,
@@ -18,8 +19,10 @@ from services.knowledge_fs.service_api_authorization import (
     KnowledgeFSServiceApiAuthorizationService,
     KnowledgeFSServiceApiScopeError,
 )
+from tests.helpers.unit.model_factories import make_tenant
 
 _MODELS = (
+    Tenant,
     ApiToken,
     KnowledgeFSControlSpace,
     KnowledgeFSExternalAccessPolicy,
@@ -39,6 +42,7 @@ def _seed(sqlite_session: Session, *, enabled: bool = True) -> tuple[ApiToken, K
     )
     sqlite_session.add_all(
         [
+            make_tenant(tenant_id="tenant-1"),
             token,
             space,
             KnowledgeFSExternalAccessPolicy(
@@ -78,6 +82,10 @@ def test_dataset_key_authorizes_an_enabled_space(sqlite_session: Session) -> Non
     assert profile.knowledge_space_id == "knowledge-space-1"
     assert profile.knowledge_space_revision == 7
     assert profile.external_access_epoch == 3
+    sqlite_session.get_one(Tenant, "tenant-1").status = TenantStatus.ARCHIVE
+    sqlite_session.commit()
+    with pytest.raises(KnowledgeFSServiceApiAuthorizationError):
+        service.authorize(api_token_id=token.id, tenant_id="tenant-1", control_space_id=space.id)
 
 
 @pytest.mark.parametrize("sqlite_session", [_MODELS], indirect=True)

@@ -406,6 +406,9 @@
   "workspace.create.name": "Naam van de werkruimte",
   "workspace.create.namePlaceholder": "bijv. Mijn werkruimte",
   "workspace.create.nameRequired": "Voer een naam voor de werkruimte in.",
+  "workspace.create.ownerEmail": "E-mailadres van de eigenaar (optioneel)",
+  "workspace.create.ownerHint": "Laat leeg om zelf eigenaar te zijn. De werkruimte betaalt. Het e-mailadres van de eigenaar bepaalt de toegang tot de sandbox.",
+  "workspace.create.ownerUnavailable": "Voer het e-mailadres van één actief account in.",
   "workspace.create.title": "Een werkruimte maken",
   "you": "Jij"
 }

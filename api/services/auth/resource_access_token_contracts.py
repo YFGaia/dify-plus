@@ -76,6 +76,10 @@ class ResourceAccessTokenForbiddenError(Exception):
     pass
 
 
+class ResourceAccessTokenWorkspaceUnavailableError(ResourceAccessTokenForbiddenError):
+    """The application token's workspace is no longer active."""
+
+
 class ResourceAccessTokenInvalidError(Exception):
     pass
 

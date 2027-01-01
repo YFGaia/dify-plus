@@ -38,6 +38,7 @@ describe('fixed route titles', () => {
     ['/signin/casdoor-result', 'Sign-in could not be completed'],
     ['/signin/casdoor-logout', 'Enterprise sign-out'],
     ['/system-manage-extend/system-integration', 'System Integration'],
+    ['/system-manage-extend/workspaces', 'Workspaces'],
     ['/system-manage-extend/quota-management', 'User Quota'],
     ['/system-manage-extend/code-execution-control', 'Code Execution Control'],
     ['/signin/check-code', 'Check your email'],

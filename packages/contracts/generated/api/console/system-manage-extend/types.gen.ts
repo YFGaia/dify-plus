@@ -328,13 +328,176 @@ export type AccountQuotaPayload = {
   quota: number
 }
 
+export type ManagedWorkspaceListResponse = {
+  data: Array<ManagedWorkspaceItemResponse>
+  has_more: boolean
+  limit: number
+  page: number
+  total: number
+}
+
 export type ManagedWorkspacePayload = {
   name: string
+  owner_email?: string | null
   request_id: string
 }
 
 export type ManagedWorkspaceResponse = {
   workspace_id: string
+}
+
+export type ManagedWorkspaceOwnerUnavailableError = ErrorResponse & {
+  code: 'managed_workspace_owner_unavailable'
+  status: 422
+}
+
+export type ManagedWorkspaceUpdatePayload = {
+  allow_member_invite?: boolean | null
+  allow_owner_transfer?: boolean | null
+  expected_status?: ManagedWorkspaceStatus | null
+  name?: string | null
+  status?: ManagedWorkspaceStatus | null
+}
+
+export type ManagedWorkspaceStatusConflictError = ErrorResponse & {
+  code: 'managed_workspace_status_conflict'
+  status: 409
+}
+
+export type ManagedWorkspaceAuditResponse = {
+  data: Array<ManagedWorkspaceAuditEventResponse>
+  has_more: boolean
+  limit: number
+  page: number
+  total: number
+}
+
+export type WorkspaceBudgetResponse = {
+  apps: Array<WorkspaceAppSpendResponse>
+  charge_count: number
+  current_month: boolean
+  key_usage_usd: string
+  month: string
+  monthly_limit_usd: string | null
+  personal_usage_usd: string
+  remaining_usd: string | null
+  timezone: string
+  unpriced_audio_count: number
+  unpriced_model_count: number
+  used_usd: string
+  workspace_id: string
+}
+
+export type WorkspaceBudgetPayload = {
+  expected_limit_usd: string | null
+  monthly_limit_usd: string | null
+}
+
+export type WorkspaceBudgetConflictError = ErrorResponse & {
+  code: 'workspace_budget_conflict'
+  status: 409
+}
+
+export type WorkspaceGrantDirectoryResponse = {
+  can_grant: boolean
+  credentials: Array<WorkspaceCredentialChoiceResponse>
+  source_workspace_id: string
+  workspace_id: string
+}
+
+export type WorkspaceGrantPayload = {
+  credential_id: string
+  kind: WorkspaceCredentialGrantKind
+}
+
+export type WorkspaceCredentialConflictError = ErrorResponse & {
+  code: 'workspace_credential_conflict'
+  status: 409
+}
+
+export type ManagedWorkspaceExitPayload = {
+  checks: Array<WorkspaceExitManualCheck>
+  confirm_workspace_id: string
+  review_version: string
+}
+
+export type ManagedWorkspaceExitReviewResponse = {
+  agent_count: number
+  api_key_count: number
+  app_count: number
+  blockers: Array<WorkspaceExitBlocker>
+  dataset_count: number
+  exit_record: ManagedWorkspaceExitRecordResponse | null
+  is_initial: boolean
+  knowledge_fs_count: number
+  manual_checks: Array<WorkspaceExitManualCheck>
+  member_count: number
+  recovery_checks: Array<WorkspaceRecoveryCheck>
+  review_version: string
+  scheduled_trigger_count: number
+  status: ManagedWorkspaceStatus
+  unfinished_workflow_count: number
+  workspace_id: string
+}
+
+export type ManagedWorkspaceImpactResponse = {
+  api_key_count: number
+  app_count: number
+  scheduled_trigger_count: number
+}
+
+export type ManagedMemberPageResponse = {
+  assignable_roles: Array<ManagedMemberRole>
+  data: Array<ManagedMemberResponse>
+  has_more: boolean
+  limit: number
+  page: number
+  total: number
+}
+
+export type ManagedMemberPayload = {
+  email: string
+  role: ManagedMemberRole
+}
+
+export type LimitExceededError = ErrorResponse & {
+  code: 'limit_exceeded'
+  status: 400
+}
+
+export type ManagedWorkspaceRecoveryPayload = {
+  checks: Array<WorkspaceRecoveryCheck>
+  confirm_workspace_id: string
+  review_version: string
+}
+
+export type WorkspaceResourcesResponse = {
+  can_edit: boolean
+  file_bytes: number
+  file_count: number
+  install_permission: TenantPluginInstallPermission
+  model_credentials: number
+  plugin_allowlist: Array<string> | null
+  provider_credentials: number
+  tool_credentials: number
+  workspace_id: string
+}
+
+export type WorkspaceResourcesPayload = {
+  expected_install_permission: TenantPluginInstallPermission
+  expected_plugin_allowlist?: Array<string> | null
+  install_permission: TenantPluginInstallPermission
+  plugin_allowlist?: Array<string> | null
+}
+
+export type WorkspacePluginPolicyConflictError = ErrorResponse & {
+  code: 'workspace_plugin_policy_conflict'
+  status: 409
+}
+
+export type ManagedWorkspaceOwnerTransferPayload = {
+  expected_owner_id: string
+  new_owner_id: string
 }
 
 export type CodeExecutionControlItem = {
@@ -428,6 +591,87 @@ export type AccountQuotaResponse = {
   used_quota: number
 }
 
+export type ManagedWorkspaceItemResponse = {
+  allow_member_invite: boolean
+  allow_owner_transfer: boolean
+  created_at: number
+  id: string
+  is_exited: boolean
+  is_initial: boolean
+  member_count: number
+  name: string
+  owner: ManagedWorkspaceOwnerResponse | null
+  status: ManagedWorkspaceStatus
+}
+
+export type ManagedWorkspaceStatus = 'archive' | 'normal'
+
+export type ManagedWorkspaceAuditEventResponse = {
+  action: ManagedWorkspaceAction
+  created_at: number
+  id: string
+  operator_id: string
+  operator_name: string | null
+}
+
+export type WorkspaceAppSpendResponse = {
+  app_id: string
+  app_name: string | null
+  charge_count: number
+  used_usd: string
+}
+
+export type WorkspaceCredentialChoiceResponse = {
+  available: boolean
+  credential_id: string
+  grant_id: string | null
+  kind: WorkspaceCredentialGrantKind
+  model: string | null
+  name: string
+  provider: string
+}
+
+export type WorkspaceCredentialGrantKind = 'model' | 'provider' | 'tool'
+
+export type WorkspaceExitManualCheck =
+  | 'backups'
+  | 'billing'
+  | 'credentials'
+  | 'identity_bindings'
+  | 'running_tasks'
+  | 'shared_resources'
+  | 'storage'
+
+export type WorkspaceExitBlocker = 'initial_workspace' | 'not_archived' | 'unfinished_workflows'
+
+export type ManagedWorkspaceExitRecordResponse = {
+  baseline: ManagedWorkspaceExitBaselineResponse
+  exited_at: string
+  manual_checks: Array<WorkspaceExitManualCheck>
+  recovery_checks: Array<WorkspaceRecoveryCheck>
+  restored_at: string | null
+  revoked_grant_count: number
+}
+
+export type WorkspaceRecoveryCheck =
+  | 'billing'
+  | 'credentials'
+  | 'owner_access'
+  | 'resources'
+  | 'scheduled_tasks'
+
+export type ManagedMemberRole = 'admin' | 'dataset_operator' | 'editor' | 'normal'
+
+export type ManagedMemberResponse = {
+  email: string
+  id: string
+  name: string
+  role: string
+  status: string
+}
+
+export type TenantPluginInstallPermission = 'admins' | 'everyone' | 'noone'
+
 export type CasdoorConfiguration = {
   application: string
   avatar_mode?: 'fill_empty' | 'managed'
@@ -474,6 +718,38 @@ export type WorkspaceRoleMapping = {
   editor?: RoleRef | null
   normal?: RoleRef | null
   workspace_id: string
+}
+
+export type ManagedWorkspaceOwnerResponse = {
+  email: string
+  id: string
+  name: string
+}
+
+export type ManagedWorkspaceAction =
+  | 'managed_workspace.add_member'
+  | 'managed_workspace.archive'
+  | 'managed_workspace.create'
+  | 'managed_workspace.exit'
+  | 'managed_workspace.grant_credential'
+  | 'managed_workspace.recover'
+  | 'managed_workspace.rename'
+  | 'managed_workspace.restore'
+  | 'managed_workspace.revoke_credential'
+  | 'managed_workspace.transfer_owner'
+  | 'managed_workspace.update_budget'
+  | 'managed_workspace.update_permissions'
+  | 'managed_workspace.update_plugin_installation'
+
+export type ManagedWorkspaceExitBaselineResponse = {
+  agent_count: number
+  api_key_count: number
+  app_count: number
+  dataset_count: number
+  knowledge_fs_count: number
+  member_count: number
+  scheduled_trigger_count: number
+  unfinished_workflow_count: number
 }
 
 export type PublicCertificatePolicy = {
@@ -1530,6 +1806,32 @@ export type PostSystemManageExtendQuotaManagementSetResponses = {
 export type PostSystemManageExtendQuotaManagementSetResponse =
   PostSystemManageExtendQuotaManagementSetResponses[keyof PostSystemManageExtendQuotaManagementSetResponses]
 
+export type GetSystemManageExtendWorkspacesData = {
+  body?: never
+  path?: never
+  query?: {
+    keyword?: string
+    limit?: number
+    page?: number
+  }
+  url: '/system-manage-extend/workspaces'
+}
+
+export type GetSystemManageExtendWorkspacesErrors = {
+  403: ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetSystemManageExtendWorkspacesError =
+  GetSystemManageExtendWorkspacesErrors[keyof GetSystemManageExtendWorkspacesErrors]
+
+export type GetSystemManageExtendWorkspacesResponses = {
+  200: ManagedWorkspaceListResponse
+}
+
+export type GetSystemManageExtendWorkspacesResponse =
+  GetSystemManageExtendWorkspacesResponses[keyof GetSystemManageExtendWorkspacesResponses]
+
 export type PostSystemManageExtendWorkspacesData = {
   body: ManagedWorkspacePayload
   path?: never
@@ -1540,6 +1842,7 @@ export type PostSystemManageExtendWorkspacesData = {
 export type PostSystemManageExtendWorkspacesErrors = {
   403: ErrorResponse
   409: ErrorResponse
+  422: ManagedWorkspaceOwnerUnavailableError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -1552,3 +1855,418 @@ export type PostSystemManageExtendWorkspacesResponses = {
 
 export type PostSystemManageExtendWorkspacesResponse =
   PostSystemManageExtendWorkspacesResponses[keyof PostSystemManageExtendWorkspacesResponses]
+
+export type PatchSystemManageExtendWorkspacesByWorkspaceIdData = {
+  body: ManagedWorkspaceUpdatePayload
+  path: {
+    workspace_id: string
+  }
+  query?: never
+  url: '/system-manage-extend/workspaces/{workspace_id}'
+}
+
+export type PatchSystemManageExtendWorkspacesByWorkspaceIdErrors = {
+  403: ErrorResponse
+  404: ErrorResponse
+  409: ManagedWorkspaceStatusConflictError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PatchSystemManageExtendWorkspacesByWorkspaceIdError =
+  PatchSystemManageExtendWorkspacesByWorkspaceIdErrors[keyof PatchSystemManageExtendWorkspacesByWorkspaceIdErrors]
+
+export type PatchSystemManageExtendWorkspacesByWorkspaceIdResponses = {
+  200: SimpleResultResponse
+}
+
+export type PatchSystemManageExtendWorkspacesByWorkspaceIdResponse =
+  PatchSystemManageExtendWorkspacesByWorkspaceIdResponses[keyof PatchSystemManageExtendWorkspacesByWorkspaceIdResponses]
+
+export type GetSystemManageExtendWorkspacesByWorkspaceIdAuditLogsData = {
+  body?: never
+  path: {
+    workspace_id: string
+  }
+  query?: {
+    action?:
+      | 'managed_workspace.add_member'
+      | 'managed_workspace.archive'
+      | 'managed_workspace.create'
+      | 'managed_workspace.exit'
+      | 'managed_workspace.grant_credential'
+      | 'managed_workspace.recover'
+      | 'managed_workspace.rename'
+      | 'managed_workspace.restore'
+      | 'managed_workspace.revoke_credential'
+      | 'managed_workspace.transfer_owner'
+      | 'managed_workspace.update_budget'
+      | 'managed_workspace.update_permissions'
+      | 'managed_workspace.update_plugin_installation'
+    end_at?: number
+    limit?: number
+    operator?: string
+    page?: number
+    start_at?: number
+  }
+  url: '/system-manage-extend/workspaces/{workspace_id}/audit-logs'
+}
+
+export type GetSystemManageExtendWorkspacesByWorkspaceIdAuditLogsErrors = {
+  403: ErrorResponse
+  404: ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetSystemManageExtendWorkspacesByWorkspaceIdAuditLogsError =
+  GetSystemManageExtendWorkspacesByWorkspaceIdAuditLogsErrors[keyof GetSystemManageExtendWorkspacesByWorkspaceIdAuditLogsErrors]
+
+export type GetSystemManageExtendWorkspacesByWorkspaceIdAuditLogsResponses = {
+  200: ManagedWorkspaceAuditResponse
+}
+
+export type GetSystemManageExtendWorkspacesByWorkspaceIdAuditLogsResponse =
+  GetSystemManageExtendWorkspacesByWorkspaceIdAuditLogsResponses[keyof GetSystemManageExtendWorkspacesByWorkspaceIdAuditLogsResponses]
+
+export type GetSystemManageExtendWorkspacesByWorkspaceIdBudgetData = {
+  body?: never
+  path: {
+    workspace_id: string
+  }
+  query?: {
+    month?: string
+  }
+  url: '/system-manage-extend/workspaces/{workspace_id}/budget'
+}
+
+export type GetSystemManageExtendWorkspacesByWorkspaceIdBudgetErrors = {
+  default: ErrorResponse
+}
+
+export type GetSystemManageExtendWorkspacesByWorkspaceIdBudgetError =
+  GetSystemManageExtendWorkspacesByWorkspaceIdBudgetErrors[keyof GetSystemManageExtendWorkspacesByWorkspaceIdBudgetErrors]
+
+export type GetSystemManageExtendWorkspacesByWorkspaceIdBudgetResponses = {
+  200: WorkspaceBudgetResponse
+}
+
+export type GetSystemManageExtendWorkspacesByWorkspaceIdBudgetResponse =
+  GetSystemManageExtendWorkspacesByWorkspaceIdBudgetResponses[keyof GetSystemManageExtendWorkspacesByWorkspaceIdBudgetResponses]
+
+export type PutSystemManageExtendWorkspacesByWorkspaceIdBudgetData = {
+  body: WorkspaceBudgetPayload
+  path: {
+    workspace_id: string
+  }
+  query?: never
+  url: '/system-manage-extend/workspaces/{workspace_id}/budget'
+}
+
+export type PutSystemManageExtendWorkspacesByWorkspaceIdBudgetErrors = {
+  409: WorkspaceBudgetConflictError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PutSystemManageExtendWorkspacesByWorkspaceIdBudgetError =
+  PutSystemManageExtendWorkspacesByWorkspaceIdBudgetErrors[keyof PutSystemManageExtendWorkspacesByWorkspaceIdBudgetErrors]
+
+export type PutSystemManageExtendWorkspacesByWorkspaceIdBudgetResponses = {
+  200: SimpleResultResponse
+}
+
+export type PutSystemManageExtendWorkspacesByWorkspaceIdBudgetResponse =
+  PutSystemManageExtendWorkspacesByWorkspaceIdBudgetResponses[keyof PutSystemManageExtendWorkspacesByWorkspaceIdBudgetResponses]
+
+export type GetSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsData = {
+  body?: never
+  path: {
+    workspace_id: string
+  }
+  query?: never
+  url: '/system-manage-extend/workspaces/{workspace_id}/credential-grants'
+}
+
+export type GetSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsErrors = {
+  default: ErrorResponse
+}
+
+export type GetSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsError =
+  GetSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsErrors[keyof GetSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsErrors]
+
+export type GetSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsResponses = {
+  200: WorkspaceGrantDirectoryResponse
+}
+
+export type GetSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsResponse =
+  GetSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsResponses[keyof GetSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsResponses]
+
+export type PostSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsData = {
+  body: WorkspaceGrantPayload
+  path: {
+    workspace_id: string
+  }
+  query?: never
+  url: '/system-manage-extend/workspaces/{workspace_id}/credential-grants'
+}
+
+export type PostSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsErrors = {
+  409: WorkspaceCredentialConflictError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsError =
+  PostSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsErrors[keyof PostSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsErrors]
+
+export type PostSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsResponses = {
+  200: SimpleResultResponse
+}
+
+export type PostSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsResponse =
+  PostSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsResponses[keyof PostSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsResponses]
+
+export type DeleteSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsByGrantIdData = {
+  body?: never
+  path: {
+    grant_id: string
+    workspace_id: string
+  }
+  query?: never
+  url: '/system-manage-extend/workspaces/{workspace_id}/credential-grants/{grant_id}'
+}
+
+export type DeleteSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsByGrantIdErrors = {
+  409: WorkspaceCredentialConflictError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type DeleteSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsByGrantIdError =
+  DeleteSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsByGrantIdErrors[keyof DeleteSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsByGrantIdErrors]
+
+export type DeleteSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsByGrantIdResponses = {
+  200: SimpleResultResponse
+}
+
+export type DeleteSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsByGrantIdResponse =
+  DeleteSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsByGrantIdResponses[keyof DeleteSystemManageExtendWorkspacesByWorkspaceIdCredentialGrantsByGrantIdResponses]
+
+export type PostSystemManageExtendWorkspacesByWorkspaceIdExitData = {
+  body: ManagedWorkspaceExitPayload
+  path: {
+    workspace_id: string
+  }
+  query?: never
+  url: '/system-manage-extend/workspaces/{workspace_id}/exit'
+}
+
+export type PostSystemManageExtendWorkspacesByWorkspaceIdExitErrors = {
+  409: ManagedWorkspaceStatusConflictError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostSystemManageExtendWorkspacesByWorkspaceIdExitError =
+  PostSystemManageExtendWorkspacesByWorkspaceIdExitErrors[keyof PostSystemManageExtendWorkspacesByWorkspaceIdExitErrors]
+
+export type PostSystemManageExtendWorkspacesByWorkspaceIdExitResponses = {
+  200: SimpleResultResponse
+}
+
+export type PostSystemManageExtendWorkspacesByWorkspaceIdExitResponse =
+  PostSystemManageExtendWorkspacesByWorkspaceIdExitResponses[keyof PostSystemManageExtendWorkspacesByWorkspaceIdExitResponses]
+
+export type GetSystemManageExtendWorkspacesByWorkspaceIdExitReviewData = {
+  body?: never
+  path: {
+    workspace_id: string
+  }
+  query?: never
+  url: '/system-manage-extend/workspaces/{workspace_id}/exit-review'
+}
+
+export type GetSystemManageExtendWorkspacesByWorkspaceIdExitReviewErrors = {
+  403: ErrorResponse
+  404: ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetSystemManageExtendWorkspacesByWorkspaceIdExitReviewError =
+  GetSystemManageExtendWorkspacesByWorkspaceIdExitReviewErrors[keyof GetSystemManageExtendWorkspacesByWorkspaceIdExitReviewErrors]
+
+export type GetSystemManageExtendWorkspacesByWorkspaceIdExitReviewResponses = {
+  200: ManagedWorkspaceExitReviewResponse
+}
+
+export type GetSystemManageExtendWorkspacesByWorkspaceIdExitReviewResponse =
+  GetSystemManageExtendWorkspacesByWorkspaceIdExitReviewResponses[keyof GetSystemManageExtendWorkspacesByWorkspaceIdExitReviewResponses]
+
+export type GetSystemManageExtendWorkspacesByWorkspaceIdImpactData = {
+  body?: never
+  path: {
+    workspace_id: string
+  }
+  query?: never
+  url: '/system-manage-extend/workspaces/{workspace_id}/impact'
+}
+
+export type GetSystemManageExtendWorkspacesByWorkspaceIdImpactErrors = {
+  403: ErrorResponse
+  404: ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetSystemManageExtendWorkspacesByWorkspaceIdImpactError =
+  GetSystemManageExtendWorkspacesByWorkspaceIdImpactErrors[keyof GetSystemManageExtendWorkspacesByWorkspaceIdImpactErrors]
+
+export type GetSystemManageExtendWorkspacesByWorkspaceIdImpactResponses = {
+  200: ManagedWorkspaceImpactResponse
+}
+
+export type GetSystemManageExtendWorkspacesByWorkspaceIdImpactResponse =
+  GetSystemManageExtendWorkspacesByWorkspaceIdImpactResponses[keyof GetSystemManageExtendWorkspacesByWorkspaceIdImpactResponses]
+
+export type GetSystemManageExtendWorkspacesByWorkspaceIdMembersData = {
+  body?: never
+  path: {
+    workspace_id: string
+  }
+  query?: {
+    limit?: number
+    page?: number
+  }
+  url: '/system-manage-extend/workspaces/{workspace_id}/members'
+}
+
+export type GetSystemManageExtendWorkspacesByWorkspaceIdMembersErrors = {
+  default: ErrorResponse
+}
+
+export type GetSystemManageExtendWorkspacesByWorkspaceIdMembersError =
+  GetSystemManageExtendWorkspacesByWorkspaceIdMembersErrors[keyof GetSystemManageExtendWorkspacesByWorkspaceIdMembersErrors]
+
+export type GetSystemManageExtendWorkspacesByWorkspaceIdMembersResponses = {
+  200: ManagedMemberPageResponse
+}
+
+export type GetSystemManageExtendWorkspacesByWorkspaceIdMembersResponse =
+  GetSystemManageExtendWorkspacesByWorkspaceIdMembersResponses[keyof GetSystemManageExtendWorkspacesByWorkspaceIdMembersResponses]
+
+export type PostSystemManageExtendWorkspacesByWorkspaceIdMembersData = {
+  body: ManagedMemberPayload
+  path: {
+    workspace_id: string
+  }
+  query?: never
+  url: '/system-manage-extend/workspaces/{workspace_id}/members'
+}
+
+export type PostSystemManageExtendWorkspacesByWorkspaceIdMembersErrors = {
+  400: LimitExceededError | ErrorResponse
+  409: ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostSystemManageExtendWorkspacesByWorkspaceIdMembersError =
+  PostSystemManageExtendWorkspacesByWorkspaceIdMembersErrors[keyof PostSystemManageExtendWorkspacesByWorkspaceIdMembersErrors]
+
+export type PostSystemManageExtendWorkspacesByWorkspaceIdMembersResponses = {
+  200: SimpleResultResponse
+}
+
+export type PostSystemManageExtendWorkspacesByWorkspaceIdMembersResponse =
+  PostSystemManageExtendWorkspacesByWorkspaceIdMembersResponses[keyof PostSystemManageExtendWorkspacesByWorkspaceIdMembersResponses]
+
+export type PostSystemManageExtendWorkspacesByWorkspaceIdRecoverData = {
+  body: ManagedWorkspaceRecoveryPayload
+  path: {
+    workspace_id: string
+  }
+  query?: never
+  url: '/system-manage-extend/workspaces/{workspace_id}/recover'
+}
+
+export type PostSystemManageExtendWorkspacesByWorkspaceIdRecoverErrors = {
+  409: ManagedWorkspaceStatusConflictError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostSystemManageExtendWorkspacesByWorkspaceIdRecoverError =
+  PostSystemManageExtendWorkspacesByWorkspaceIdRecoverErrors[keyof PostSystemManageExtendWorkspacesByWorkspaceIdRecoverErrors]
+
+export type PostSystemManageExtendWorkspacesByWorkspaceIdRecoverResponses = {
+  200: SimpleResultResponse
+}
+
+export type PostSystemManageExtendWorkspacesByWorkspaceIdRecoverResponse =
+  PostSystemManageExtendWorkspacesByWorkspaceIdRecoverResponses[keyof PostSystemManageExtendWorkspacesByWorkspaceIdRecoverResponses]
+
+export type GetSystemManageExtendWorkspacesByWorkspaceIdResourcesData = {
+  body?: never
+  path: {
+    workspace_id: string
+  }
+  query?: never
+  url: '/system-manage-extend/workspaces/{workspace_id}/resources'
+}
+
+export type GetSystemManageExtendWorkspacesByWorkspaceIdResourcesErrors = {
+  default: ErrorResponse
+}
+
+export type GetSystemManageExtendWorkspacesByWorkspaceIdResourcesError =
+  GetSystemManageExtendWorkspacesByWorkspaceIdResourcesErrors[keyof GetSystemManageExtendWorkspacesByWorkspaceIdResourcesErrors]
+
+export type GetSystemManageExtendWorkspacesByWorkspaceIdResourcesResponses = {
+  200: WorkspaceResourcesResponse
+}
+
+export type GetSystemManageExtendWorkspacesByWorkspaceIdResourcesResponse =
+  GetSystemManageExtendWorkspacesByWorkspaceIdResourcesResponses[keyof GetSystemManageExtendWorkspacesByWorkspaceIdResourcesResponses]
+
+export type PutSystemManageExtendWorkspacesByWorkspaceIdResourcesData = {
+  body: WorkspaceResourcesPayload
+  path: {
+    workspace_id: string
+  }
+  query?: never
+  url: '/system-manage-extend/workspaces/{workspace_id}/resources'
+}
+
+export type PutSystemManageExtendWorkspacesByWorkspaceIdResourcesErrors = {
+  409: WorkspacePluginPolicyConflictError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PutSystemManageExtendWorkspacesByWorkspaceIdResourcesError =
+  PutSystemManageExtendWorkspacesByWorkspaceIdResourcesErrors[keyof PutSystemManageExtendWorkspacesByWorkspaceIdResourcesErrors]
+
+export type PutSystemManageExtendWorkspacesByWorkspaceIdResourcesResponses = {
+  200: SimpleResultResponse
+}
+
+export type PutSystemManageExtendWorkspacesByWorkspaceIdResourcesResponse =
+  PutSystemManageExtendWorkspacesByWorkspaceIdResourcesResponses[keyof PutSystemManageExtendWorkspacesByWorkspaceIdResourcesResponses]
+
+export type PostSystemManageExtendWorkspacesByWorkspaceIdTransferOwnerData = {
+  body: ManagedWorkspaceOwnerTransferPayload
+  path: {
+    workspace_id: string
+  }
+  query?: never
+  url: '/system-manage-extend/workspaces/{workspace_id}/transfer-owner'
+}
+
+export type PostSystemManageExtendWorkspacesByWorkspaceIdTransferOwnerErrors = {
+  403: ErrorResponse
+  404: ErrorResponse
+  409: ErrorResponse
+  422: ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostSystemManageExtendWorkspacesByWorkspaceIdTransferOwnerError =
+  PostSystemManageExtendWorkspacesByWorkspaceIdTransferOwnerErrors[keyof PostSystemManageExtendWorkspacesByWorkspaceIdTransferOwnerErrors]
+
+export type PostSystemManageExtendWorkspacesByWorkspaceIdTransferOwnerResponses = {
+  200: SimpleResultResponse
+}
+
+export type PostSystemManageExtendWorkspacesByWorkspaceIdTransferOwnerResponse =
+  PostSystemManageExtendWorkspacesByWorkspaceIdTransferOwnerResponses[keyof PostSystemManageExtendWorkspacesByWorkspaceIdTransferOwnerResponses]

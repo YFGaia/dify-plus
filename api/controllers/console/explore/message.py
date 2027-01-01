@@ -33,7 +33,11 @@ from controllers.console.explore.error import (
     NotCompletionAppError,
 )
 from controllers.console.explore.installed_app_admission import get_installed_app
-from controllers.console.flask_admission import console_account_admission
+from controllers.console.flask_admission import (
+    GENERATION_LIMIT_ERRORS,
+    console_account_admission,
+    require_generation_limits,
+)
 from controllers.console.wraps import model_validate
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from extensions.ext_application_services import application_services
@@ -192,6 +196,7 @@ class MessageFeedbackApi(Resource):
 )
 class MessageMoreLikeThisApi(Resource):
     @error_responses(
+        *GENERATION_LIMIT_ERRORS,
         AppMoreLikeThisDisabledError,
         AppUnavailableError,
         CompletionRequestError,
@@ -216,6 +221,7 @@ class MessageMoreLikeThisApi(Resource):
     ) -> Response:
         if installed_app.app_mode != "completion":
             raise NotCompletionAppError()
+        require_generation_limits(installed_app.app_owner_tenant_id, request_context.account_id)
         response = application_services().message_more_like_this.generate(
             app_id=installed_app.app_id,
             app_owner_tenant_id=installed_app.app_owner_tenant_id,
@@ -233,6 +239,7 @@ class MessageMoreLikeThisApi(Resource):
 )
 class MessageSuggestedQuestionApi(Resource):
     @error_responses(
+        *GENERATION_LIMIT_ERRORS,
         AppSuggestedQuestionsAfterAnswerDisabledError,
         AppUnavailableError,
         CompletionRequestError,
@@ -253,6 +260,7 @@ class MessageSuggestedQuestionApi(Resource):
         if installed_app.app_mode not in {"chat", "agent-chat", "advanced-chat"}:
             raise NotChatAppError()
 
+        require_generation_limits(installed_app.app_owner_tenant_id, request_context.account_id)
         try:
             questions = application_services().message_suggested_questions.get_suggested_questions(
                 app_id=installed_app.app_id,

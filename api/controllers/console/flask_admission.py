@@ -9,9 +9,11 @@ from flask import Response, abort, request
 from werkzeug.exceptions import Forbidden, Unauthorized
 
 from configs import dify_config
+from controllers.common.errors import WorkspaceBudgetExceededError
 from controllers.common.rbac import RBAC_CHECKS_ATTR, RBACCheck, enforce_rbac_checks
 from controllers.common.wraps import bearer_feature_required
 from controllers.console.admin import admin_required
+from controllers.console.error_extend import AccountNoMoneyErrorExtend
 from controllers.console.workspace.error import AccountNotInitializedError
 from controllers.console.wraps import (
     account_initialization_required,
@@ -25,6 +27,7 @@ from controllers.console.wraps import (
 from core.logging.context import get_request_id, get_trace_id
 from enums import DeploymentEdition
 from enums.account import TenantAccountRole
+from extensions.ext_application_services import application_services
 from extensions.ext_login import ACCOUNT_ONLY_ADMISSION_ATTR
 from libs.login import (
     current_account_with_tenant,
@@ -38,6 +41,20 @@ from services.system_feature_service import SystemFeatureService
 
 # Log metadata and attachment routes must use the same legacy role gate as log contents.
 LOG_READER_ROLES = frozenset(filter(TenantAccountRole.is_editing_role, TenantAccountRole))
+
+
+GENERATION_LIMIT_ERRORS = (AccountNoMoneyErrorExtend, WorkspaceBudgetExceededError)
+
+
+def require_generation_limits(workspace_id: str, account_id: str) -> None:
+    """Check secondary model requests that do not pass through AppGenerateService."""
+    if not SystemFeatureService.supports_workspace_billing():
+        return
+    services = application_services()
+    if services.workspaces.budget.limit_reached(workspace_id):
+        raise WorkspaceBudgetExceededError()
+    if services.app_api_keys.account_limit_reached(account_id):
+        raise AccountNoMoneyErrorExtend()
 
 
 def _refuse_unless_browser_session() -> None:

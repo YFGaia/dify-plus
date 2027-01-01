@@ -455,7 +455,9 @@ def test_app_mcp_server_rejects_truncated_body_before_dispatch(
             status=AppMCPServerStatus.ACTIVE,
             parameters="{}",
         )
-        session.add_all([app_row, server_row])
+        tenant = Tenant(name="Guard workspace")
+        tenant.id = tenant_id
+        session.add_all([tenant, app_row, server_row])
 
     dispatched: list[object] = []
 

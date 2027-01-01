@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from libs.datetime_utils import ensure_naive_utc
+from models.account import Tenant
 from models.enums import AppTriggerStatus, AppTriggerType
 from models.trigger import AppTrigger, WorkflowSchedulePlan
 from repositories.trigger.schedule_repository import TriggerScheduleRepository
@@ -16,16 +17,18 @@ from tests.helpers.db_containers import skip_on_mysql
 @skip_on_mysql("MySQL InnoDB filesort on a 2-row table locks all scanned rows before LIMIT 1")
 def test_concurrent_claims_skip_locked_plans_and_rollback_releases_them(db_session_with_containers: Session) -> None:
     now = datetime.now(UTC)
+    tenants = [Tenant(name="Scheduled workspace") for _ in range(2)]
+    db_session_with_containers.add_all(tenants)
     plans = [
         WorkflowSchedulePlan(
-            tenant_id=str(uuid4()),
+            tenant_id=tenant.id,
             app_id=str(uuid4()),
             node_id="schedule",
             cron_expression="* * * * *",
             timezone="UTC",
             next_run_at=ensure_naive_utc(now - timedelta(minutes=2 - index)),
         )
-        for index in range(2)
+        for index, tenant in enumerate(tenants)
     ]
     for plan in plans:
         db_session_with_containers.add_all(

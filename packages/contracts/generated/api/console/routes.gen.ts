@@ -2180,7 +2180,41 @@ export const consoleRoutes: ConsoleRoutes = {
       get: 'GET /system-manage-extend/quota-management',
       set: { post: 'POST /system-manage-extend/quota-management/set' },
     },
-    workspaces: { post: 'POST /system-manage-extend/workspaces' },
+    workspaces: {
+      get: 'GET /system-manage-extend/workspaces',
+      post: 'POST /system-manage-extend/workspaces',
+      byWorkspaceId: {
+        patch: 'PATCH /system-manage-extend/workspaces/{workspace_id}',
+        auditLogs: { get: 'GET /system-manage-extend/workspaces/{workspace_id}/audit-logs' },
+        budget: {
+          get: 'GET /system-manage-extend/workspaces/{workspace_id}/budget',
+          put: 'PUT /system-manage-extend/workspaces/{workspace_id}/budget',
+        },
+        credentialGrants: {
+          get: 'GET /system-manage-extend/workspaces/{workspace_id}/credential-grants',
+          post: 'POST /system-manage-extend/workspaces/{workspace_id}/credential-grants',
+          byGrantId: {
+            delete:
+              'DELETE /system-manage-extend/workspaces/{workspace_id}/credential-grants/{grant_id}',
+          },
+        },
+        exit: { post: 'POST /system-manage-extend/workspaces/{workspace_id}/exit' },
+        exitReview: { get: 'GET /system-manage-extend/workspaces/{workspace_id}/exit-review' },
+        impact: { get: 'GET /system-manage-extend/workspaces/{workspace_id}/impact' },
+        members: {
+          get: 'GET /system-manage-extend/workspaces/{workspace_id}/members',
+          post: 'POST /system-manage-extend/workspaces/{workspace_id}/members',
+        },
+        recover: { post: 'POST /system-manage-extend/workspaces/{workspace_id}/recover' },
+        resources: {
+          get: 'GET /system-manage-extend/workspaces/{workspace_id}/resources',
+          put: 'PUT /system-manage-extend/workspaces/{workspace_id}/resources',
+        },
+        transferOwner: {
+          post: 'POST /system-manage-extend/workspaces/{workspace_id}/transfer-owner',
+        },
+      },
+    },
   },
   tagBindings: { post: 'POST /tag-bindings', remove: { post: 'POST /tag-bindings/remove' } },
   tags: {

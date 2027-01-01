@@ -142,6 +142,22 @@ def test_openapi_denials_do_not_record_usage(
     assert store.usage_calls == []
 
 
+@pytest.mark.parametrize(("active", "exists"), [(False, True), (True, False)])
+def test_service_api_denials_do_not_record_usage(
+    service: ResourceAccessTokenService,
+    store: FakeResourceAccessTokenStore,
+    active: bool,
+    exists: bool,
+) -> None:
+    store.access = ResourceAccessTokenAccess(
+        "token", "workspace", active, (BoundResource(ResourceType.APP, "app", exists, True),)
+    )
+    for requested in (None, "app"):
+        with pytest.raises(ResourceAccessTokenForbiddenError):
+            service.resolve_app_for_service_api(token="secret", requested_app_id=requested)
+    assert store.usage_calls == []
+
+
 def test_service_api_requires_explicit_app_when_ambiguous(
     service: ResourceAccessTokenService, store: FakeResourceAccessTokenStore
 ) -> None:

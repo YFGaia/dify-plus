@@ -28,6 +28,7 @@ from services.errors.workspace import (
     RoleAlreadyAssignedError,
     WorkspaceAlreadyHasOwnerError,
     WorkspaceNotFoundError,
+    WorkspacePostCommitNotificationError,
 )
 from services.workspace.contracts import (
     OwnerTransferToken,
@@ -42,6 +43,7 @@ from services.workspace.contracts import (
     WorkspaceMembership,
     WorkspaceMemberSummary,
     WorkspaceMemberWrite,
+    WorkspacePermission,
     WorkspaceSnapshot,
 )
 
@@ -130,6 +132,18 @@ class WorkspaceMemberQueryService:
 
 
 class WorkspaceMemberStore(Protocol):
+    def transfer_managed_owner(
+        self, *, actor_id: str, workspace_id: str, expected_owner_id: str, new_owner_id: str, ip_address: str
+    ) -> str:
+        """Return the workspace name after committing ownership, associated effects and audit together.
+
+        Lock and recheck instance admission, the non-initial live workspace, active recipient and joins.
+        A stale or ambiguous owner raises WorkspaceOwnerConflictError. Refusals leave no changes.
+        """
+        ...
+
+    def local_permission(self, workspace_id: str) -> WorkspacePermission: ...
+
     def get(self, workspace_id: str) -> WorkspaceSnapshot | None: ...
 
     def member_role(self, workspace_id: str, account_id: str | None) -> TenantAccountRole | None: ...
@@ -163,6 +177,7 @@ class WorkspaceMemberStore(Protocol):
         account_id: str,
         role: TenantAccountRole,
         require_privileged_operator: bool,
+        enforce_local_transfer_policy: bool,
     ) -> None: ...
 
 
@@ -238,12 +253,14 @@ class WorkspaceMemberService:
         accounts: AccountSnapshotQuery,
         access: WorkspaceMemberAccessGateway,
         invitation_links: WorkspaceInvitationLinks,
+        use_local_permissions: bool = False,
     ) -> None:
         self._workspaces = workspaces
         self._begin_member_removal = begin_member_removal
         self._accounts = accounts
         self._access = access
         self._invitation_links = invitation_links
+        self._use_local_permissions = use_local_permissions
 
     @property
     def rbac_enabled(self) -> bool:
@@ -429,6 +446,9 @@ class WorkspaceMemberService:
             raise NoPermissionError("No permission to update member.")
         if previous == role:
             raise RoleAlreadyAssignedError("The provided role is already assigned to the member.")
+        enforce_transfer = role == TenantAccountRole.OWNER and self._use_local_permissions
+        if enforce_transfer and not self._workspaces.local_permission(workspace_id).allow_owner_transfer:
+            raise NoPermissionError("Workspace policy prohibits ownership transfer.")
         if self._access.rbac_enabled:
             if role == TenantAccountRole.OWNER:
                 self._access.transfer_owner(workspace_id, operator_id, member_id)
@@ -440,6 +460,7 @@ class WorkspaceMemberService:
             account_id=member_id,
             role=role,
             require_privileged_operator=not self._access.rbac_enabled,
+            enforce_local_transfer_policy=enforce_transfer,
         )
 
 
@@ -462,6 +483,16 @@ class InvitedAccountRegistration(Protocol):
 
 
 class InvitationWorkspaceStore(Protocol):
+    def member_page(self, workspace_id: str, *, page: int, limit: int, keyword: str) -> WorkspaceMemberPage: ...
+
+    def insert_managed_member(self, *, actor_id: str, workspace_id: str, email: str, role: TenantAccountRole) -> None:
+        """Under the admission lock, recheck the administrator and a non-initial normal workspace.
+
+        Lock the unique active account, reject self-addition and existing joins, and commit
+        the insert and membership effects together. Never update roles or switch workspaces.
+        """
+        ...
+
     def get(self, workspace_id: str) -> WorkspaceSnapshot | None: ...
 
     def switch(self, *, account_id: str, workspace_id: str) -> WorkspaceSnapshot: ...
@@ -532,6 +563,43 @@ class WorkspaceInvitationService:
 
     def check_invitation_quota(self, context: RequestContext) -> None:
         self._invitations.check_invitation_quota(context.active_workspace_id)
+
+    def managed_member_page(
+        self, *, initial_workspace_id: str, workspace_id: str, page: int, limit: int
+    ) -> tuple[WorkspaceMemberPage, tuple[TenantAccountRole, ...]]:
+        """For an admitted instance admin, return scoped local memberships and available role choices."""
+        workspace = self._workspaces.get(workspace_id)
+        if workspace is None:
+            raise WorkspaceNotFoundError()
+        roster = self._workspaces.member_page(workspace_id, page=page, limit=limit, keyword="")
+        if workspace_id == initial_workspace_id or workspace.status != "normal" or self._members.rbac_enabled:
+            return roster, ()
+        try:
+            self._invitations.ensure_allowed(workspace_id)
+        except NoPermissionError:
+            return roster, ()
+        roles = (TenantAccountRole.NORMAL, TenantAccountRole.EDITOR, TenantAccountRole.ADMIN)
+        try:
+            self._invitations.ensure_role_enabled(TenantAccountRole.DATASET_OPERATOR)
+        except InvalidWorkspaceMemberRoleError:
+            return roster, roles
+        return roster, (*roles, TenantAccountRole.DATASET_OPERATOR)
+
+    def add_managed_member(self, *, actor_id: str, workspace_id: str, email: str, role: TenantAccountRole) -> None:
+        """Admit an existing account directly for a Community instance administrator.
+
+        Reuse invitation policy and capacity under the same workspace lock. This action
+        creates no account or invitation and never assigns a remote role or ownership.
+        """
+        if self._members.rbac_enabled:
+            raise NoPermissionError("Local workspace roles are required.")
+        if not TenantAccountRole.is_non_owner_role(role):
+            raise InvalidWorkspaceMemberRoleError()
+        self._invitations.ensure_role_enabled(role)
+        self._invitations.ensure_allowed(workspace_id)
+        with self._invitations.acquire(workspace_id):
+            self._admit(workspace_id, (email,))
+            self._workspaces.insert_managed_member(actor_id=actor_id, workspace_id=workspace_id, email=email, role=role)
 
     def list_pending(self, context: RequestContext) -> tuple[PendingWorkspaceInvitation, ...]:
         """Return live invitations to non-members of the caller's workspace, subject to member management permission."""
@@ -861,3 +929,29 @@ class WorkspaceOwnerTransferService:
             raise WorkspaceNotFoundError()
         self._members.update_role(workspace.id, member.id, TenantAccountRole.OWNER.value, owner.id)
         self._challenges.notify(old_owner=owner, new_owner=member, workspace_name=workspace.name)
+
+    def transfer_managed(
+        self, *, actor_id: str, workspace_id: str, expected_owner_id: str, new_owner_id: str, ip_address: str
+    ) -> None:
+        """Transfer by instance authority, independently of the owner's self-service policy.
+
+        Only admitted Community administrators using local roles may invoke this operation.
+        A notification failure is reported separately from rejection of the atomic change.
+        """
+        if self._members.rbac_enabled or actor_id == new_owner_id:
+            raise NoPermissionError()
+        workspace_name = self._workspaces.transfer_managed_owner(
+            actor_id=actor_id,
+            workspace_id=workspace_id,
+            expected_owner_id=expected_owner_id,
+            new_owner_id=new_owner_id,
+            ip_address=ip_address,
+        )
+        try:
+            old_owner = self._accounts.get(expected_owner_id)
+            new_owner = self._accounts.get(new_owner_id)
+            if old_owner is None or new_owner is None:
+                raise AccountNotFoundError()
+            self._challenges.notify(old_owner=old_owner, new_owner=new_owner, workspace_name=workspace_name)
+        except Exception as error:
+            raise WorkspacePostCommitNotificationError(workspace_id, error) from error

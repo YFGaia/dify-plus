@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from libs.datetime_utils import naive_utc_now
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
 from repositories.invitation_authority_repository_extend import InvitationAuthorityRepository
+from repositories.workspace.workspace_repository import workspace_permission_from_tenant
 from services.account_activation_service import (
     AccountActivationRepository,
     ActivationCommitOutcomeUnknownError,
@@ -26,8 +27,10 @@ from services.entities.account_activation_entities import (
 
 
 class SQLAlchemyAccountActivationRepository(AccountActivationRepository[Account, Session]):
-    def __init__(self, session_factory: sessionmaker[Session]) -> None:
+    def __init__(self, session_factory: sessionmaker[Session], *, use_local_permissions: bool = False) -> None:
+        """Use Community policy when configured. Other deployments preserve their existing activation flow."""
         self._session_factory = session_factory
+        self._use_local_permissions = use_local_permissions
 
     @override
     def persist_initialization(
@@ -205,12 +208,15 @@ class SQLAlchemyAccountActivationRepository(AccountActivationRepository[Account,
         New membership lifecycle writes share this transaction and require
         migration 023. The account lock remains before the lifecycle lock.
         """
-        tenant_id = session.scalar(
-            select(Tenant.id).where(
-                Tenant.id == invitation.workspace_id,
-                Tenant.status == TenantStatus.NORMAL,
-            )
-        )
+        target = select(Tenant).where(Tenant.id == invitation.workspace_id, Tenant.status == TenantStatus.NORMAL)
+        if self._use_local_permissions:
+            # Serialize the grant with archive and policy changes, including acceptance of older links.
+            tenant = session.scalar(target.with_for_update().execution_options(populate_existing=True))
+            if tenant is None or not workspace_permission_from_tenant(tenant).allow_member_invite:
+                return None
+            tenant_id = tenant.id
+        else:
+            tenant_id = session.scalar(target.with_only_columns(Tenant.id))
         account = session.scalar(
             select(Account)
             .where(

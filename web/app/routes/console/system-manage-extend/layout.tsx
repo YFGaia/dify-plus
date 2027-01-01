@@ -1,9 +1,9 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
+import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router'
+import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useSystemManagementAccess } from '@/features/system-management/access'
 import { RouteOutlet } from '../../helpers'
 
@@ -16,6 +16,7 @@ type MenuItemType = {
 const SystemManageLayout = ({ children }: { children: ReactNode }) => {
   const { t } = useTranslation(['extend'])
   const { canManageSystem, isPending, workspaceId, accountId } = useSystemManagementAccess()
+  const { data: features } = useQuery({ ...systemFeaturesQueryOptions(), enabled: canManageSystem })
   const { pathname } = useLocation()
   if (isPending) return null
 
@@ -48,16 +49,27 @@ const SystemManageLayout = ({ children }: { children: ReactNode }) => {
     },
   ]
 
+  if (features?.deployment_edition === 'COMMUNITY') {
+    menuItems.push({
+      key: 'workspaces',
+      label: t(($) => $['systemManage.menu.workspaces'], { ns: 'extend' }),
+      href: '/system-manage-extend/workspaces',
+    })
+  }
+
   return (
-    <div key={`${accountId}:${workspaceId}`} className="flex h-full overflow-hidden">
+    <div
+      key={`${accountId}:${workspaceId}`}
+      className="flex h-full flex-col overflow-hidden md:flex-row"
+    >
       {/* 左侧菜单 */}
-      <div className="flex w-[220px] shrink-0 flex-col border-r border-divider-subtle bg-background-default-subtle px-3 py-4">
-        <h2 className="mb-4 px-3 text-base font-semibold text-text-primary">
+      <div className="flex shrink-0 flex-col border-b border-divider-subtle bg-background-default-subtle px-3 py-2 md:w-55 md:border-e md:border-b-0 md:py-4">
+        <h2 className="mb-1 px-3 text-base font-semibold text-text-primary md:mb-4">
           {t(($) => $['systemManage.title'], { ns: 'extend' })}
         </h2>
         <nav
           aria-label={t(($) => $['systemManage.title'], { ns: 'extend' })}
-          className="flex flex-col gap-0.5"
+          className="flex gap-0.5 overflow-x-auto md:flex-col"
         >
           {menuItems.map((item) => (
             <Link
@@ -65,7 +77,7 @@ const SystemManageLayout = ({ children }: { children: ReactNode }) => {
               to={item.href}
               aria-current={pathname === item.href ? 'page' : undefined}
               className={cn(
-                'rounded-lg px-3 py-2 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-state-accent-solid',
+                'shrink-0 rounded-lg px-3 py-2 text-sm whitespace-nowrap -outline-offset-2 outline-state-accent-solid transition-colors focus-visible:outline-2 md:whitespace-normal',
                 pathname === item.href
                   ? 'bg-state-accent-active font-medium text-text-accent'
                   : 'text-text-secondary hover:bg-state-base-hover',
@@ -78,7 +90,7 @@ const SystemManageLayout = ({ children }: { children: ReactNode }) => {
       </div>
 
       {/* 右侧内容区 */}
-      <div className="flex-1 overflow-y-auto bg-background-body p-6">{children}</div>
+      <div className="min-w-0 flex-1 overflow-y-auto bg-background-body p-3 md:p-6">{children}</div>
     </div>
   )
 }

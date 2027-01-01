@@ -2477,6 +2477,18 @@ export const zTriggerWorkflowServiceModeUnavailableError = zErrorResponse.and(
 )
 
 /**
+ * UnauthorizedError
+ *
+ * Unauthorized
+ */
+export const zUnauthorizedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('unauthorized'),
+    status: z.literal(401),
+  }),
+)
+
+/**
  * UnsupportedAudioTypeError
  *
  * Audio type not allowed.
@@ -3313,6 +3325,18 @@ export const zWorkflowRunPayload = z.object({
     .nullish(),
   inputs: z.record(z.string(), z.unknown()),
 })
+
+/**
+ * WorkspaceBudgetExceededError
+ *
+ * Workspace monthly budget exceeded.
+ */
+export const zWorkspaceBudgetExceededError = zErrorResponse.and(
+  z.object({
+    code: z.literal('workspace_budget_exceeded'),
+    status: z.literal(403),
+  }),
+)
 
 /**
  * EndUserConnectionPreflightResponse

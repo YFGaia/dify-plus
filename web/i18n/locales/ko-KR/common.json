@@ -406,6 +406,9 @@
   "workspace.create.name": "워크스페이스 이름",
   "workspace.create.namePlaceholder": "예: 내 워크스페이스",
   "workspace.create.nameRequired": "워크스페이스 이름을 입력하세요.",
+  "workspace.create.ownerEmail": "소유자 이메일(선택 사항)",
+  "workspace.create.ownerHint": "비워 두면 본인이 소유자가 됩니다. 워크스페이스가 결제하고 소유자 이메일에 따라 샌드박스 권한이 결정됩니다.",
+  "workspace.create.ownerUnavailable": "활성 계정 하나에만 연결된 이메일을 입력하세요.",
   "workspace.create.title": "워크스페이스 만들기",
   "you": "나"
 }

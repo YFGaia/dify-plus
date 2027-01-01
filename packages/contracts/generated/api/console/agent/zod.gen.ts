@@ -230,6 +230,30 @@ export const zSpeechToTextDisabledError = zErrorResponse.and(
 )
 
 /**
+ * InsufficientBalanceCallFailedError
+ *
+ * 余额不足，调用失败！
+ */
+export const zInsufficientBalanceCallFailedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('Insufficient balance, call failed.'),
+    status: z.literal(403),
+  }),
+)
+
+/**
+ * WorkspaceBudgetExceededError
+ *
+ * Workspace monthly budget exceeded.
+ */
+export const zWorkspaceBudgetExceededError = zErrorResponse.and(
+  z.object({
+    code: z.literal('workspace_budget_exceeded'),
+    status: z.literal(403),
+  }),
+)
+
+/**
  * AgentVersionNotFoundError
  *
  * Agent config version not found.
@@ -271,18 +295,6 @@ export const zUnsupportedAudioTypeError = zErrorResponse.and(
 export const zSimpleResultResponse = z.object({
   result: z.string(),
 })
-
-/**
- * InsufficientBalanceCallFailedError
- *
- * 余额不足，调用失败！
- */
-export const zInsufficientBalanceCallFailedError = zErrorResponse.and(
-  z.object({
-    code: z.literal('Insufficient balance, call failed.'),
-    status: z.literal(403),
-  }),
-)
 
 /**
  * RateLimitError

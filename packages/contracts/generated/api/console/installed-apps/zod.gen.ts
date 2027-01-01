@@ -185,6 +185,30 @@ export const zSpeechToTextDisabledError = zErrorResponse.and(
 )
 
 /**
+ * InsufficientBalanceCallFailedError
+ *
+ * 余额不足，调用失败！
+ */
+export const zInsufficientBalanceCallFailedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('Insufficient balance, call failed.'),
+    status: z.literal(403),
+  }),
+)
+
+/**
+ * WorkspaceBudgetExceededError
+ *
+ * Workspace monthly budget exceeded.
+ */
+export const zWorkspaceBudgetExceededError = zErrorResponse.and(
+  z.object({
+    code: z.literal('workspace_budget_exceeded'),
+    status: z.literal(403),
+  }),
+)
+
+/**
  * AudioTooLargeError
  *
  * Audio size exceeded. {message}

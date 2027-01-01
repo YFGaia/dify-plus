@@ -1,7 +1,13 @@
-"""Shared workspace membership roles, independent of persistence models."""
+"""Shared workspace permissions and membership roles, independent of persistence models."""
 
 from enum import StrEnum
 from typing import Optional
+
+
+class TenantPluginInstallPermission(StrEnum):
+    EVERYONE = "everyone"
+    ADMINS = "admins"
+    NOBODY = "noone"
 
 
 class TenantAccountRole(StrEnum):

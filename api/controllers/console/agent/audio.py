@@ -30,7 +30,7 @@ from controllers.console.audio_common import (
     recheck_audio_run,
     studio_audio_errors,
 )
-from controllers.console.flask_admission import console_account_admission
+from controllers.console.flask_admission import GENERATION_LIMIT_ERRORS, console_account_admission
 from controllers.console.wraps import model_validate, validate_payload
 from core.base.tts.audio_mime import SUPPORTED_TTS_AUDIO_MIME_TYPES
 from enums.agent import AgentConfigDraftType
@@ -66,6 +66,7 @@ _AGENT_AUDIO_TRANSCRIPT_PARAMS = {
 @console_ns.route("/agent/<uuid:agent_id>/audio-to-text")
 class AgentChatMessageAudioApi(Resource):
     @error_responses(
+        *GENERATION_LIMIT_ERRORS,
         AgentNotFoundHTTPError,
         AgentVersionNotFoundHTTPError,
         AppUnavailableError,
@@ -111,6 +112,7 @@ class AgentChatMessageAudioApi(Resource):
 @console_ns.route("/agent/<uuid:agent_id>/text-to-audio")
 class AgentChatMessageTextApi(Resource):
     @error_responses(
+        *GENERATION_LIMIT_ERRORS,
         AgentNotFoundHTTPError,
         AppUnavailableError,
         CompletionRequestError,

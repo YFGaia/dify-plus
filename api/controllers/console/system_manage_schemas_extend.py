@@ -1,18 +1,141 @@
 """Console contracts for existing global management operations."""
 
-from typing import Annotated
+from datetime import UTC, datetime, timedelta
+from typing import Annotated, Self
 
-from pydantic import UUID4, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import (
+    UUID4,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StringConstraints,
+    model_validator,
+)
 
 from controllers.common.fields import SimpleResultResponse
 from fields.base import ResponseModel
+from libs.datetime_utils import naive_utc_now, to_utc_timestamp
+from libs.helper import EmailStr, to_timestamp
+from services.workspace.contracts import ManagedWorkspaceAction, ManagedWorkspaceAuditFilter, ManagedWorkspaceStatus
+
+
+class ManagedWorkspaceListQuery(BaseModel):
+    page: int = Field(default=1, ge=1, le=99999)
+    limit: int = Field(default=20, ge=1, le=100)
+    keyword: Annotated[str, StringConstraints(strip_whitespace=True, max_length=255)] = ""
+
+
+class ManagedWorkspaceOwnerResponse(ResponseModel):
+    id: str
+    name: str
+    email: str
+
+
+class ManagedWorkspaceItemResponse(ResponseModel):
+    id: str
+    name: str
+    status: ManagedWorkspaceStatus
+    created_at: Annotated[int, BeforeValidator(to_timestamp)]
+    owner: ManagedWorkspaceOwnerResponse | None
+    member_count: int
+    is_initial: bool
+    is_exited: bool
+    allow_member_invite: bool
+    allow_owner_transfer: bool
+
+
+class ManagedWorkspaceListResponse(ResponseModel):
+    data: list[ManagedWorkspaceItemResponse]
+    total: int
+    page: int
+    limit: int
+    has_more: bool
+
+
+class ManagedWorkspaceImpactResponse(ResponseModel):
+    app_count: int
+    scheduled_trigger_count: int
+    api_key_count: int
+
+
+class ManagedWorkspaceAuditQuery(BaseModel):
+    page: int = Field(default=1, ge=1, le=99999)
+    limit: int = Field(default=20, ge=1, le=100)
+    operator: Annotated[str, StringConstraints(strip_whitespace=True, max_length=255)] = ""
+    action: ManagedWorkspaceAction | None = None
+    start_at: int | None = Field(default=None, ge=0, le=253402300799)
+    end_at: int | None = Field(default=None, ge=0, le=253402300799)
+
+    @model_validator(mode="after")
+    def validate_range(self) -> Self:
+        """Reject reversed ranges before constructing UTC timestamps."""
+        if self.start_at is not None and self.end_at is not None and self.start_at > self.end_at:
+            raise ValueError("The start time must not exceed the end time.")
+        return self
+
+    def to_filter(self) -> ManagedWorkspaceAuditFilter:
+        """Convert inclusive epoch seconds to naive UTC. Without a time filter use the latest 90 days."""
+        start = datetime.fromtimestamp(self.start_at, UTC).replace(tzinfo=None) if self.start_at is not None else None
+        end = (
+            datetime.fromtimestamp(self.end_at, UTC).replace(tzinfo=None, microsecond=999999)
+            if self.end_at is not None
+            else None
+        )
+        if start is None and end is None:
+            end = naive_utc_now()
+            start = end - timedelta(days=90)
+        return ManagedWorkspaceAuditFilter(self.operator, self.action, start, end, self.page, self.limit)
+
+
+class ManagedWorkspaceAuditEventResponse(ResponseModel):
+    id: str
+    created_at: Annotated[int, BeforeValidator(to_utc_timestamp)]
+    operator_id: str
+    operator_name: str | None
+    action: ManagedWorkspaceAction
+
+
+class ManagedWorkspaceAuditResponse(ResponseModel):
+    data: list[ManagedWorkspaceAuditEventResponse]
+    total: int
+    page: int
+    limit: int
+    has_more: bool
+
+
+ManagedWorkspaceName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
+
+
+class ManagedWorkspaceUpdatePayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: ManagedWorkspaceName | None = None
+    status: ManagedWorkspaceStatus | None = None
+    expected_status: ManagedWorkspaceStatus | None = None
+    allow_member_invite: StrictBool | None = None
+    allow_owner_transfer: StrictBool | None = None
+
+    @model_validator(mode="after")
+    def validate_changes(self) -> Self:
+        """Allow omission to preserve a value, but reject null, empty updates and incomplete transitions."""
+        if not self.model_fields_set or None in self.model_dump(exclude_unset=True).values():
+            raise ValueError("Provide a workspace name, status change or permission settings.")
+        if (self.allow_member_invite is None) != (self.allow_owner_transfer is None):
+            raise ValueError("Provide both workspace permission settings.")
+        if self.status is not None or self.expected_status is not None:
+            if self.status is None or self.expected_status is None or self.status == self.expected_status:
+                raise ValueError("Provide the previous and new workspace statuses.")
+        return self
 
 
 class ManagedWorkspacePayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
+    name: ManagedWorkspaceName
     request_id: UUID4
+    owner_email: Annotated[EmailStr, StringConstraints(max_length=255)] | None = None
 
 
 class ManagedWorkspaceResponse(ResponseModel):

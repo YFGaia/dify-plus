@@ -441,6 +441,7 @@ class TestValidateAppToken:
         reloaded_token = sqlite_session.get(ResourceAccessToken, access_token.id)
         assert reloaded_token is not None
         assert reloaded_token.last_used_at is not None
+        reloaded_token.last_used_at = None
 
         sqlite_session.add(
             ResourcePolicyExtend(
@@ -460,6 +461,8 @@ class TestValidateAppToken:
             request_patch.setattr(wraps_module.db, "session", _session_proxy(sqlite_session))
             with pytest.raises(Forbidden):
                 protected_view()
+        sqlite_session.refresh(reloaded_token)
+        assert reloaded_token.last_used_at is None
 
     @pytest.mark.parametrize("sqlite_session", [(App,)], indirect=True)
     def test_app_not_found_raises_forbidden(

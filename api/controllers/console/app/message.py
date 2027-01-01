@@ -23,7 +23,11 @@ from controllers.console.app.error import (
     ProviderQuotaExceededError,
 )
 from controllers.console.explore.error import AppSuggestedQuestionsAfterAnswerDisabledError
-from controllers.console.flask_admission import console_account_admission
+from controllers.console.flask_admission import (
+    GENERATION_LIMIT_ERRORS,
+    console_account_admission,
+    require_generation_limits,
+)
 from controllers.console.wraps import (
     RBACPermission,
     model_validate,
@@ -205,6 +209,7 @@ class AgentMessageFeedbackApi(Resource):
 @console_ns.route("/apps/<uuid:app_id>/chat-messages/<uuid:message_id>/suggested-questions")
 class MessageSuggestedQuestionApi(Resource):
     @error_responses(
+        *GENERATION_LIMIT_ERRORS,
         AgentVersionNotFoundError,
         AppNotFoundError,
         AppSuggestedQuestionsAfterAnswerDisabledError,
@@ -243,6 +248,7 @@ class MessageSuggestedQuestionApi(Resource):
 @console_ns.route("/agent/<uuid:agent_id>/chat-messages/<uuid:message_id>/suggested-questions")
 class AgentMessageSuggestedQuestionApi(Resource):
     @error_responses(
+        *GENERATION_LIMIT_ERRORS,
         AgentNotFoundError,
         AgentVersionNotFoundError,
         AppSuggestedQuestionsAfterAnswerDisabledError,
@@ -376,6 +382,7 @@ def _update_message_feedback(
 def _get_message_suggested_questions(
     *, context: RequestContext, app_id: str, app_mode: str, message_id: UUID
 ) -> dict[str, object]:
+    require_generation_limits(context.active_workspace_id, context.account_id)
     try:
         questions = application_services().message_suggested_questions.get_suggested_questions(
             app_id=app_id,

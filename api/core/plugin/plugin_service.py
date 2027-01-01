@@ -73,6 +73,7 @@ from services.enterprise.plugin_manager_service import (
 )
 from services.entities.feature_entities import PluginInstallationPermissionModel, PluginInstallationScope
 from services.errors.plugin import PluginInstallationForbiddenError
+from services.plugin.plugin_permission_service import PluginPermissionService
 from services.system_feature_service import SystemFeatureService
 
 logger = logging.getLogger(__name__)
@@ -741,6 +742,20 @@ class PluginService:
             return result
 
     @staticmethod
+    def require_workspace_installation(tenant_id: str, identifiers: Sequence[str]) -> None:
+        """Match exact publisher/name IDs before an install or upgrade, independent of package version."""
+        if not SystemFeatureService.supports_managed_workspaces():
+            return
+        with session_factory.create_session() as session:
+            allowed = PluginPermissionService.get_install_allowlist(tenant_id, session=session)
+        if allowed is not None and (
+            not isinstance(allowed, list)
+            or not allowed
+            or any(identifier.partition(":")[0] not in allowed for identifier in identifiers)
+        ):
+            raise PluginInstallationForbiddenError("Plugin installation is restricted by the workspace allowlist.")
+
+    @staticmethod
     def _check_marketplace_only_permission() -> None:
         """
         Check if the marketplace only permission is enabled
@@ -1113,6 +1128,7 @@ class PluginService:
         if original_plugin_unique_identifier == new_plugin_unique_identifier:
             raise ValueError("you should not upgrade plugin with the same plugin")
 
+        PluginService.require_workspace_installation(tenant_id, [new_plugin_unique_identifier])
         # check if plugin pkg is already downloaded
         manager = PluginInstaller()
 
@@ -1131,12 +1147,15 @@ class PluginService:
 
             # check if the plugin is available to install
             PluginService._check_plugin_installation_scope(response.verification)
+            resolved_identifier = response.unique_identifier
         else:
             # already downloaded, the cached pkg still has to satisfy the installation scope
             decode_response = manager.decode_plugin_from_identifier(tenant_id, new_plugin_unique_identifier)
             PluginService._check_plugin_installation_scope(decode_response.verification)
+            resolved_identifier = decode_response.unique_identifier
             marketplace.record_install_plugin_event(new_plugin_unique_identifier)
 
+        PluginService.require_workspace_installation(tenant_id, [new_plugin_unique_identifier, resolved_identifier])
         PluginService._retain_plugin_version_for_enterprise(tenant_id, original_plugin_unique_identifier)
         result = manager.upgrade_plugin(
             tenant_id,
@@ -1163,6 +1182,7 @@ class PluginService:
         Upgrade plugin with github
         """
         PluginService._check_marketplace_only_permission()
+        PluginService.require_workspace_installation(tenant_id, [new_plugin_unique_identifier])
         manager = PluginInstaller()
         PluginService._retain_plugin_version_for_enterprise(tenant_id, original_plugin_unique_identifier)
         result = manager.upgrade_plugin(
@@ -1250,13 +1270,17 @@ class PluginService:
     @staticmethod
     def install_from_local_pkg(tenant_id: str, plugin_unique_identifiers: Sequence[str]):
         PluginService._check_marketplace_only_permission()
+        PluginService.require_workspace_installation(tenant_id, plugin_unique_identifiers)
 
         manager = PluginInstaller()
 
+        resolved_identifiers: list[str] = []
         for plugin_unique_identifier in plugin_unique_identifiers:
             resp = manager.decode_plugin_from_identifier(tenant_id, plugin_unique_identifier)
             PluginService._check_plugin_installation_scope(resp.verification)
+            resolved_identifiers.append(resp.unique_identifier)
 
+        PluginService.require_workspace_installation(tenant_id, [*plugin_unique_identifiers, *resolved_identifiers])
         result = manager.install_from_identifiers(
             tenant_id,
             plugin_unique_identifiers,
@@ -1277,10 +1301,14 @@ class PluginService:
         """
         PluginService._check_marketplace_only_permission()
 
+        PluginService.require_workspace_installation(tenant_id, [plugin_unique_identifier])
         manager = PluginInstaller()
         plugin_decode_response = manager.decode_plugin_from_identifier(tenant_id, plugin_unique_identifier)
         PluginService._check_plugin_installation_scope(plugin_decode_response.verification)
 
+        PluginService.require_workspace_installation(
+            tenant_id, [plugin_unique_identifier, plugin_decode_response.unique_identifier]
+        )
         result = manager.install_from_identifiers(
             tenant_id,
             [plugin_unique_identifier],
@@ -1335,8 +1363,10 @@ class PluginService:
 
         # collect actual plugin_unique_identifiers
         actual_plugin_unique_identifiers = []
+        decoded_identifiers: list[str] = []
         metas = []
         permission = PluginService._get_plugin_installation_permission()
+        PluginService.require_workspace_installation(tenant_id, plugin_unique_identifiers)
 
         # check if already downloaded
         for plugin_unique_identifier in plugin_unique_identifiers:
@@ -1359,9 +1389,14 @@ class PluginService:
                 # already downloaded, the cached pkg still has to satisfy the installation scope
                 plugin_decode_response = manager.decode_plugin_from_identifier(tenant_id, plugin_unique_identifier)
                 PluginService._check_plugin_installation_scope(plugin_decode_response.verification)
+                decoded_identifiers.append(plugin_decode_response.unique_identifier)
                 actual_plugin_unique_identifiers.append(plugin_unique_identifier)
                 metas.append({"plugin_unique_identifier": plugin_unique_identifier})
 
+        # A downloaded package can resolve to another ID. The daemon receives the resolved batch.
+        PluginService.require_workspace_installation(
+            tenant_id, [*actual_plugin_unique_identifiers, *decoded_identifiers]
+        )
         result = manager.install_from_identifiers(
             tenant_id,
             actual_plugin_unique_identifiers,

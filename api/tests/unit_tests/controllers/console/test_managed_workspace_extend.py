@@ -11,7 +11,11 @@ from controllers.console import system_manage_extend as controller
 from controllers.console import wraps
 from enums import DeploymentEdition
 from models.account import Account, AccountStatus
-from services.errors.workspace import WorkspaceIDConflictError, WorkspacePostCommitNotificationError
+from services.errors.workspace import (
+    WorkspaceIDConflictError,
+    WorkspaceOwnerNotFoundError,
+    WorkspacePostCommitNotificationError,
+)
 
 
 @pytest.fixture
@@ -50,7 +54,10 @@ def test_other_editions_keep_their_own_provisioning(app, management, monkeypatch
     create.assert_not_called()
 
 
-@pytest.mark.parametrize("fields", [{"name": " "}, {"name": "x" * 256}, {"name": "Team", "owner_id": "other"}])
+@pytest.mark.parametrize(
+    "fields",
+    [{"name": " "}, {"name": "x" * 256}, {"name": "Team", "owner_id": "other"}, {"name": "Team", "owner_email": "bad"}],
+)
 def test_deny_invalid_creation(app, management, fields):
     _, create = management
     with pytest.raises(UnprocessableEntity):
@@ -64,10 +71,23 @@ def test_create_binds_actor_and_stable_request_identity(app, management):
     response, status = post(app, name="  Team  ", request_id=request_id)
     assert status == 200
     workspace_id = response["workspace_id"]
-    assert create.call_args.kwargs == {"account_id": actor.id, "name": "Team", "workspace_id": workspace_id}
+    assert create.call_args.kwargs == {
+        "account_id": actor.id,
+        "name": "Team",
+        "workspace_id": workspace_id,
+        "owner_email": None,
+    }
     create.side_effect = WorkspaceIDConflictError()
     with pytest.raises(Conflict):
-        post(app, name="Team", request_id=request_id)
+        post(app, name="Team", request_id=request_id, owner_email="other@example.test")
     assert create.call_args.kwargs["workspace_id"] == workspace_id
+    assert create.call_args.kwargs["owner_email"] == "other@example.test"
     create.side_effect = WorkspacePostCommitNotificationError(workspace_id, RuntimeError("event"))
     assert post(app, name="Team", request_id=request_id) == (response, 200)
+
+
+def test_invalid_owner_is_reported_as_a_field_error(app, management):
+    _, create = management
+    create.side_effect = WorkspaceOwnerNotFoundError()
+    with pytest.raises(controller.ManagedWorkspaceOwnerUnavailableError):
+        post(app, name="Team", request_id=str(uuid4()), owner_email="inactive@example.test")

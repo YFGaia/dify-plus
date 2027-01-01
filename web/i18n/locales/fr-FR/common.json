@@ -406,6 +406,9 @@
   "workspace.create.name": "Nom de l’espace de travail",
   "workspace.create.namePlaceholder": "Par exemple : Mon espace de travail",
   "workspace.create.nameRequired": "Saisissez un nom pour l’espace de travail.",
+  "workspace.create.ownerEmail": "E-mail du propriétaire (facultatif)",
+  "workspace.create.ownerHint": "Laissez vide pour être propriétaire. L’espace paie. L’e-mail du propriétaire détermine l’accès au bac à sable.",
+  "workspace.create.ownerUnavailable": "Saisissez l’adresse associée à un seul compte actif.",
   "workspace.create.title": "Créer un espace de travail",
   "you": "Vous"
 }

@@ -406,6 +406,9 @@
   "workspace.create.name": "Numele spațiului de lucru",
   "workspace.create.namePlaceholder": "de ex. Spațiul meu de lucru",
   "workspace.create.nameRequired": "Introdu un nume pentru spațiul de lucru.",
+  "workspace.create.ownerEmail": "E-mailul proprietarului (opțional)",
+  "workspace.create.ownerHint": "Lasă necompletat pentru a fi proprietar. Spațiul de lucru plătește. E-mailul proprietarului determină accesul la sandbox.",
+  "workspace.create.ownerUnavailable": "Introdu adresa de e-mail asociată unui singur cont activ.",
   "workspace.create.title": "Creează un spațiu de lucru",
   "you": "Tu"
 }

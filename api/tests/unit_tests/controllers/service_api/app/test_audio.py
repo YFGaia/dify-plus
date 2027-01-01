@@ -6,7 +6,7 @@ from collections.abc import Iterator
 
 import pytest
 from flask import Flask, Response
-from sqlalchemy import Engine
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from controllers.common.errors import InternalServerError
@@ -25,6 +25,7 @@ from core.plugin.entities.plugin_daemon import PluginDaemonInnerError, TTSAudioC
 from extensions.ext_application_services import ApplicationServices
 from graphon.model_runtime.errors.invoke import InvokeAuthorizationError, InvokeError
 from models.account import Account, Tenant
+from models.billing_receipt_extend import BillingReceiptExtend
 from models.enums import ApiTokenType, EndUserType
 from models.model import ApiToken, App, AppMode, AppModelConfig, EndUser
 from services.auth.api_key_contracts import ServiceApiCredential
@@ -68,19 +69,27 @@ def admitted(
 
 
 @pytest.mark.usefixtures("admitted")
-def test_asr_provider_identity(app: Flask, audio_runtime: AudioRuntimeObservations) -> None:
+def test_asr_provider_identity(app: Flask, audio_runtime: AudioRuntimeObservations, sqlite_session: Session) -> None:
     with app.test_request_context(
         "/audio-to-text", method="POST", data={"file": (io.BytesIO(b"audio"), "test.mp3", "audio/mp3")}
     ):
         assert AudioApi().post() == {"text": audio_runtime.speech_to_text_result}
     assert audio_runtime.speech_to_text_calls == [b"audio"]
     assert audio_runtime.manager_requests[0]["user_id"] == "internal"
+    receipt = sqlite_session.scalars(select(BillingReceiptExtend)).one()
+    assert receipt.charge_key.startswith("audio-unpriced:asr:")
+    assert (receipt.tenant_id, receipt.app_id, receipt.payer_account_id) == ("owner", "app-1", None)
+    assert receipt.app_token_id == sqlite_session.scalar(select(ApiToken.id))
 
 
 @pytest.mark.usefixtures("admitted")
 @pytest.mark.parametrize("voice", [None, "", "override"])
 def test_tts_voice_and_identity(
-    app: Flask, audio_runtime: AudioRuntimeObservations, voice: str | None, sqlite_engine: Engine
+    app: Flask,
+    audio_runtime: AudioRuntimeObservations,
+    voice: str | None,
+    sqlite_engine: Engine,
+    sqlite_session: Session,
 ) -> None:
     audio_runtime.tts_result = checked_audio_stream(sqlite_engine)
     with app.test_request_context("/text-to-audio", method="POST", json={"text": "hello", "voice": voice}):
@@ -91,6 +100,10 @@ def test_tts_voice_and_identity(
             assert result.mimetype == "audio/mpeg"
     assert audio_runtime.tts_calls == [{"content_text": "hello", "voice": voice or "configured"}]
     assert audio_runtime.manager_requests[0]["user_id"] == "external"
+    receipt = sqlite_session.scalars(select(BillingReceiptExtend)).one()
+    assert receipt.charge_key.startswith("audio-unpriced:tts:")
+    assert (receipt.tenant_id, receipt.app_id, receipt.price_usd) == ("owner", "app-1", 0)
+    assert receipt.app_token_id == sqlite_session.scalar(select(ApiToken.id))
 
 
 @pytest.mark.parametrize("voice", [None, "", "override"])

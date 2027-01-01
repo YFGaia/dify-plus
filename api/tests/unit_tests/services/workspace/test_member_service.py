@@ -56,6 +56,7 @@ from services.errors.workspace import (
     WorkspaceNotFoundError,
 )
 from services.feature_service import FeatureService
+from services.invitation_issuance_service_extend import InvitationPublisher, PublicationOutcome
 from services.rbac.contracts import MemberRolesResponse, Paginated, RBACRole
 from services.system_feature_service import SystemFeatureService
 from services.workspace import gateways
@@ -421,7 +422,7 @@ class TestMemberServiceCases:
         activation = AccountActivationService(
             tokens=tokens,
             accounts=SQLAlchemyAccountActivationRepository(sqlite_session_factory),
-            workspace_policy=DeploymentWorkspaceInvitePolicy(),
+            workspace_policy=DeploymentWorkspaceInvitePolicy(sqlite_session_factory),
             eligibility=BillingAccountActivationEligibility(enabled=False),
             membership_cache=BillingWorkspaceMembershipCache(enabled=False),
             member_access_sync=RBACWorkspaceMemberAccessSync(enabled=False),
@@ -570,6 +571,7 @@ class TestMemberServiceCases:
 
     @staticmethod
     def test_invitation_enqueues_selected_locale(
+        sqlite_session_factory: sessionmaker[Session],
         account_domain: AccountDomain,
         members: tuple[str, str, str],
         sqlite_session: Session,
@@ -578,7 +580,9 @@ class TestMemberServiceCases:
     ) -> None:
         workspace_id, owner_id, _ = members
         redis, _commands = redis_transport
-        gateway = WorkspaceInvitationGateway(tokens=RedisInvitationTokenStore(redis=redis), redis=redis)
+        gateway = WorkspaceInvitationGateway(
+            tokens=RedisInvitationTokenStore(redis=redis), redis=redis, database_client=sqlite_session_factory
+        )
         account_domain.delivery.send.side_effect = gateway.send
         enqueued_languages: list[str] = []
 
@@ -625,6 +629,8 @@ class TestMemberServiceCases:
     @staticmethod
     @pytest.mark.parametrize("failing_step", ["create", "send"])
     def test_failed_resend_keeps_the_earlier_link(
+        monkeypatch: pytest.MonkeyPatch,
+        sqlite_session_factory: sessionmaker[Session],
         account_domain: AccountDomain,
         members: tuple[str, str, str],
         redis_transport: tuple[RedisClientWrapper, Mock],
@@ -633,8 +639,17 @@ class TestMemberServiceCases:
         workspace_id, owner_id, _ = members
         redis = RedisCommandEmulator()
         redis_transport[1].side_effect = redis
+
+        # One-shot publication uses a raw connection outside the command emulator.
+        def publish(_publisher: InvitationPublisher, *, token: str, payload: bytes, ttl: int) -> PublicationOutcome:
+            redis_transport[0].setex(f"member_invite:token:{token}", ttl, payload)
+            return PublicationOutcome.PUBLISHED
+
+        monkeypatch.setattr(InvitationPublisher, "publish", publish)
         gateway = WorkspaceInvitationGateway(
-            tokens=RedisInvitationTokenStore(redis=redis_transport[0]), redis=redis_transport[0]
+            tokens=RedisInvitationTokenStore(redis=redis_transport[0]),
+            redis=redis_transport[0],
+            database_client=sqlite_session_factory,
         )
         tokens = RedisInvitationTokenStore(redis=redis_transport[0])
         account_domain.delivery.create.side_effect = gateway.create
@@ -881,6 +896,7 @@ class TestMemberServiceCases:
 
     @staticmethod
     def test_bulk_invitation_counts_new_accounts_and_members_before_writing(
+        sqlite_session_factory: sessionmaker[Session],
         account_domain: AccountDomain,
         members: tuple[str, str, str],
         monkeypatch: pytest.MonkeyPatch,
@@ -894,7 +910,9 @@ class TestMemberServiceCases:
             Mock(return_value=LicenseModel(seats=LicenseLimitationModel(enabled=True, size=3, limit=3))),
         )
         redis = create_autospec(RedisClientWrapper, instance=True)
-        gateway = WorkspaceInvitationGateway(tokens=RedisInvitationTokenStore(redis=redis), redis=redis)
+        gateway = WorkspaceInvitationGateway(
+            tokens=RedisInvitationTokenStore(redis=redis), redis=redis, database_client=sqlite_session_factory
+        )
         workspace_id, owner_id, _ = members
         account_domain.accounts.create_account("outside@example.com", "Outside", "en-US")
         account_domain.delivery.check_capacity.side_effect = gateway.check_capacity
@@ -917,6 +935,7 @@ class TestMemberServiceCases:
 
     @staticmethod
     def test_bulk_invitation_reserves_seats_for_live_invitations(
+        sqlite_session_factory: sessionmaker[Session],
         account_domain: AccountDomain,
         members: tuple[str, str, str],
         monkeypatch: pytest.MonkeyPatch,
@@ -931,7 +950,9 @@ class TestMemberServiceCases:
 
         monkeypatch.setattr(FeatureService, "get_features", get_features)
         redis = create_autospec(RedisClientWrapper, instance=True)
-        gateway = WorkspaceInvitationGateway(tokens=RedisInvitationTokenStore(redis=redis), redis=redis)
+        gateway = WorkspaceInvitationGateway(
+            tokens=RedisInvitationTokenStore(redis=redis), redis=redis, database_client=sqlite_session_factory
+        )
         workspace_id, owner_id, _ = members
         reinvited = account_domain.accounts.create_account("reinvited@example.com", "Reinvited", "en-US")
         waiting = account_domain.accounts.create_account("waiting@example.com", "Waiting", "en-US")

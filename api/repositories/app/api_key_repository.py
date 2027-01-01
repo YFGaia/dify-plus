@@ -31,6 +31,14 @@ from services.auth.api_key_contracts import (
 )
 
 
+def account_limit_reached(session: Session, account_id: str) -> bool:
+    """Read the admitted user's cap in the caller's transaction. Missing legacy rows remain unlimited."""
+    money = session.scalar(select(AccountMoneyExtend).where(AccountMoneyExtend.account_id == account_id))
+    return money is not None and (
+        money.used_quota is None or money.total_quota is None or money.used_quota >= money.total_quota
+    )
+
+
 class AppApiKeyRepository(AppApiKeyStore):
     def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
@@ -39,10 +47,7 @@ class AppApiKeyRepository(AppApiKeyStore):
     def account_limit_reached(self, account_id: str) -> bool:
         """Read only the trusted payer's balance. A malformed existing balance fails closed."""
         with self._session_factory() as session:
-            money = session.scalar(select(AccountMoneyExtend).where(AccountMoneyExtend.account_id == account_id))
-            return money is not None and (
-                money.used_quota is None or money.total_quota is None or money.used_quota >= money.total_quota
-            )
+            return account_limit_reached(session, account_id)
 
     @override
     def get_usage(self, workspace_id: str, app_id: str, key_id: str) -> AppApiKeyUsage | None:

@@ -9,6 +9,7 @@ from sqlalchemy import delete, event
 from sqlalchemy.orm import Session, sessionmaker
 
 from enums.account import TenantAccountRole
+from models.account import Tenant, TenantStatus
 from models.oauth import OAuthAccessToken
 from services.authorization_server.contracts import AuthorizationRequest
 from services.authorization_server.errors import (
@@ -256,6 +257,17 @@ def test_a_connection_ended_just_after_its_bases_were_changed_reads_as_not_found
 
 
 # -- Bearers -----------------------------------------------------------------------------------------
+
+
+def test_archiving_the_workspace_invalidates_an_existing_bearer(world: World) -> None:
+    token = _personal_token(world).token
+    assert world.authentication.authenticate(token).tenant_id == world.tenant
+    with world.sessions.begin() as session:
+        session.get_one(Tenant, world.tenant).status = TenantStatus.ARCHIVE
+    assert bearer_refusal(world, token) is InvalidBearerError
+    with world.sessions.begin() as session:
+        session.get_one(Tenant, world.tenant).status = TenantStatus.NORMAL
+    assert world.authentication.authenticate(token).tenant_id == world.tenant
 
 
 # spec: knowledge-agent-access/revoked-personal-token

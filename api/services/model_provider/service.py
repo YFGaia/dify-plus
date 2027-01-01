@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from services.credentials.query import CredentialQuery
+from services.credentials.shared_runtime_extend import SharedModelCredentials
 
 if TYPE_CHECKING:
     from models.account import Account
@@ -875,7 +876,7 @@ class ModelProviderService:
         # fetch credentials
         credentials = provider_configuration.get_current_credentials(model_type=ModelType.LLM, model=model)
 
-        if not credentials:
+        if not credentials and not isinstance(credentials, SharedModelCredentials):
             return []
 
         model_schema = provider_configuration.get_model_schema(

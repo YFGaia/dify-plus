@@ -20,6 +20,7 @@ from enums.creator import CreatorUserRole
 from graphon.file import FileTransferMethod, FileType
 from models.model import MessageFile
 from models.tools import ToolFile
+from tests.helpers.unit.model_factories import make_tenant
 
 
 @pytest.fixture
@@ -233,7 +234,7 @@ def test_get_file_generator_returns_none_when_toolfile_missing(sqlite_tool_file_
 
 def test_get_file_generator_returns_stream_when_found(sqlite_tool_file_session: Session) -> None:
     tool_file = _tool_file(file_key="k2", mimetype="image/png", name="image.png")
-    sqlite_tool_file_session.add(tool_file)
+    sqlite_tool_file_session.add_all([make_tenant(tenant_id=tool_file.tenant_id), tool_file])
     sqlite_tool_file_session.commit()
 
     with patch("core.tools.tool_file_manager.storage") as storage:

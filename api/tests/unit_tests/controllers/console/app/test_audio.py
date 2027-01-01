@@ -164,7 +164,7 @@ def test_agent_audio_checks_agent_before_runtime_lookup(
     assert set(calls) == {(RBACPermission.AGENT_TEST_AND_RUN, str(AGENT_ID))}
     allowed = permission == _RunPermission.GRANTED
     assert response.status_code == (403 if not allowed else 200 if exists else 404), response.data
-    assert persistence_events == []
+    assert persistence_events == (["AUDIO_RECEIPT", "COMMIT"] if allowed and exists else [])
     assert bool(audio_runtime.resolutions) == (allowed and exists)
     if allowed and exists:
         if endpoint == "audio-to-text":
@@ -279,7 +279,9 @@ def persistence_events(sqlite_engine: Engine) -> Iterator[list[str]]:
     ) -> None:
         operation = statement.lstrip().split(maxsplit=1)[0].upper()
         if operation in {"INSERT", "UPDATE", "DELETE"}:
-            observed.append(operation)
+            observed.append(
+                "AUDIO_RECEIPT" if statement.startswith("INSERT INTO billing_receipt_extend ") else operation
+            )
 
     def record_commit(_session: Session) -> None:
         observed.append("COMMIT")
@@ -317,7 +319,7 @@ class TestAgentAudioReadonlyCases:
 
     @staticmethod
     @pytest.mark.parametrize("scope", [AgentScope.ROSTER, AgentScope.WORKFLOW_ONLY])
-    def test_audio_uses_existing_runtime_state_without_writes(
+    def test_audio_uses_existing_runtime_state_without_provisioning(
         sqlite_session: Session,
         harness: Harness,
         request_audio: tuple[Callable[[], TestResponse], AudioRuntimeObservations],
@@ -340,7 +342,7 @@ class TestAgentAudioReadonlyCases:
         else:
             assert response.get_json() == [{"name": "Echo", "value": "echo"}]
         response.close()
-        assert persistence_events == []
+        assert persistence_events == (["AUDIO_RECEIPT", "COMMIT"] if response.content_type == "audio/mpeg" else [])
 
     @staticmethod
     def test_audio_does_not_materialize_a_missing_workflow_backing_app(

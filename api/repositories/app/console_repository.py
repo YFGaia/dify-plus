@@ -58,7 +58,7 @@ from repositories.app.response import app_record, app_summary
 from repositories.app.studio_access_extend import lock_studio_write
 from repositories.app_definition_query_repository import audio_asr_enabled, load_app_parameter_config
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
-from repositories.resource_access_extend import app_access_filter
+from repositories.resource_access_extend import active_app_workspace_filter, app_access_filter
 from repositories.tag_repository import TagRepository
 from repositories.webapp_access_query_repository import webapp_member_filter
 from repositories.workflow.draft_variable_repository import find_draft_workflow_id
@@ -272,7 +272,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
         """Build published WebApp candidates for an admitted Account without executing SQL.
 
         Personal state is owner-scoped; callers must still enforce access policy.
-        Only supported modes with an active Site and publication can be returned.
+        Only supported modes with an active workspace, Site and publication can be returned.
         """
         stmt = (
             select(App, Site.code, AccountWebApp.favorited_at, AccountWebApp.last_used_at, AccountWebApp.removed_at)
@@ -289,6 +289,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
             .where(
                 App.status == AppStatus.NORMAL,
                 App.mode.in_(CONSUMER_APP_MODES),
+                active_app_workspace_filter(),
                 sa.or_(
                     app_access_filter(tenant_id=None, account_id=None, action="machine"),
                     webapp_member_filter(identity.account_id),

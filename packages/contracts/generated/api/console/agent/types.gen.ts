@@ -199,6 +199,16 @@ export type SpeechToTextDisabledError = ErrorResponse & {
   status: 400
 }
 
+export type InsufficientBalanceCallFailedError = ErrorResponse & {
+  code: 'Insufficient balance, call failed.'
+  status: 403
+}
+
+export type WorkspaceBudgetExceededError = ErrorResponse & {
+  code: 'workspace_budget_exceeded'
+  status: 403
+}
+
 export type AgentVersionNotFoundError = ErrorResponse & {
   code: 'agent_version_not_found_error'
   status: 404
@@ -216,11 +226,6 @@ export type UnsupportedAudioTypeError = ErrorResponse & {
 
 export type SimpleResultResponse = {
   result: string
-}
-
-export type InsufficientBalanceCallFailedError = ErrorResponse & {
-  code: 'Insufficient balance, call failed.'
-  status: 403
 }
 
 export type RateLimitError = ErrorResponse & {
@@ -3643,6 +3648,7 @@ export type PostAgentByAgentIdAudioToTextErrors = {
     | ProviderQuotaExceededError
     | SpeechToTextDisabledError
     | ErrorResponse
+  403: InsufficientBalanceCallFailedError | WorkspaceBudgetExceededError | ErrorResponse
   404: AgentNotFoundError | AgentVersionNotFoundError | ErrorResponse
   413: AudioTooLargeError | ErrorResponse
   415: UnsupportedAudioTypeError | ErrorResponse
@@ -3873,7 +3879,11 @@ export type GetAgentByAgentIdChatMessagesByMessageIdSuggestedQuestionsErrors = {
     | ProviderQuotaExceededError
     | ErrorResponse
   401: ErrorResponse
-  403: AppSuggestedQuestionsAfterAnswerDisabledError | ErrorResponse
+  403:
+    | AppSuggestedQuestionsAfterAnswerDisabledError
+    | InsufficientBalanceCallFailedError
+    | WorkspaceBudgetExceededError
+    | ErrorResponse
   404: AgentNotFoundError | AgentVersionNotFoundError | ErrorResponse
   500: ErrorResponse
   default: ErrorResponse
@@ -5387,7 +5397,7 @@ export type PostAgentByAgentIdTextToAudioErrors = {
     | ProviderNotInitializeError
     | ProviderQuotaExceededError
     | ErrorResponse
-  403: ErrorResponse
+  403: InsufficientBalanceCallFailedError | WorkspaceBudgetExceededError | ErrorResponse
   404: AgentNotFoundError | ErrorResponse
   default: ErrorResponse
 }

@@ -127,6 +127,16 @@ def scheduling(sqlite_session_factory: sessionmaker[Session]) -> _Scheduling:
     )
 
 
+def test_exhausted_workspace_rejects_admission_and_queued_dispatch(scheduling: _Scheduling) -> None:
+    parent = scheduling.parent()
+    pending = scheduling.admit(parent, "pending")
+    with scheduling.sessions.begin() as session:
+        session.get_one(Tenant, scheduling.tenant_id).custom_config = '{"dify_plus_monthly_limit_usd":"0"}'
+    with pytest.raises(AdmissionDeniedError):
+        scheduling.admit(parent, "new")
+    assert scheduling.api.dispatch(parent, pending.call_id) is None
+
+
 def test_older_eligible_call_claims_capacity_before_a_newer_worker(scheduling: _Scheduling) -> None:
     first, second = scheduling.parent(), scheduling.parent()
     a, b = scheduling.admit(first, "a"), scheduling.admit(second, "b")

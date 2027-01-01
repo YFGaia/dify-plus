@@ -243,6 +243,28 @@ class SQLAlchemyAccountRepository(
             account = session.scalar(select(Account).where(Account.email == email).limit(1))
             return self._to_snapshot(account) if account is not None else None
 
+    @staticmethod
+    def _unique_email_id(session: Session, email: str) -> str | None:
+        """Match the supplied mailbox ignoring case. Never guess among historical duplicate accounts."""
+        ids = session.scalars(select(Account.id).where(func.lower(Account.email) == email.lower()).limit(2)).all()
+        return ids[0] if len(ids) == 1 else None
+
+    @staticmethod
+    def lock_unique_active_by_email(email: str, *, session: Session) -> Account | None:
+        """Lock only the matching account for a role grant. Reject ambiguous, changed or inactive identities."""
+        account_id = SQLAlchemyAccountRepository._unique_email_id(session, email)
+        if account_id is None:
+            return None
+        account = session.get(Account, account_id, with_for_update=True, populate_existing=True)
+        if account is None or account.status != AccountStatus.ACTIVE or account.email.lower() != email.lower():
+            return None
+        return account
+
+    def unique_email_id(self, email: str) -> str | None:
+        """Resolve a candidate for a later locked check. No match or multiple matches return None."""
+        with self._session_factory() as session:
+            return self._unique_email_id(session, email)
+
     def normalized_email_exists(self, email: str) -> bool:
         with self._session_factory() as session:
             return (

@@ -41,6 +41,14 @@ class WorkspaceIDConflictError(WorkspaceApplicationError):
     pass
 
 
+class WorkspaceStatusConflictError(WorkspaceApplicationError):
+    """An administrator submitted a stale workspace status."""
+
+
+class WorkspaceOwnerConflictError(WorkspaceApplicationError):
+    """The expected owner is no longer the unique owner of this workspace."""
+
+
 class WorkspaceArchivedError(WorkspaceApplicationError):
     pass
 

@@ -15,6 +15,7 @@ from extensions.application_services.agent import build_agent_app_repository
 from extensions.ext_application_services import build_webapp_access
 from machinery.context import RequestContext
 from models import App, AppMode, AppModelConfig, Message
+from models.account import Tenant
 from models.agent import (
     Agent,
     AgentConfigDraft,
@@ -82,8 +83,9 @@ def harness(
     sqlite_engine: Engine, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
 ) -> _Harness:
     with sqlite_session_factory.begin() as session:
-        app = App(tenant_id=str(uuid4()), name="Audio app", mode=AppMode.CHAT, enable_site=True, enable_api=False)
-        session.add(app)
+        tenant = Tenant(name="Audio workspace")
+        app = App(tenant_id=tenant.id, name="Audio app", mode=AppMode.CHAT, enable_site=True, enable_api=False)
+        session.add_all([tenant, app])
         session.flush()
         config = AppModelConfig(
             app_id=app.id,
@@ -548,9 +550,11 @@ def test_tts_stream_is_unconsumed_and_sessions_stay_closed_during_iteration(harn
 
     chunks = stream()
     harness.output = AudioOutput(data=chunks, mime_type="audio/wav")
-    assert harness.tts() is harness.output
+    output = harness.tts()
+    assert output is not None
+    assert output.mime_type == harness.output.mime_type
     assert chunks_read == []
-    assert list(chunks) == [b"first", b"second"]
+    assert list(output.data) == [b"first", b"second"]
     assert chunks_read == [b"first"]
 
 

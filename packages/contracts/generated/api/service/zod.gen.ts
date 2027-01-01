@@ -6343,6 +6343,18 @@ export const zWorkspaceArchivedError = zErrorResponse.and(
 )
 
 /**
+ * WorkspaceBudgetExceededError
+ *
+ * Workspace monthly budget exceeded.
+ */
+export const zWorkspaceBudgetExceededError = zErrorResponse.and(
+  z.object({
+    code: z.literal('workspace_budget_exceeded'),
+    status: z.literal(403),
+  }),
+)
+
+/**
  * WorkspaceNotFoundError
  *
  * Tenant does not exist.

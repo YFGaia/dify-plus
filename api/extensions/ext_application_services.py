@@ -999,7 +999,9 @@ def build_application_services(
     invitation_gateway = WorkspaceInvitationGateway(
         tokens=invitation_tokens, redis=redis, database_client=database_client
     )
-    activation_accounts = SQLAlchemyAccountActivationRepository(session_factory=database_client)
+    activation_accounts = SQLAlchemyAccountActivationRepository(
+        session_factory=database_client, use_local_permissions=SystemFeatureService.supports_managed_workspaces()
+    )
     workflow_run_repository = DifyAPISQLAlchemyWorkflowRunRepository(session_maker=database_client)
     workflow_node_execution_repository = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(
         session_maker=database_client

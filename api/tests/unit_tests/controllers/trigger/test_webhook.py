@@ -23,6 +23,7 @@ from core.app.workflow.file_runtime import create_dify_workflow_file_runtime
 from enums import DeploymentEdition
 from extensions.ext_storage import storage
 from graphon.file.runtime import use_workflow_file_runtime
+from models.account import Tenant, TenantStatus
 from models.enums import AppTriggerStatus, AppTriggerType, EndUserType, WorkflowTriggerStatus
 from models.model import AppMode, EndUser
 from models.tools import ToolFile
@@ -315,6 +316,18 @@ def test_invalid_stored_webhook_configuration_does_not_expose_details(
     assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
     assert response.get_json() == {"error": "Internal server error", "message": "An internal error has occurred."}
     assert b"private-config-value" not in response.data
+    with harness.session_factory() as session:
+        assert session.scalar(select(WorkflowTriggerLog)) is None
+        assert session.scalar(select(EndUser)) is None
+
+
+def test_archived_workspace_hides_published_and_debug_webhooks(harness: _Harness, webhook: _Webhook) -> None:
+    with harness.session_factory.begin() as session:
+        session.get_one(Tenant, harness.tenant_id).status = TenantStatus.ARCHIVE
+    for url in (webhook.url, webhook.debug_url):
+        response = Context().run(harness.client.post, url, json={})
+        assert response.status_code == HTTPStatus.NOT_FOUND
+        assert response.headers["Cache-Control"] == "no-store"
     with harness.session_factory() as session:
         assert session.scalar(select(WorkflowTriggerLog)) is None
         assert session.scalar(select(EndUser)) is None

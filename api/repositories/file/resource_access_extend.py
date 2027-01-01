@@ -8,6 +8,7 @@ on their existing delivery paths.
 from sqlalchemy import ColumnElement, exists, select
 
 from enums.creator import CreatorUserRole
+from models.account import Tenant, TenantStatus
 from models.model import App, Conversation, EndUser, Message, MessageFile, UploadFile
 from models.tools import ToolFile
 from models.workflow import WorkflowDraftVariableFile
@@ -15,7 +16,7 @@ from repositories.resource_access_extend import machine_app_filter
 
 
 def public_file_allowed(file: type[UploadFile] | type[ToolFile]) -> ColumnElement[bool]:
-    """Filter one file metadata query before storage access. Any restricted local origin denies delivery."""
+    """Require a live owner workspace and no restricted local origin before reading signed content."""
     messages = (
         select(Message.app_id)
         .join(MessageFile, MessageFile.message_id == Message.id)
@@ -45,7 +46,8 @@ def public_file_allowed(file: type[UploadFile] | type[ToolFile]) -> ColumnElemen
             .where(EndUser.id == ToolFile.user_id, EndUser.tenant_id == ToolFile.tenant_id)
             .correlate(ToolFile),
         )
-    return ~exists().where(
+    active_workspace = exists().where(Tenant.id == file.tenant_id, Tenant.status == TenantStatus.NORMAL).correlate(file)
+    return active_workspace & ~exists().where(
         App.tenant_id == file.tenant_id,
         App.id.in_(owners),
         ~machine_app_filter(tenant_id=None),

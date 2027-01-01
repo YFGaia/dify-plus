@@ -58,6 +58,7 @@ from models.provider import (
     TenantPreferredModelProvider,
 )
 from models.provider_ids import ModelProviderID
+from services.credentials.shared_runtime_extend import SharedRoute, verified_routes
 from services.feature_service import ProviderCatalogBilling
 
 if TYPE_CHECKING:
@@ -350,6 +351,7 @@ class ProviderCatalogRecords:
     load_balancing_configs: dict[str, list[_LoadBalancingModelConfigCacheEntry]]
     provider_model_credentials: dict[str, list[_ProviderModelCredentialCacheEntry]]
     provider_credentials: dict[str, list[_ProviderCredentialCacheEntry]]
+    shared_routes: tuple[SharedRoute, ...] = ()
 
 
 class _ProviderConfigurationSourceCache:
@@ -712,6 +714,8 @@ class ProviderManager:
             no session open. Load balancing rows are read only for a workspace entitled to
             them, so a workspace without the entitlement pays no extra read.
         """
+        from core.plugin.impl.model_runtime import PluginModelRuntime
+
         provider_model_settings = self._get_all_provider_model_settings(tenant_id)
         load_balancing_configs = (
             self._get_all_provider_load_balancing_configs(billing)
@@ -728,6 +732,9 @@ class ProviderManager:
             load_balancing_configs=load_balancing_configs,
             provider_model_credentials=self._get_all_provider_model_credentials(tenant_id),
             provider_credentials=self._get_all_provider_credentials(tenant_id),
+            shared_routes=verified_routes(tenant_id, tools=False)
+            if isinstance(self._model_runtime, PluginModelRuntime)
+            else (),
         )
 
     def get_configurations(
@@ -938,7 +945,7 @@ class ProviderManager:
                 custom_configuration=custom_configuration,
                 model_settings=model_settings,
             )
-            provider_configuration.bind_model_runtime(self._model_runtime)
+            provider_configuration.bind_model_runtime(self._model_runtime, shared_routes=catalog.shared_routes)
 
             provider_configurations[str(provider_id_entity)] = provider_configuration
 

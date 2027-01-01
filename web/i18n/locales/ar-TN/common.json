@@ -406,6 +406,9 @@
   "workspace.create.name": "اسم مساحة العمل",
   "workspace.create.namePlaceholder": "مثال: مساحة عملي",
   "workspace.create.nameRequired": "أدخل اسمًا لمساحة العمل.",
+  "workspace.create.ownerEmail": "بريد المالك الإلكتروني (اختياري)",
+  "workspace.create.ownerHint": "اتركه فارغًا لتصبح المالك. تتحمل مساحة العمل التكاليف ويحدد بريد المالك صلاحيات بيئة الاختبار.",
+  "workspace.create.ownerUnavailable": "أدخل بريدًا إلكترونيًا مرتبطًا بحساب نشط واحد.",
   "workspace.create.title": "إنشاء مساحة عمل",
   "you": "أنت"
 }

@@ -61,6 +61,7 @@ from models.provider_ids import ToolProviderID
 from models.tools import ApiToolProvider, BuiltinToolProvider, WorkflowToolProvider
 from repositories.resource_access_extend import machine_app_filter
 from services.agent.tool_parameters import AgentToolParameterError, ToolProblem, resolve_settings
+from services.credentials.shared_runtime_extend import SharedRoute, search_route
 from services.tools.mcp_tools_manage_service import MCPToolManageService
 from services.tools.tools_transform_service import ToolTransformService
 
@@ -123,7 +124,7 @@ class ToolCredentialResolver(Protocol):
         provider_id: str,
         workspace_id: str,
         credential_id: str | None,
-    ) -> tuple[Mapping[str, object], CredentialType, str]: ...
+    ) -> tuple[Mapping[str, object], CredentialType, str] | SharedRoute: ...
 
 
 class ToolManager:
@@ -283,13 +284,34 @@ class ToolManager:
                 )
                 if cls._credential_resolver is None:
                     raise RuntimeError("Tool credential resolver is not configured")
-                credentials, credential_type, resolved_credential_id = cls._credential_resolver(
+                resolved = cls._credential_resolver(
                     controller=provider_controller,
                     provider_id=provider_id,
                     workspace_id=tenant_id,
                     credential_id=selected_id,
                 )
 
+                if isinstance(resolved, SharedRoute):
+                    if (
+                        credential_id
+                        or not isinstance(builtin_tool, PluginTool)
+                        or builtin_tool.entity.has_runtime_parameters
+                        or search_route((resolved,), provider_id, builtin_tool.plugin_unique_identifier, tool_name)
+                        is None
+                    ):
+                        raise ValueError("Shared credential is unavailable for this tool.")
+                    shared_tool = builtin_tool.fork_tool_runtime(
+                        runtime=ToolRuntime(
+                            tenant_id=tenant_id,
+                            user_id=user_id,
+                            invoke_from=invoke_from,
+                            tool_invoke_from=tool_invoke_from,
+                        )
+                    )
+                    shared_tool.shared_route = resolved
+                    return shared_tool
+
+                credentials, credential_type, resolved_credential_id = resolved
                 return builtin_tool.fork_tool_runtime(
                     runtime=ToolRuntime(
                         tenant_id=tenant_id,

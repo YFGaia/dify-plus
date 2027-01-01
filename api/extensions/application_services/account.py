@@ -217,7 +217,7 @@ def build_account_services(
     activation = AccountActivationService(
         tokens=invitation_tokens,
         accounts=activation_accounts,
-        workspace_policy=DeploymentWorkspaceInvitePolicy(),
+        workspace_policy=DeploymentWorkspaceInvitePolicy(database_client),
         eligibility=BillingAccountActivationEligibility(
             enabled=billing_enabled,
         ),

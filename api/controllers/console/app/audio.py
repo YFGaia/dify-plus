@@ -30,7 +30,7 @@ from controllers.console.audio_common import (
     recheck_audio_run,
     studio_audio_errors,
 )
-from controllers.console.flask_admission import console_account_admission
+from controllers.console.flask_admission import GENERATION_LIMIT_ERRORS, console_account_admission
 from controllers.console.wraps import validate_request, workflow_point_and_talk_required
 from core.base.tts.audio_mime import SUPPORTED_TTS_AUDIO_MIME_TYPES
 from extensions.ext_application_services import application_services
@@ -51,6 +51,7 @@ class WorkflowDictationApi(Resource):
     """Editor dictation uses workspace ASR independently of published app features."""
 
     @error_responses(
+        *GENERATION_LIMIT_ERRORS,
         AppNotFoundError,
         AudioTooLargeError,
         NoAudioUploadedError,
@@ -84,6 +85,7 @@ class WorkflowDictationApi(Resource):
 @console_ns.route("/apps/<uuid:app_id>/audio-to-text")
 class ChatMessageAudioApi(Resource):
     @error_responses(
+        *GENERATION_LIMIT_ERRORS,
         AppNotFoundError,
         AgentVersionNotFoundHTTPError,
         AppUnavailableError,
@@ -127,6 +129,7 @@ class ChatMessageAudioApi(Resource):
 @console_ns.route("/apps/<uuid:app_id>/text-to-audio")
 class ChatMessageTextApi(Resource):
     @error_responses(
+        *GENERATION_LIMIT_ERRORS,
         AppNotFoundError,
         AppUnavailableError,
         CompletionRequestError,

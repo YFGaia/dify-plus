@@ -14,6 +14,7 @@ import {
   zFileExtensionBlockedError,
   zFileTooLargeError,
   zFilenameNotExistsError,
+  zInsufficientBalanceCallFailedError,
   zModelCurrentlyNotSupportError,
   zNeedAddIdsError,
   zNoAudioUploadedError,
@@ -39,6 +40,7 @@ import {
   zTrialAppNotAllowedError,
   zUnsupportedAudioTypeError,
   zUnsupportedFileTypeError,
+  zWorkspaceBudgetExceededError,
 } from './zod.gen.ts'
 import {
   zGetTrialAppsByAppIdAgentComposerPath,
@@ -395,6 +397,10 @@ export const post = oc
     app_unavailable: { status: 400, data: zAppUnavailableError },
     audio_too_large: { status: 413, data: zAudioTooLargeError },
     completion_request_error: { status: 400, data: zCompletionRequestError },
+    'Insufficient balance, call failed.': {
+      status: 403,
+      data: zInsufficientBalanceCallFailedError,
+    },
     model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
     no_audio_uploaded: { status: 400, data: zNoAudioUploadedError },
     provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
@@ -404,6 +410,7 @@ export const post = oc
     trial_app_limit_exceeded: { status: 403, data: zTrialAppLimitExceededError },
     trial_app_not_allowed: { status: 403, data: zTrialAppNotAllowedError },
     unsupported_audio_type: { status: 415, data: zUnsupportedAudioTypeError },
+    workspace_budget_exceeded: { status: 403, data: zWorkspaceBudgetExceededError },
   })
 
 export const audioToText = {
@@ -602,6 +609,10 @@ export const get13 = oc
     },
     app_unavailable: { status: 400, data: zAppUnavailableError },
     completion_request_error: { status: 400, data: zCompletionRequestError },
+    'Insufficient balance, call failed.': {
+      status: 403,
+      data: zInsufficientBalanceCallFailedError,
+    },
     model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
     not_chat_app: { status: 400, data: zNotChatAppError },
     provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
@@ -609,6 +620,7 @@ export const get13 = oc
     trial_app_feature_disabled: { status: 403, data: zTrialAppFeatureDisabledError },
     trial_app_limit_exceeded: { status: 403, data: zTrialAppLimitExceededError },
     trial_app_not_allowed: { status: 403, data: zTrialAppNotAllowedError },
+    workspace_budget_exceeded: { status: 403, data: zWorkspaceBudgetExceededError },
   })
 
 export const suggestedQuestions = {
@@ -735,12 +747,17 @@ export const post7 = oc
   .errors({
     app_unavailable: { status: 400, data: zAppUnavailableError },
     completion_request_error: { status: 400, data: zCompletionRequestError },
+    'Insufficient balance, call failed.': {
+      status: 403,
+      data: zInsufficientBalanceCallFailedError,
+    },
     model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
     provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
     provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
     trial_app_feature_disabled: { status: 403, data: zTrialAppFeatureDisabledError },
     trial_app_limit_exceeded: { status: 403, data: zTrialAppLimitExceededError },
     trial_app_not_allowed: { status: 403, data: zTrialAppNotAllowedError },
+    workspace_budget_exceeded: { status: 403, data: zWorkspaceBudgetExceededError },
   })
 
 export const textToAudio = {

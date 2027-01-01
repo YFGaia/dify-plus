@@ -684,6 +684,8 @@ def test_abnormal_app_status_is_private_before_token_admission(
     assert "retired_status_marker" not in caplog.text
     assert not admission_app.logins
     assert not audio_runtime.resolutions
+    with sqlite_session_factory() as session:
+        assert session.scalar(select(ResourceAccessToken.last_used_at)) is None
 
 
 @pytest.mark.parametrize(
@@ -695,16 +697,18 @@ def test_abnormal_app_status_is_private_before_token_admission(
     ],
     indirect=True,
 )
-def test_generation_bills_owner_without_replacing_end_user(
+def test_generation_retains_owner_identity_without_charging_personal_limit(
     admission_app: AdmissionApp,
     sqlite_session_factory: sessionmaker[Session],
     account_application_services: ApplicationServices,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Only trusted app keys contribute a key ID. Resource grants never identify a key to charge."""
+    """An exhausted workspace owner cannot block Community machine calls. Only app keys carry a key ID."""
+    from models.account_money_extend import AccountMoneyExtend
     from models.model_extend import EndUserAccountJoinsExtend
 
-    with sqlite_session_factory() as session:
+    with sqlite_session_factory.begin() as session:
+        session.add(AccountMoneyExtend(account_id=admission_app.account_id, total_quota=1, used_quota=1))
         mode = session.get_one(App, admission_app.app_id).mode
         key_id = session.scalar(select(ApiToken.id).where(ApiToken.token == admission_app.token))
     if mode == AppMode.WORKFLOW:
@@ -752,8 +756,8 @@ def test_generation_rejects_before_provisioning_user(
     admission_app: AdmissionApp,
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
-    """Reject archived tenants before checking balance, then exhausted accounts and period caps before provisioning."""
-    from controllers.service_api.app.error_extend import AccountNoMoneyErrorExtend, ApiTokenDayNoMoneyErrorExtend
+    """Reject archived tenants, then exhausted workspaces and period caps before provisioning."""
+    from controllers.service_api.app.error_extend import ApiTokenDayNoMoneyErrorExtend
     from models.account_money_extend import AccountMoneyExtend
     from models.api_token_money_extend import ApiTokenMoneyExtend
 
@@ -768,14 +772,18 @@ def test_generation_rejects_before_provisioning_user(
     assert denied.status_code == 403
     assert "archived" in denied.get_json()["message"]
     with sqlite_session_factory.begin() as session:
-        session.get_one(Tenant, admission_app.tenant_id).status = TenantStatus.NORMAL
+        assert session.scalar(select(ResourceAccessToken.last_used_at)) is None
+        tenant = session.get_one(Tenant, admission_app.tenant_id)
+        tenant.status = TenantStatus.NORMAL
+        tenant.custom_config = '{"dify_plus_monthly_limit_usd":"0"}'
     denied = client.post("/v1/chat-messages", headers=headers, json=payload)
     assert denied.status_code == 403
-    assert denied.get_json()["code"] == AccountNoMoneyErrorExtend.error_code
+    assert denied.get_json()["code"] == "workspace_budget_exceeded"
+    assert "Workspace" in denied.get_json()["message"]
     with sqlite_session_factory.begin() as session:
+        session.get_one(Tenant, admission_app.tenant_id).custom_config = None
         key_id = session.scalar(select(ApiToken.id))
         if key_id:
-            session.execute(delete(AccountMoneyExtend))
             session.add(ApiTokenMoneyExtend(app_token_id=key_id, day_limit_quota=0, day_used_quota=0))
     if key_id:
         denied = client.post("/v1/chat-messages", headers=headers, json=payload)

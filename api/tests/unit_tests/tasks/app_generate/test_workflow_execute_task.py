@@ -101,6 +101,7 @@ from tasks.app_generate.workflow_execute_task import (
     _resume_app_execution,
     _resume_workflow,
 )
+from tests.helpers.unit.model_factories import make_tenant
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
@@ -271,7 +272,7 @@ def test_worker_rechecks_reconstructed_service_api_workflow_before_dispatch(
     )
     user = _make_account()
     with sqlite_session_factory.begin() as session:
-        session.add_all([app, workflow, user])
+        session.add_all([make_tenant(tenant_id=app.tenant_id), app, workflow, user])
     params = AppExecutionParams.new(
         app_model=app,
         workflow=workflow,
@@ -365,6 +366,7 @@ def _make_runner(
 ) -> _AppRunner:
     """Persist the app and workflow and build a streaming Advanced Chat runner outside a request."""
     with session_factory.begin() as session:
+        session.add(make_tenant(tenant_id="tenant-id"))
         session.add_all([_make_app(tenant_id="tenant-id"), _make_workflow(tenant_id="tenant-id")])
     runner = _AppRunner(
         session_factory=session_factory,
@@ -397,6 +399,7 @@ def _persist_resumption_models(
     with session_factory.begin() as session:
         session.add_all(
             [
+                make_tenant(tenant_id="tenant-id"),
                 _make_app(tenant_id="tenant-id"),
                 _make_workflow(workflow_id="wf-id", tenant_id="tenant-id"),
                 workflow_run,
@@ -531,7 +534,7 @@ def test_app_runner_forwards_knowledge_retrieval_to_generator(
         knowledge_retrieval=knowledge_retrieval,
     )
     with sqlite_session_factory.begin() as session:
-        session.add(_make_app())
+        session.add_all([make_tenant(tenant_id="resource-tenant-id"), _make_app()])
     generator = create_autospec(generator_class, spec_set=True)
     generator.return_value.generate.return_value = {"result": "ok"}
     monkeypatch.setattr(workflow_execute_task_module, generator_name, generator)
@@ -583,6 +586,7 @@ def test_workflow_execution_task_runs_the_generator_with_the_payload(
 ) -> None:
     config_overrides(ENABLE_OTEL=True)
     with sqlite_session_factory.begin() as session:
+        session.add(make_tenant(tenant_id="resource-tenant-id"))
         session.add_all([_make_app(), _make_workflow(), _make_account()])
     exec_params = AppExecutionParams(
         app_id="app-id",

@@ -406,6 +406,9 @@
   "workspace.create.name": "Tên không gian làm việc",
   "workspace.create.namePlaceholder": "ví dụ: Không gian làm việc của tôi",
   "workspace.create.nameRequired": "Nhập tên không gian làm việc.",
+  "workspace.create.ownerEmail": "Email chủ sở hữu (không bắt buộc)",
+  "workspace.create.ownerHint": "Để trống để bạn làm chủ sở hữu. Không gian làm việc thanh toán. Email của chủ sở hữu xác định quyền truy cập sandbox.",
+  "workspace.create.ownerUnavailable": "Nhập email chỉ liên kết với một tài khoản đang hoạt động.",
   "workspace.create.title": "Tạo không gian làm việc",
   "you": "Bạn"
 }

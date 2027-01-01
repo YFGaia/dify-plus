@@ -1,6 +1,7 @@
 """App audio use cases. Finish all App and Agent reads before upload or provider I/O."""
 
 from typing import Protocol
+from uuid import uuid4
 
 from enums.agent import AgentConfigDraftType
 from machinery.context import RequestContext
@@ -15,11 +16,13 @@ from services.app.audio.contracts import (
     WebAudioAppRef,
 )
 from services.app.audio.upload import read_audio
-from services.entities.message_entities import MessageActor
+from services.app.usage_extend import ApplicationUsage
+from services.entities.message_entities import MessageAccount, MessageActor
 from services.entities.passport_entities import WebAppGrant
 from services.errors.app import ConsoleAppNotFoundError
 from services.errors.audio import AudioTextRequiredError, SpeechToTextDisabledServiceError, TextToSpeechDisabledError
 from services.installed_app_access_service import InstalledAppAccessDeniedError
+from services.system_feature_service import SystemFeatureService
 
 
 class PublishedAudioStore(Protocol):
@@ -113,14 +116,19 @@ class AppAudioService:
             raise InstalledAppAccessDeniedError()
 
     def transcript_asr(
-        self, *, app: AudioAppRef, audio: AudioUpload | bytes | None, end_user: str | None = None
+        self,
+        *,
+        app: AudioAppRef,
+        audio: AudioUpload | bytes | None,
+        end_user: str | None = None,
+        account_id: str | None = None,
     ) -> dict[str, str]:
         """Enforce the owner's published STT configuration for every runtime surface."""
         enabled = self._published.get_published_asr(app)
         self._recheck_user_access(app)
         if not enabled:
             raise SpeechToTextDisabledServiceError()
-        return self._transcribe(AudioAppRef(app.app_id, app.tenant_id, app.app_mode), audio, end_user)
+        return self._transcribe(app, audio, account_id, end_user)
 
     def transcript_tts(
         self, *, app: AudioAppRef, actor: MessageActor, request: SpeechRequest, end_user: str | None = None
@@ -130,7 +138,8 @@ class AppAudioService:
         self._recheck_user_access(app)
         if source.settings is None or not source.settings.enabled:
             raise TextToSpeechDisabledError()
-        return self._synthesize(source, request, end_user)
+        account_id = actor.account_id if isinstance(actor, MessageAccount) else None
+        return self._synthesize(source, request, ApplicationUsage.for_audio(app, account_id), end_user)
 
     def admit_dictation(self, context: RequestContext, app_id: str) -> AudioAppRef:
         """Editor instructions are available only on workflow and chatflow canvases."""
@@ -143,7 +152,7 @@ class AppAudioService:
         """Recheck the editor's app after upload without consulting the published app's ASR settings."""
         if self.admit_dictation(context, app.app_id) != app:
             raise ConsoleAppNotFoundError()
-        return self._transcribe(app, content)
+        return self._transcribe(app, content, context.account_id)
 
     def admit_transcription(self, context: RequestContext, app_id: str) -> AudioAppRef:
         """Require visibility and enabled ASR before parsing an upload or starting transcription."""
@@ -157,7 +166,7 @@ class AppAudioService:
         current = self.admit_transcription(context, app.app_id)
         if current != app:
             raise ConsoleAppNotFoundError()
-        return self._transcribe(current, content)
+        return self._transcribe(current, content, context.account_id)
 
     def transcribe_agent(
         self,
@@ -176,13 +185,17 @@ class AppAudioService:
         )
         if not enabled:
             raise SpeechToTextDisabledServiceError()
-        return self._transcribe(app, audio)
+        return self._transcribe(app, audio, context.account_id)
 
     def _transcribe(
-        self, app: AudioAppRef, audio: AudioUpload | bytes | None, end_user: str | None = None
+        self, app: AudioAppRef, audio: AudioUpload | bytes | None, account_id: str | None, end_user: str | None = None
     ) -> dict[str, str]:
+        """Keep admission metadata outside the provider. Only a returned transcription counts."""
         content = audio if isinstance(audio, bytes) else read_audio(audio)
-        return {"text": self._provider.speech_to_text(app=app, content=content, end_user=end_user)}
+        public_app = AudioAppRef(app.app_id, app.tenant_id, app.app_mode)
+        text = self._provider.speech_to_text(app=public_app, content=content, end_user=end_user)
+        ApplicationUsage.for_audio(app, account_id).audio("asr", str(uuid4()))
+        return {"text": text}
 
     def admit_app(self, context: RequestContext, app_id: str) -> AudioAppRef:
         """Establish visibility before parsing a TTS body or language query."""
@@ -197,7 +210,7 @@ class AppAudioService:
             raise ConsoleAppNotFoundError()
         if source.settings is not None and not source.settings.enabled:
             raise TextToSpeechDisabledError()
-        return self._synthesize(source, request)
+        return self._synthesize(source, request, ApplicationUsage.for_audio(app, context.account_id))
 
     def synthesize_agent(self, context: RequestContext, agent_id: str, request: SpeechRequest) -> AudioOutput | None:
         """Synthesize on an existing Agent App without creating a backing App."""
@@ -207,10 +220,10 @@ class AppAudioService:
             account_id=context.account_id,
             message_id=request.message_id,
         )
-        return self._synthesize(source, request)
+        return self._synthesize(source, request, ApplicationUsage.for_audio(source.app, context.account_id))
 
     def _synthesize(
-        self, source: SpeechSource, request: SpeechRequest, end_user: str | None = None
+        self, source: SpeechSource, request: SpeechRequest, usage: ApplicationUsage, end_user: str | None = None
     ) -> AudioOutput | None:
         """Never substitute preview text for an unavailable answer or a published voice for a draft."""
         text = source.message_answer if request.message_id is not None else request.text
@@ -221,7 +234,14 @@ class AppAudioService:
         voice = request.voice
         if voice is None and source.settings is not None:
             voice = source.settings.voice
-        return self._provider.text_to_speech(app=source.app, text=text, voice=voice, end_user=end_user)
+        output = self._provider.text_to_speech(app=source.app, text=text, voice=voice, end_user=end_user)
+        if not SystemFeatureService.supports_workspace_billing():
+            return output
+        if isinstance(output.data, bytes | bytearray | memoryview):
+            if output.data:
+                usage.audio("tts", str(uuid4()))
+            return output
+        return AudioOutput(data=usage.audio_stream(output.data), mime_type=output.mime_type)
 
     def voices(self, app: AudioAppRef, language: str) -> list[AudioVoice]:
         """Discover tenant voices using the App admitted before query validation."""

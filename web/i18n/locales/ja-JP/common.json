@@ -406,6 +406,9 @@
   "workspace.create.name": "ワークスペース名",
   "workspace.create.namePlaceholder": "例：マイワークスペース",
   "workspace.create.nameRequired": "ワークスペース名を入力してください。",
+  "workspace.create.ownerEmail": "オーナーのメールアドレス（任意）",
+  "workspace.create.ownerHint": "空欄の場合はあなたがオーナーになります。ワークスペースが支払い、サンドボックスの権限はオーナーのメールアドレスで決まります。",
+  "workspace.create.ownerUnavailable": "有効なアカウントを一意に特定できるメールアドレスを入力してください。",
   "workspace.create.title": "ワークスペースを作成",
   "you": "あなた"
 }

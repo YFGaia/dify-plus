@@ -12,7 +12,7 @@ from sqlalchemy import DateTime, String, func, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from configs import dify_config
-from enums.account import TenantAccountRole
+from enums.account import TenantAccountRole, TenantPluginInstallPermission
 
 from .base import TypeBase
 from .types import EnumText, LongText, StringUUID
@@ -172,6 +172,10 @@ class TenantStatus(enum.StrEnum):
 class TenantCustomConfigDict(TypedDict, total=False):
     remove_webapp_brand: bool
     replace_webapp_logo: str | None
+    dify_plus_workspace_permissions: dict[str, bool]
+    dify_plus_monthly_limit_usd: str | None
+    dify_plus_plugin_allowlist: list[str] | None
+    dify_plus_workspace_exit: dict[str, object]
 
 
 class Tenant(TypeBase):
@@ -289,12 +293,6 @@ class InvitationCode(TypeBase):
     created_at: Mapped[datetime] = mapped_column(
         DateTime, server_default=sa.func.current_timestamp(), nullable=False, init=False
     )
-
-
-class TenantPluginInstallPermission(enum.StrEnum):
-    EVERYONE = "everyone"
-    ADMINS = "admins"
-    NOBODY = "noone"
 
 
 class TenantPluginDebugPermission(enum.StrEnum):

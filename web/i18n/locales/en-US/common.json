@@ -406,6 +406,9 @@
   "workspace.create.name": "Workspace name",
   "workspace.create.namePlaceholder": "e.g. My workspace",
   "workspace.create.nameRequired": "Enter a workspace name.",
+  "workspace.create.ownerEmail": "Owner email (optional)",
+  "workspace.create.ownerHint": "Leave blank to be the owner. The workspace pays. The owner’s email determines sandbox access.",
+  "workspace.create.ownerUnavailable": "Enter the email of a single active account.",
   "workspace.create.title": "Create a workspace",
   "you": "You"
 }

@@ -14,6 +14,7 @@ from controllers.web import bp, passport, wraps
 from enums import DeploymentEdition, WebAppAccessMode
 from extensions.ext_application_services import ApplicationServices
 from libs.passport import PassportService
+from models.account import Tenant
 from models.enums import CustomizeTokenStrategy
 from models.model import App, AppMode, AppModelConfig, EndUser, Site
 from models.model_extend import AppExtend
@@ -69,8 +70,9 @@ def identity_flow(
         COOKIE_DOMAIN="",
     )
     for code in ("app-a", "app-b"):
-        app_model = App(tenant_id=str(uuid4()), name=code, mode=AppMode.CHAT, enable_site=True, enable_api=False)
-        sqlite_session.add(app_model)
+        tenant = Tenant(name=code)
+        app_model = App(tenant_id=tenant.id, name=code, mode=AppMode.CHAT, enable_site=True, enable_api=False)
+        sqlite_session.add_all([tenant, app_model])
         sqlite_session.flush()
         sqlite_session.add(AppExtend(app_id=app_model.id, webapp_auth_enabled=False))
         config = AppModelConfig(app_id=app_model.id)

@@ -6,7 +6,7 @@ The app owner tenant is independent of an account's active workspace.
 
 from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal, Protocol
 
 from services.entities.message_entities import MessageActor
@@ -25,6 +25,7 @@ class MessageSuggestedQuestions(Protocol):
         actor: MessageActor,
         invoke_from: SuggestedQuestionsInvokeFrom,
         message_id: str,
+        app_token_id: str | None = None,
     ) -> list[str]: ...
 
 
@@ -40,6 +41,7 @@ class SuggestedQuestionsContext:
     actor: MessageActor
     invoke_from: SuggestedQuestionsInvokeFrom
     config: Mapping[str, object]
+    app_token_id: str | None = None
 
 
 class SuggestedQuestionsContextQuery[HistoryT](Protocol):
@@ -99,6 +101,7 @@ class MessageSuggestedQuestionsService[HistoryT]:
         actor: MessageActor,
         invoke_from: SuggestedQuestionsInvokeFrom,
         message_id: str,
+        app_token_id: str | None = None,
     ) -> list[str]:
         context = self._queries.prepare(
             app_id=app_id,
@@ -110,6 +113,8 @@ class MessageSuggestedQuestionsService[HistoryT]:
         )
         if context is None:
             return []
+        if invoke_from == "service-api" and app_token_id:
+            context = replace(context, app_token_id=app_token_id)
 
         enabled = context.config.get("enabled", False)
         # Agent and workflow features use truthiness; legacy model configs have

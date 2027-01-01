@@ -8,6 +8,7 @@ from flask_restx import Resource
 from werkzeug.exceptions import NotFound, Unauthorized
 
 from constants import HEADER_NAME_APP_CODE
+from controllers.common.errors import WorkspaceBudgetExceededError
 from controllers.web.error import (
     WebAppAccessServiceUnavailableError,
     WebAppAuthAccessDeniedError,
@@ -102,12 +103,17 @@ def decode_web_passport(
         )
 
 
+WEB_GENERATION_ERRORS = (AccountNoMoneyErrorExtend, WorkspaceBudgetExceededError, WebAuthRequiredErrorExtend)
+
+
 def require_generation_payer(app: App, end_user: EndUser) -> str | None:
-    """Check the admitted payer's balance. Guest requests are allowed only on explicitly public apps."""
+    """Check the app owner's budget and the admitted account's limit, including guest requests on public apps."""
     services = application_services()
     payer = verified_console_account(app.id, end_user.id)
     if payer is None and services.webapp_access.requires_console_login(app.id):
         raise WebAuthRequiredErrorExtend()
+    if services.workspaces.budget.limit_reached(app.tenant_id):
+        raise WorkspaceBudgetExceededError()
     if payer and services.app_api_keys.account_limit_reached(payer):
         raise AccountNoMoneyErrorExtend()
     return payer

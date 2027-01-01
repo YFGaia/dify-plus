@@ -401,7 +401,7 @@ class WorkspacePermissionApi(Resource):
     """Get workspace permissions for the current workspace."""
 
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[WorkspacePermissionResponse.__name__])
-    @console_account_admission(editions=frozenset({DeploymentEdition.ENTERPRISE}))
+    @console_account_admission(editions=frozenset({DeploymentEdition.ENTERPRISE, DeploymentEdition.COMMUNITY}))
     def get(self, context: RequestContext):
         permission = application_services().workspaces.management.permission(context)
         return dump_response(WorkspacePermissionResponse, permission), HTTPStatus.OK

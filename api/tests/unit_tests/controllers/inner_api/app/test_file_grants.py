@@ -43,6 +43,7 @@ from services.file_grant_service import (
     RUN_GRANT_EXPIRY_GRACE_SECONDS,
     FileGrantService,
 )
+from tests.helpers.unit.model_factories import make_tenant
 
 CONTROLLER_MODULE = "controllers.inner_api.app.file_grants"
 
@@ -72,7 +73,7 @@ def seeded_app(sqlite_session: Session) -> App:
         enable_site=True,
         enable_api=True,
     )
-    sqlite_session.add(app_model)
+    sqlite_session.add_all([make_tenant(tenant_id=TENANT_ID), app_model])
     sqlite_session.commit()
     return app_model
 

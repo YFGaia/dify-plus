@@ -397,6 +397,7 @@ class PluginMigration:
                     if plugin_id not in installed_plugins_ids and plugin_id in package_identifier_by_plugin_id
                 ]
                 if batch_package_identifiers:
+                    PluginService.require_workspace_installation(tenant_id, batch_package_identifiers)
                     manager.install_from_identifiers(
                         tenant_id,
                         batch_package_identifiers,

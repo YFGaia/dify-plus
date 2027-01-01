@@ -75,6 +75,7 @@ from models.model import AppMode, Conversation, Message, MessageAgentThought, Me
 from repositories.conversation_access import ConversationAccessDeniedError, require_web_message_owner
 from repositories.entities.web_execution import EndUserBusyError
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
+from services.app.usage_extend import ApplicationUsage
 from services.entities.message_entities import MessageAccount, MessageEndUser
 from services.file_reference_parser import trusted_upload_file_ids
 
@@ -263,6 +264,7 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
                 text_to_speech_dict.get("voice", ""),
                 text_to_speech_dict.get("language", None),
                 get_credit_usage_app_type(self._app_config.app_mode),
+                usage=ApplicationUsage.for_autoplay(self._application_generate_entity),
             )
         try:
             for response in self._process_stream_response(publisher=publisher):

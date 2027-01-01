@@ -406,6 +406,9 @@
   "workspace.create.name": "Nome do espaço de trabalho",
   "workspace.create.namePlaceholder": "Ex.: Meu espaço de trabalho",
   "workspace.create.nameRequired": "Digite um nome para o espaço de trabalho.",
+  "workspace.create.ownerEmail": "E-mail do proprietário (opcional)",
+  "workspace.create.ownerHint": "Deixe em branco para ser o proprietário. O espaço paga. O e-mail do proprietário determina o acesso à sandbox.",
+  "workspace.create.ownerUnavailable": "Insira um e-mail vinculado a uma única conta ativa.",
   "workspace.create.title": "Criar um espaço de trabalho",
   "you": "Você"
 }

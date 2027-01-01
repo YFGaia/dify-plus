@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
-from models.account import Tenant
+from models.account import Tenant, TenantStatus
 from models.model import UploadFile
 from repositories.file.upload_file_delivery_repository import UploadFileDeliveryQueryRepository
 from services.upload_file_delivery_service import UploadFileDeliveryNotFoundError, UploadFileDeliveryRecord
@@ -51,7 +51,7 @@ def test_get_by_id_returns_detached_record(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     upload_file = _upload_file()
-    sqlite_session.add(upload_file)
+    sqlite_session.add_all([_workspace(), upload_file])
     sqlite_session.commit()
 
     result = _repository(sqlite_session_factory).get_by_id(file_id=upload_file.id)
@@ -95,6 +95,29 @@ def test_get_workspace_logo_rejects_missing_workspace(
 ) -> None:
     with pytest.raises(UploadFileDeliveryNotFoundError):
         _repository(sqlite_session_factory).get_workspace_logo(workspace_id=WORKSPACE_ID)
+
+
+def test_archive_and_restore_recheck_signed_preview_and_logo(
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    files = _repository(sqlite_session_factory)
+    workspace = _workspace(logo_file_id=FILE_ID)
+    sqlite_session.add_all(
+        [workspace, _upload_file(), _upload_file(file_id=OTHER_FILE_ID, tenant_id=OTHER_WORKSPACE_ID)]
+    )
+    sqlite_session.commit()
+    assert files.get_by_id(file_id=OTHER_FILE_ID) is None
+    assert files.get_by_id(file_id=FILE_ID) is not None
+    workspace.status = TenantStatus.ARCHIVE
+    sqlite_session.commit()
+    assert files.get_by_id(file_id=FILE_ID) is None
+    with pytest.raises(UploadFileDeliveryNotFoundError):
+        files.get_workspace_logo(workspace_id=WORKSPACE_ID)
+    workspace.status = TenantStatus.NORMAL
+    sqlite_session.commit()
+    assert files.get_by_id(file_id=FILE_ID) is not None
+    assert files.get_workspace_logo(workspace_id=WORKSPACE_ID) is not None
 
 
 def test_get_workspace_logo_rejects_workspace_without_configured_logo(

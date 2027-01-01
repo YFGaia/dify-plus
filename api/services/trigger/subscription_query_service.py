@@ -40,7 +40,9 @@ class TriggerSubscriptionRuntimeReader(Protocol):
 
 
 class TriggerSubscriptionReader(Protocol):
-    def get(self, *, tenant_id: str, subscription_id: str) -> TriggerSubscriptionSnapshot | None: ...
+    def get_for_execution(self, *, tenant_id: str, subscription_id: str) -> TriggerSubscriptionSnapshot | None:
+        """Return a subscription only if its owner matches the active workspace in the same read."""
+        ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,7 +88,7 @@ class TriggerSubscriptionQueryService:
         """
         if not subscription_id:
             return None
-        row = self._subscriptions.get(tenant_id=tenant_id, subscription_id=subscription_id)
+        row = self._subscriptions.get_for_execution(tenant_id=tenant_id, subscription_id=subscription_id)
         if row is None:
             return None
 

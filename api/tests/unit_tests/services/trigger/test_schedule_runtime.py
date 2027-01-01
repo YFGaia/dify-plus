@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.workflow.nodes.trigger_schedule.exc import ScheduleExecutionError, ScheduleNotFoundError
 from enums import DeploymentEdition, QuotaType
 from libs.datetime_utils import ensure_naive_utc
-from models.account import Account, TenantAccountJoin, TenantAccountRole
+from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
 from models.enums import AppTriggerStatus, AppTriggerType
 from models.resource_access_extend import ResourcePolicyExtend
 from models.trigger import AppTrigger, WorkflowSchedulePlan
@@ -82,8 +82,9 @@ def connections(sqlite_engine: Engine) -> Iterator[set[object]]:
 
 
 def _plan(sessions: sessionmaker[Session], *, enabled: bool = True) -> WorkflowSchedulePlan:
+    tenant = Tenant(name="Scheduled workspace")
     plan = WorkflowSchedulePlan(
-        tenant_id=str(uuid4()),
+        tenant_id=tenant.id,
         app_id=str(uuid4()),
         node_id="schedule",
         cron_expression="* * * * *",
@@ -93,6 +94,7 @@ def _plan(sessions: sessionmaker[Session], *, enabled: bool = True) -> WorkflowS
     with sessions.begin() as session:
         session.add_all(
             [
+                tenant,
                 plan,
                 make_app(tenant_id=plan.tenant_id, app_id=plan.app_id),
                 AppTrigger(
@@ -222,6 +224,22 @@ def test_due_claim_requires_complete_owner_chain_and_enabled_due_schedule(
             session.get_one(WorkflowSchedulePlan, decoy.id).next_run_at = None
     with repository.claim_due(now=_NOW, limit=10) as claimed:
         assert [schedule.id for schedule in claimed.schedules] == [valid.id]
+
+
+def test_archive_suppresses_due_and_already_published_schedules_until_restored(
+    sqlite_session_factory: sessionmaker[Session], repository: TriggerScheduleRepository
+) -> None:
+    plan = _plan(sqlite_session_factory)
+    with sqlite_session_factory.begin() as session:
+        session.get_one(Tenant, plan.tenant_id).status = TenantStatus.ARCHIVE
+    with repository.claim_due(now=_NOW, limit=1) as claimed:
+        assert not claimed.schedules
+    with pytest.raises(ScheduleNotFoundError):
+        repository.get_for_execution(plan.id)
+    with sqlite_session_factory.begin() as session:
+        session.get_one(Tenant, plan.tenant_id).status = TenantStatus.NORMAL
+    with repository.claim_due(now=_NOW, limit=1) as claimed:
+        assert [record.id for record in claimed.schedules] == [plan.id]
 
 
 def test_poll_publishes_real_celery_tasks_and_advances_batch(

@@ -549,6 +549,16 @@ export type SpeechToTextDisabledError = ErrorResponse & {
   status: 400
 }
 
+export type InsufficientBalanceCallFailedError = ErrorResponse & {
+  code: 'Insufficient balance, call failed.'
+  status: 403
+}
+
+export type WorkspaceBudgetExceededError = ErrorResponse & {
+  code: 'workspace_budget_exceeded'
+  status: 403
+}
+
 export type AgentVersionNotFoundError = ErrorResponse & {
   code: 'agent_version_not_found_error'
   status: 404
@@ -646,11 +656,6 @@ export type CompletionMessagePayload = {
   query?: string
   response_mode?: 'blocking' | 'streaming'
   retriever_from?: string
-}
-
-export type InsufficientBalanceCallFailedError = ErrorResponse & {
-  code: 'Insufficient balance, call failed.'
-  status: 403
 }
 
 export type ConversationLogExportCreatePayload = {
@@ -7504,6 +7509,7 @@ export type PostAppsByAppIdAudioToTextErrors = {
     | ProviderQuotaExceededError
     | SpeechToTextDisabledError
     | ErrorResponse
+  403: InsufficientBalanceCallFailedError | WorkspaceBudgetExceededError | ErrorResponse
   404: AgentVersionNotFoundError | AppNotFoundError | ErrorResponse
   413: AudioTooLargeError | ErrorResponse
   415: UnsupportedAudioTypeError | ErrorResponse
@@ -7686,7 +7692,11 @@ export type GetAppsByAppIdChatMessagesByMessageIdSuggestedQuestionsErrors = {
     | ProviderQuotaExceededError
     | ErrorResponse
   401: ErrorResponse
-  403: AppSuggestedQuestionsAfterAnswerDisabledError | ErrorResponse
+  403:
+    | AppSuggestedQuestionsAfterAnswerDisabledError
+    | InsufficientBalanceCallFailedError
+    | WorkspaceBudgetExceededError
+    | ErrorResponse
   404: AgentVersionNotFoundError | AppNotFoundError | ErrorResponse
   500: ErrorResponse
   default: ErrorResponse
@@ -7837,6 +7847,7 @@ export type PostAppsByAppIdCompletionMessagesErrors = {
     | ErrorResponse
   403: InsufficientBalanceCallFailedError | ErrorResponse
   404: AppNotFoundError | ErrorResponse
+  429: RateLimitError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -8953,6 +8964,7 @@ export type PostAppsByAppIdTextToAudioErrors = {
     | ProviderNotInitializeError
     | ProviderQuotaExceededError
     | ErrorResponse
+  403: InsufficientBalanceCallFailedError | WorkspaceBudgetExceededError | ErrorResponse
   404: AppNotFoundError | ErrorResponse
   default: ErrorResponse
 }
@@ -9546,6 +9558,7 @@ export type PostAppsByAppIdWorkflowDictationErrors = {
     | ProviderNotInitializeError
     | ProviderQuotaExceededError
     | ErrorResponse
+  403: InsufficientBalanceCallFailedError | WorkspaceBudgetExceededError | ErrorResponse
   404: AppNotFoundError | ErrorResponse
   413: AudioTooLargeError | ErrorResponse
   415: UnsupportedAudioTypeError | ErrorResponse

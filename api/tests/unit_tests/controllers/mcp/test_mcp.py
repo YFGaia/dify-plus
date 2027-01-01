@@ -20,12 +20,13 @@ import controllers.mcp.mcp as module
 from configs import dify_config
 from controllers import mcp as mcp_controller
 from enums import DeploymentEdition
+from models.account import Tenant, TenantStatus
 from models.engine import db
 from models.enums import EndUserType
 from models.model import App, AppMCPServer, AppModelConfig, EndUser, IconType
 from models.resource_access_extend import ResourcePolicyExtend
 from models.workflow import Workflow, WorkflowType
-from tests.helpers.unit.model_factories import make_end_user
+from tests.helpers.unit.model_factories import make_end_user, make_tenant
 
 
 @pytest.fixture(scope="module")
@@ -42,6 +43,8 @@ def app(_mcp_app: Flask, sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setitem(db._app_engines, _mcp_app, {None: sqlite_engine})
 
     with _mcp_app.app_context():
+        db.session.add(make_tenant(tenant_id=_TENANT_ID))
+        db.session.commit()
         yield _mcp_app
         db.session.remove()
 
@@ -227,6 +230,15 @@ def _post(api: module.MCPAppApi, payload: module.MCPRequestPayloadInput) -> Resp
 
 @pytest.mark.usefixtures("flask_req_ctx")
 class TestMCPAppApi:
+    def test_archived_workspace_hides_existing_server_before_creating_an_end_user(self) -> None:
+        _publish(_app(module.AppMode.CHAT, with_model_config=True))
+        db.session.get_one(Tenant, _TENANT_ID).status = TenantStatus.ARCHIVE
+        db.session.commit()
+        response = _post(module.MCPAppApi(request_namespace=_fake_mcp_namespace), _initialize_payload())
+        assert response.status_code == 404
+        assert response.get_json() == _SERVER_NOT_FOUND
+        assert db.session.scalar(select(EndUser)) is None
+
     def test_success_request(self) -> None:
         _publish(_app(module.AppMode.ADVANCED_CHAT, workflow_variables=[]))
         api = module.MCPAppApi(

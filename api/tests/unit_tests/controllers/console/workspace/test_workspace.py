@@ -132,9 +132,12 @@ class TestWorkspaceAdmissionCases:
         status: AccountStatus | None,
         error: type[Exception],
     ) -> None:
-        config_overrides(
-            DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, INIT_PASSWORD=init_password, LOGIN_DISABLED=False
+        edition = (
+            DeploymentEdition.CLOUD
+            if controller_type is WorkspacePermissionApi and status == AccountStatus.ACTIVE
+            else DeploymentEdition.COMMUNITY
         )
+        config_overrides(DEPLOYMENT_EDITION=edition, INIT_PASSWORD=init_password, LOGIN_DISABLED=False)
         monkeypatch.setattr(wraps, "_is_setup_completed", lambda: setup_complete)
         account = Account(name="User", email="user@example.com", status=status or AccountStatus.ACTIVE)
         identity = Mock(return_value=account, side_effect=Unauthorized() if status is None else None)

@@ -10,7 +10,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from extensions.ext_redis import RedisClientWrapper
-from models.account import Account, AccountStatus, TenantAccountJoin, TenantAccountRole
+from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
 from repositories.account_activation_repository import SQLAlchemyAccountActivationRepository
 from repositories.workspace.workspace_repository import WorkspaceMemberRemovalRepository
 from services.account.adapters import (
@@ -39,9 +39,13 @@ from services.entities.account_activation_entities import (
 from services.errors.workspace import WorkspaceInvitationQuotaError
 from tests.helpers.unit.model_factories import make_account, make_tenant
 
+_INVITEE_ID = "00000000-0000-4000-8000-000000000001"
+_WORKSPACE_ID = "00000000-0000-4000-8000-000000000002"
+_TOKEN_BASE = f'{{"account_id":"{_INVITEE_ID}","email":"invitee@example.com","workspace_id":"{_WORKSPACE_ID}"'
+
 
 def _lookup(email: str | None = "invitee@example.com") -> InvitationLookup:
-    return InvitationLookup(workspace_id="workspace-1", email=email, token="token-1")
+    return InvitationLookup(workspace_id=_WORKSPACE_ID, email=email, token="token-1")
 
 
 def _invitation(
@@ -52,10 +56,10 @@ def _invitation(
     membership_exists: bool = False,
 ) -> AccountInvitation:
     return AccountInvitation(
-        account_id="account-1",
+        account_id=_INVITEE_ID,
         account_email="invitee@example.com",
         account_status=account_status,
-        workspace_id="workspace-1",
+        workspace_id=_WORKSPACE_ID,
         workspace_name="Workspace",
         role=role,
         requires_setup=requires_setup,
@@ -79,7 +83,7 @@ def service(
     capacity: _Capacity,
 ) -> AccountActivationService:
     redis, commands = redis_transport
-    commands.return_value = b"account-1"
+    commands.return_value = _INVITEE_ID.encode()
 
     def execute(command: object, key: object, *_args: object, **_kwargs: object) -> object:
         if command == "GET" and str(key).endswith(":state"):
@@ -88,12 +92,12 @@ def service(
 
     commands.side_effect = execute
     with sqlite_session_factory.begin() as session:
-        session.add(make_account(email="invitee@example.com", status=AccountStatus.PENDING))
-        session.add(make_tenant(tenant_id="workspace-1", name="Workspace"))
+        session.add(make_account(account_id=_INVITEE_ID, email="invitee@example.com", status=AccountStatus.PENDING))
+        session.add(make_tenant(tenant_id=_WORKSPACE_ID, name="Workspace"))
     return AccountActivationService(
         tokens=RedisInvitationTokenStore(redis=redis),
-        accounts=SQLAlchemyAccountActivationRepository(sqlite_session_factory),
-        workspace_policy=DeploymentWorkspaceInvitePolicy(),
+        accounts=SQLAlchemyAccountActivationRepository(sqlite_session_factory, use_local_permissions=True),
+        workspace_policy=DeploymentWorkspaceInvitePolicy(sqlite_session_factory),
         eligibility=BillingAccountActivationEligibility(enabled=True),
         invitation_admission=_InvitationAdmission(),
         capacity=capacity,
@@ -153,7 +157,7 @@ class TestCheckInvitation:
 
         assert result.is_valid is False
         boundaries["resolve"].assert_called_once_with(
-            InvitationToken(account_id="account-1", email="invitee@example.com", workspace_id="workspace-1")
+            InvitationToken(account_id=_INVITEE_ID, email="invitee@example.com", workspace_id=_WORKSPACE_ID)
         )
         boundaries["policy"].assert_not_called()
 
@@ -174,15 +178,15 @@ class TestCheckInvitation:
             call(_lookup("invitee@example.com")),
         ]
         assert boundaries["resolve"].call_args_list == [
-            call(InvitationToken(account_id="account-1", email=email, workspace_id="workspace-1"))
+            call(InvitationToken(account_id=_INVITEE_ID, email=email, workspace_id=_WORKSPACE_ID))
             for email in ("Invitee@Example.com", "invitee@example.com")
         ]
-        boundaries["policy"].assert_called_once_with("workspace-1")
+        boundaries["policy"].assert_called_once_with(_WORKSPACE_ID, local_allowed=True)
 
     @pytest.mark.parametrize(
         ("authenticated_account_id", "expected_match"),
         [
-            ("account-1", True),
+            (_INVITEE_ID, True),
             ("other-account", False),
             (None, False),
         ],
@@ -199,10 +203,32 @@ class TestCheckInvitation:
         assert result.is_valid is True
         assert result.data is not None
         assert result.data.is_current_account is expected_match
-        boundaries["policy"].assert_called_once_with("workspace-1")
+        boundaries["policy"].assert_called_once_with(_WORKSPACE_ID, local_allowed=True)
 
 
 class TestActivateInvitation:
+    def test_issued_link_cannot_join_after_archive_or_invite_policy_change(
+        self,
+        service: AccountActivationService[Account, Session],
+        boundaries: dict[str, MagicMock],
+        sqlite_session_factory: sessionmaker[Session],
+    ) -> None:
+        command = ActivationCommand(invitation=_lookup(), name="Invitee", interface_language="en-US", timezone="UTC")
+        for status in (TenantStatus.NORMAL, TenantStatus.ARCHIVE):
+            with sqlite_session_factory.begin() as session:
+                workspace = session.get(Tenant, _WORKSPACE_ID)
+                assert workspace is not None
+                workspace.status = status
+                workspace.custom_config_dict = {
+                    "dify_plus_workspace_permissions": {"allow_member_invite": status == TenantStatus.ARCHIVE}
+                }
+            with pytest.raises(InvalidInvitationError):
+                service.activate(command, authenticated_account_id=None)
+            with sqlite_session_factory() as session:
+                assert session.scalar(select(TenantAccountJoin)) is None
+                assert session.scalar(select(Account.status).where(Account.id == _INVITEE_ID)) == AccountStatus.PENDING
+        boundaries["complete_activation"].assert_not_called()
+
     def test_rejects_authenticated_account_mismatch_before_side_effects(
         self,
         service: AccountActivationService,
@@ -267,10 +293,7 @@ class TestActivateInvitation:
         lookup = _lookup("Invitee@Example.com")
         if role == "owner":
             lookup = InvitationLookup(workspace_id=None, email=None, token="token-1")
-            redis_transport[1].return_value = (
-                b'{"account_id":"account-1","email":"invitee@example.com","workspace_id":"workspace-1",'
-                b'"role":"owner","requires_setup":true}'
-            )
+            redis_transport[1].return_value = _TOKEN_BASE.encode() + b',"role":"owner","requires_setup":true}'
         command = ActivationCommand(
             invitation=lookup,
             name="John Doe",
@@ -290,10 +313,10 @@ class TestActivateInvitation:
             setup=AccountSetup(name="John Doe", interface_language="en-US", timezone="UTC"),
             create_membership=True,
         )
-        boundaries["cache"].assert_called_once_with("workspace-1")
-        boundaries["sync"].assert_called_once_with("workspace-1", "account-1", operator_account_id=None)
+        boundaries["cache"].assert_called_once_with(_WORKSPACE_ID)
+        boundaries["sync"].assert_called_once_with(_WORKSPACE_ID, _INVITEE_ID, operator_account_id=None)
         with sqlite_session_factory() as session:
-            account = session.get(Account, "account-1")
+            account = session.get(Account, _INVITEE_ID)
             membership = session.scalar(select(TenantAccountJoin))
             assert account is not None
             assert membership is not None
@@ -311,16 +334,13 @@ class TestActivateInvitation:
         redis_transport: tuple[RedisClientWrapper, MagicMock],
     ) -> None:
         with sqlite_session_factory.begin() as session:
-            account = session.get(Account, "account-1")
+            account = session.get(Account, _INVITEE_ID)
             assert account is not None
             account.status = AccountStatus.ACTIVE
             session.add(
-                TenantAccountJoin(tenant_id="workspace-1", account_id="account-1", role=TenantAccountRole.EDITOR)
+                TenantAccountJoin(tenant_id=_WORKSPACE_ID, account_id=_INVITEE_ID, role=TenantAccountRole.EDITOR)
             )
-        redis_transport[1].return_value = (
-            b'{"account_id":"account-1","email":"invitee@example.com","workspace_id":"workspace-1",'
-            b'"role":"editor","requires_setup":false}'
-        )
+        redis_transport[1].return_value = _TOKEN_BASE.encode() + b',"role":"editor","requires_setup":false}'
 
         service.activate(
             ActivationCommand(
@@ -329,7 +349,7 @@ class TestActivateInvitation:
                 interface_language="zh-Hans",
                 timezone="Asia/Shanghai",
             ),
-            authenticated_account_id="account-1",
+            authenticated_account_id=_INVITEE_ID,
         )
 
         boundaries["activate"].assert_called_once_with(
@@ -343,11 +363,11 @@ class TestActivateInvitation:
             setup=None,
             create_membership=False,
         )
-        boundaries["cache"].assert_called_once_with("workspace-1")
+        boundaries["cache"].assert_called_once_with(_WORKSPACE_ID)
         boundaries["quota"].assert_not_called()
-        boundaries["sync"].assert_called_once_with("workspace-1", "account-1", operator_account_id=None)
+        boundaries["sync"].assert_called_once_with(_WORKSPACE_ID, _INVITEE_ID, operator_account_id=None)
         with sqlite_session_factory() as session:
-            account = session.get(Account, "account-1")
+            account = session.get(Account, _INVITEE_ID)
             memberships = session.scalars(select(TenantAccountJoin)).all()
             assert account is not None
             assert account.name == "Test User"
@@ -362,13 +382,13 @@ class TestActivateInvitation:
         sqlite_session_factory: sessionmaker[Session],
     ) -> None:
         with sqlite_session_factory.begin() as session:
-            account = session.get(Account, "account-1")
+            account = session.get(Account, _INVITEE_ID)
             assert account is not None
             account.status = AccountStatus.ACTIVE
         boundaries["quota"].side_effect = WorkspaceInvitationQuotaError()
 
         with pytest.raises(WorkspaceInvitationQuotaError):
-            service.activate(ActivationCommand(invitation=_lookup()), authenticated_account_id="account-1")
+            service.activate(ActivationCommand(invitation=_lookup()), authenticated_account_id=_INVITEE_ID)
 
         boundaries["release"].assert_called_once_with(_lookup(), "claim-1")
         boundaries["activate"].assert_not_called()
@@ -463,8 +483,8 @@ class TestActivateInvitation:
             )
 
         boundaries["release"].assert_called_once_with(_lookup(), "claim-1")
-        boundaries["cache"].assert_called_once_with("workspace-1")
-        boundaries["sync"].assert_called_once_with("workspace-1", "account-1", operator_account_id=None)
+        boundaries["cache"].assert_called_once_with(_WORKSPACE_ID)
+        boundaries["sync"].assert_called_once_with(_WORKSPACE_ID, _INVITEE_ID, operator_account_id=None)
 
     def test_cache_failure_keeps_token_replayable_and_does_not_skip_access_sync(
         self,
@@ -487,10 +507,10 @@ class TestActivateInvitation:
 
         boundaries["complete_activation"].assert_not_called()
         boundaries["release"].assert_called_once_with(_lookup(), "claim-1")
-        boundaries["sync"].assert_called_once_with("workspace-1", "account-1", operator_account_id=None)
+        boundaries["sync"].assert_called_once_with(_WORKSPACE_ID, _INVITEE_ID, operator_account_id=None)
 
         boundaries["cache"].side_effect = None
-        service.activate(ActivationCommand(invitation=_lookup()), authenticated_account_id="account-1")
+        service.activate(ActivationCommand(invitation=_lookup()), authenticated_account_id=_INVITEE_ID)
 
         boundaries["complete_activation"].assert_called_once_with(_lookup(), "claim-1")
         assert boundaries["activate"].call_args_list[-1].kwargs["create_membership"] is False
@@ -512,14 +532,14 @@ class TestActivateInvitation:
                 authenticated_account_id=None,
             )
 
-        assert capacity.locked == ["workspace-1"]
-        assert capacity.checked == [("workspace-1", "account-1")]
+        assert capacity.locked == [_WORKSPACE_ID]
+        assert capacity.checked == [(_WORKSPACE_ID, _INVITEE_ID)]
         boundaries["complete_activation"].assert_not_called()
         boundaries["activate"].assert_not_called()
         boundaries["cache"].assert_not_called()
         with sqlite_session_factory() as session:
             assert session.scalar(select(TenantAccountJoin)) is None
-            account = session.get(Account, "account-1")
+            account = session.get(Account, _INVITEE_ID)
             assert account is not None
             assert account.status == AccountStatus.PENDING
 
@@ -593,10 +613,7 @@ class TestEnsureMembership:
     ) -> None:
         """An older invitation must leave an activated account's removed membership absent."""
         revoked = False
-        older_payload = (
-            b'{"account_id":"account-1","email":"invitee@example.com","workspace_id":"workspace-1",'
-            b'"role":"editor","requires_setup":true}'
-        )
+        older_payload = _TOKEN_BASE.encode() + b',"role":"editor","requires_setup":true}'
 
         def redis_command(command: object, key: object, *_args: object, **_kwargs: object) -> object:
             if command != "GET":
@@ -605,7 +622,7 @@ class TestEnsureMembership:
                 return b"revoked" if revoked else None
             if str(key) == "member_invite:token:token-b":
                 return older_payload
-            return b"account-1"
+            return _INVITEE_ID.encode()
 
         def complete_activation(invitation: InvitationLookup, claim_id: str) -> None:
             nonlocal revoked
@@ -621,7 +638,7 @@ class TestEnsureMembership:
                 [
                     owner,
                     TenantAccountJoin(
-                        tenant_id="workspace-1",
+                        tenant_id=_WORKSPACE_ID,
                         account_id=owner.id,
                         role=TenantAccountRole.OWNER,
                     ),
@@ -639,15 +656,15 @@ class TestEnsureMembership:
         )
         with sqlite_session_factory.begin() as session:
             WorkspaceMemberRemovalRepository(session).remove_member(
-                workspace_id="workspace-1",
-                account_id="account-1",
+                workspace_id=_WORKSPACE_ID,
+                account_id=_INVITEE_ID,
                 actor_account_id="owner-1",
                 require_privileged_operator=True,
             )
 
         assert (
             service.ensure_membership(
-                account_id="account-1",
+                account_id=_INVITEE_ID,
                 email="invitee@example.com",
                 token="token-b",
             )
@@ -657,8 +674,8 @@ class TestEnsureMembership:
             assert (
                 session.scalar(
                     select(TenantAccountJoin).where(
-                        TenantAccountJoin.tenant_id == "workspace-1",
-                        TenantAccountJoin.account_id == "account-1",
+                        TenantAccountJoin.tenant_id == _WORKSPACE_ID,
+                        TenantAccountJoin.account_id == _INVITEE_ID,
                     )
                 )
                 is None
@@ -672,7 +689,7 @@ class TestEnsureMembership:
     ) -> None:
         redis_transport[1].return_value = None
 
-        assert service.ensure_membership(account_id="account-1", email="invitee@example.com", token="missing") is False
+        assert service.ensure_membership(account_id=_INVITEE_ID, email="invitee@example.com", token="missing") is False
 
         boundaries["claim"].assert_not_called()
         boundaries["activate"].assert_not_called()
@@ -697,14 +714,11 @@ class TestEnsureMembership:
         stored_role: TenantAccountRole,
     ) -> None:
         with sqlite_session_factory.begin() as session:
-            account = session.get(Account, "account-1")
+            account = session.get(Account, _INVITEE_ID)
             assert account is not None
             account.status = AccountStatus.ACTIVE
         role_json = f',"role":"{role}"' if role is not None else ""
-        redis_transport[1].return_value = (
-            '{"account_id":"account-1","email":"invitee@example.com","workspace_id":"workspace-1"'
-            f'{role_json},"requires_setup":false}}'
-        ).encode()
+        redis_transport[1].return_value = (_TOKEN_BASE + f'{role_json},"requires_setup":false}}').encode()
 
         used: set[object] = set()
 
@@ -725,7 +739,7 @@ class TestEnsureMembership:
             return redis_transport[1].return_value
 
         redis_transport[1].side_effect = execute
-        restored = service.ensure_membership(account_id="account-1", email="Invitee@Example.com", token="token-1")
+        restored = service.ensure_membership(account_id=_INVITEE_ID, email="Invitee@Example.com", token="token-1")
 
         assert restored is True
         boundaries["complete_activation"].assert_not_called()
@@ -739,13 +753,13 @@ class TestEnsureMembership:
             InvitationLookup(workspace_id=None, email="Invitee@Example.com", token="token-1"),
             "claim-1",
         )
-        boundaries["cache"].assert_called_once_with("workspace-1")
-        boundaries["sync"].assert_called_once_with("workspace-1", "account-1", operator_account_id=None)
+        boundaries["cache"].assert_called_once_with(_WORKSPACE_ID)
+        boundaries["sync"].assert_called_once_with(_WORKSPACE_ID, _INVITEE_ID, operator_account_id=None)
         with sqlite_session_factory() as session:
-            account = session.get(Account, "account-1")
+            account = session.get(Account, _INVITEE_ID)
             membership = session.scalar(select(TenantAccountJoin))
             assert account is not None
-            assert account.id == "account-1"
+            assert account.id == _INVITEE_ID
             assert account.status == AccountStatus.ACTIVE
             assert account.name == "Test User"
             assert membership is not None
@@ -759,7 +773,7 @@ class TestEnsureMembership:
             session.execute(delete(TenantAccountJoin))
         boundaries["activate"].reset_mock()
         boundaries["claim"].return_value = None
-        assert service.ensure_membership(account_id="account-1", email="invitee@example.com", token="token-1") is False
+        assert service.ensure_membership(account_id=_INVITEE_ID, email="invitee@example.com", token="token-1") is False
         boundaries["activate"].assert_not_called()
         with sqlite_session_factory() as session:
             assert session.scalar(select(TenantAccountJoin)) is None
@@ -769,7 +783,7 @@ class TestEnsureMembership:
         with pytest.raises(InvalidInvitationError):
             service.activate(
                 ActivationCommand(invitation=InvitationLookup(workspace_id=None, email=None, token="token-1")),
-                authenticated_account_id="account-1",
+                authenticated_account_id=_INVITEE_ID,
             )
         boundaries["release"].assert_called_once_with(
             InvitationLookup(workspace_id=None, email=None, token="token-1"),
@@ -793,13 +807,10 @@ class TestEnsureMembership:
         redis_transport: tuple[RedisClientWrapper, MagicMock],
     ) -> None:
         with sqlite_session_factory.begin() as session:
-            account = session.get(Account, "account-1")
+            account = session.get(Account, _INVITEE_ID)
             assert account is not None
             account.status = AccountStatus.ACTIVE
-        redis_transport[1].return_value = (
-            b'{"account_id":"account-1","email":"invitee@example.com","workspace_id":"workspace-1",'
-            b'"role":"editor","requires_setup":false}'
-        )
+        redis_transport[1].return_value = _TOKEN_BASE.encode() + b',"role":"editor","requires_setup":false}'
         used: set[object] = set()
 
         def execute(command: object, key: object, *_args: object, **_kwargs: object) -> object:
@@ -815,22 +826,22 @@ class TestEnsureMembership:
             return redis_transport[1].return_value
 
         redis_transport[1].side_effect = execute
-        assert service.ensure_membership(account_id="account-1", email="invitee@example.com", token="token-1") is True
+        assert service.ensure_membership(account_id=_INVITEE_ID, email="invitee@example.com", token="token-1") is True
         boundaries["cache"].reset_mock()
         boundaries["sync"].reset_mock()
         boundaries["membership_consumed"].return_value = True
 
         service.activate(
             ActivationCommand(invitation=InvitationLookup(workspace_id=None, email=None, token="token-1")),
-            authenticated_account_id="account-1",
+            authenticated_account_id=_INVITEE_ID,
         )
 
         boundaries["complete_activation"].assert_called_once_with(
             InvitationLookup(workspace_id=None, email=None, token="token-1"),
             "claim-1",
         )
-        boundaries["cache"].assert_called_once_with("workspace-1")
-        boundaries["sync"].assert_called_once_with("workspace-1", "account-1", operator_account_id=None)
+        boundaries["cache"].assert_called_once_with(_WORKSPACE_ID)
+        boundaries["sync"].assert_called_once_with(_WORKSPACE_ID, _INVITEE_ID, operator_account_id=None)
         with sqlite_session_factory() as session:
             memberships = session.scalars(select(TenantAccountJoin)).all()
             assert len(memberships) == 1
@@ -846,7 +857,7 @@ class TestEnsureMembership:
     ) -> None:
         with sqlite_session_factory.begin() as session:
             session.add(
-                TenantAccountJoin(tenant_id="workspace-1", account_id="account-1", role=TenantAccountRole.ADMIN)
+                TenantAccountJoin(tenant_id=_WORKSPACE_ID, account_id=_INVITEE_ID, role=TenantAccountRole.ADMIN)
             )
         redis_transport[1].side_effect = lambda command, key, *_args, **_kwargs: (
             3600
@@ -855,15 +866,15 @@ class TestEnsureMembership:
             if command == "SET"
             else None
             if command == "GET" and str(key).endswith(":state")
-            else b'{"account_id":"account-1","email":"invitee@example.com","workspace_id":"workspace-1"}'
+            else (_TOKEN_BASE + "}").encode()
         )
 
-        assert service.ensure_membership(account_id="account-1", email="invitee@example.com", token="token-1") is True
+        assert service.ensure_membership(account_id=_INVITEE_ID, email="invitee@example.com", token="token-1") is True
 
         boundaries["activate"].assert_called_once()
         boundaries["quota"].assert_not_called()
-        boundaries["cache"].assert_called_once_with("workspace-1")
-        boundaries["sync"].assert_called_once_with("workspace-1", "account-1", operator_account_id=None)
+        boundaries["cache"].assert_called_once_with(_WORKSPACE_ID)
+        boundaries["sync"].assert_called_once_with(_WORKSPACE_ID, _INVITEE_ID, operator_account_id=None)
         with sqlite_session_factory() as session:
             memberships = session.scalars(select(TenantAccountJoin)).all()
             assert len(memberships) == 1
@@ -883,11 +894,11 @@ class TestEnsureMembership:
             if command == "SET"
             else None
             if command == "GET" and str(key).endswith(":state")
-            else b'{"account_id":"account-1","email":"invitee@example.com","workspace_id":"workspace-1"}'
+            else (_TOKEN_BASE + "}").encode()
         )
         mocker.patch.object(service._accounts, "activate", return_value=None)
 
-        assert service.ensure_membership(account_id="account-1", email="invitee@example.com", token="token-1") is False
+        assert service.ensure_membership(account_id=_INVITEE_ID, email="invitee@example.com", token="token-1") is False
 
         boundaries["cache"].assert_not_called()
         boundaries["sync"].assert_not_called()
@@ -898,9 +909,7 @@ class TestEnsureMembership:
         boundaries: dict[str, MagicMock],
         redis_transport: tuple[RedisClientWrapper, MagicMock],
     ) -> None:
-        redis_transport[
-            1
-        ].return_value = b'{"account_id":"account-1","email":"invitee@example.com","workspace_id":"workspace-1"}'
+        redis_transport[1].return_value = (_TOKEN_BASE + "}").encode()
         assert (
             service.ensure_membership(account_id="different-account", email="invitee@example.com", token="token-1")
             is False

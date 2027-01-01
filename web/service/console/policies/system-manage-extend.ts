@@ -48,8 +48,75 @@ export function systemManageExtendPolicies(
   ])
   const updateTokens = refreshAfterSuccess(() => [query.systemManageExtend.forwardTokens.get.key()])
 
+  const managed = () => query.systemManageExtend.workspaces.byWorkspaceId
+  const credentialChange = refreshAfterSuccess(() => [
+    managed().credentialGrants.get.key(),
+    managed().auditLogs.get.key(),
+    managed().exitReview.get.key(),
+  ])
+  const transition = refreshAfterSuccess(() => [
+    query.workspaces.get.key(),
+    query.systemManageExtend.workspaces.get.key(),
+    managed().exitReview.get.key(),
+    managed().auditLogs.get.key(),
+    managed().credentialGrants.get.key(),
+    managed().resources.get.key(),
+  ])
   return {
-    workspaces: { post: refreshAfterSuccess(() => [query.workspaces.get.key()]) },
+    workspaces: {
+      post: refreshAfterSuccess(() => [
+        query.workspaces.get.key(),
+        query.systemManageExtend.workspaces.get.key(),
+      ]),
+      byWorkspaceId: {
+        credentialGrants: {
+          post: credentialChange,
+          byGrantId: { delete: credentialChange },
+        },
+        exit: { post: transition },
+        recover: { post: transition },
+        resources: {
+          put: refreshAfterSuccess(() => [
+            managed().resources.get.key(),
+            query.workspaces.current.plugin.permission.fetch.get.key(),
+            managed().auditLogs.get.key(),
+          ]),
+        },
+        budget: {
+          put: refreshAfterSuccess(() => [
+            managed().budget.get.key(),
+            managed().auditLogs.get.key(),
+          ]),
+        },
+        patch: refreshAfterSuccess(() => [
+          query.workspaces.get.key(),
+          query.workspaces.current.summary.get.key(),
+          query.workspaces.current.permission.get.key(),
+          managed().members.get.key(),
+          managed().auditLogs.get.key(),
+          managed().credentialGrants.get.key(),
+          managed().exitReview.get.key(),
+          query.systemManageExtend.workspaces.get.key(),
+        ]),
+        transferOwner: {
+          post: refreshAfterSuccess(() => [
+            query.workspaces.get.key(),
+            query.systemManageExtend.workspaces.get.key(),
+            managed().members.get.key(),
+            managed().auditLogs.get.key(),
+            managed().exitReview.get.key(),
+          ]),
+        },
+        members: {
+          post: refreshAfterSuccess(() => [
+            query.systemManageExtend.workspaces.get.key(),
+            managed().members.get.key(),
+            managed().auditLogs.get.key(),
+            managed().exitReview.get.key(),
+          ]),
+        },
+      },
+    },
     codeExecutionControl: { post: updateControl, byRecordId: { delete: updateControl } },
     forwardTokens: { post: updateTokens, bySeq: { delete: updateTokens } },
     quotaManagement: {

@@ -36,7 +36,7 @@ from models.account import (
     TenantAccountRole,
     TenantPluginAutoUpgradeCategory,
 )
-from repositories.workspace.workspace_repository import WorkspaceRepository
+from repositories.workspace.workspace_repository import WorkspaceRepository, read_local_workspace_permission
 from services.account.adapters import RedisInvitationTokenStore
 from services.account_security_gateway import RedisAccountEmailSecurityGateway
 from services.billing_service import BillingService
@@ -313,7 +313,14 @@ class WorkspaceInvitationGateway:
 
     def ensure_allowed(self, workspace_id: str) -> None:
         try:
-            check_workspace_member_invite_permission(workspace_id)
+            check_workspace_member_invite_permission(
+                workspace_id,
+                local_allowed=(
+                    read_local_workspace_permission(self._session_factory, workspace_id).allow_member_invite
+                    if SystemFeatureService.supports_managed_workspaces()
+                    else True
+                ),
+            )
         except Forbidden as error:
             raise NoPermissionError(error.description) from error
 

@@ -1530,6 +1530,11 @@ export type TriggerWorkflowServiceModeUnavailableError = ErrorResponse & {
   status: 403
 }
 
+export type UnauthorizedError = ErrorResponse & {
+  code: 'unauthorized'
+  status: 401
+}
+
 export type UnsupportedAudioTypeError = ErrorResponse & {
   code: 'unsupported_audio_type'
   status: 415
@@ -2134,6 +2139,11 @@ export type WorkflowRunPayload = {
   }
 }
 
+export type WorkspaceBudgetExceededError = ErrorResponse & {
+  code: 'workspace_budget_exceeded'
+  status: 403
+}
+
 export type EndUserConnectionPreflightResponseWritable = {
   connection_revision: string
   connections: Array<ConnectionPreflightStatus>
@@ -2408,7 +2418,8 @@ export type PostAudioToTextErrors = {
     | ProviderQuotaExceededError
     | SpeechToTextDisabledError
     | ErrorResponse
-  401: ErrorResponse
+  401: UnauthorizedError | ErrorResponse
+  403: InsufficientBalanceCallFailedError | WorkspaceBudgetExceededError | ErrorResponse
   413: AudioTooLargeError | ErrorResponse
   415: UnsupportedAudioTypeError | ErrorResponse
   500: ErrorResponse
@@ -2443,8 +2454,8 @@ export type PostChatMessagesErrors = {
     | ProviderNotInitializeError
     | ProviderQuotaExceededError
     | ErrorResponse
-  401: EndUserLoginRequiredError | ErrorResponse
-  403: InsufficientBalanceCallFailedError | ErrorResponse
+  401: EndUserLoginRequiredError | UnauthorizedError | ErrorResponse
+  403: InsufficientBalanceCallFailedError | WorkspaceBudgetExceededError | ErrorResponse
   404: ConnectionNotFoundError | ErrorResponse
   409:
     | ConnectionConflictError
@@ -2510,9 +2521,10 @@ export type PostCompletionMessagesErrors = {
     | ProviderNotInitializeError
     | ProviderQuotaExceededError
     | ErrorResponse
-  401: ErrorResponse
-  403: InsufficientBalanceCallFailedError | ErrorResponse
+  401: UnauthorizedError | ErrorResponse
+  403: InsufficientBalanceCallFailedError | WorkspaceBudgetExceededError | ErrorResponse
   404: ErrorResponse
+  429: RateLimitError | ErrorResponse
   500: ErrorResponse
   default: ErrorResponse
 }
@@ -3923,8 +3935,12 @@ export type GetMessagesByMessageIdMoreLikeThisErrors = {
     | ProviderNotInitializeError
     | ProviderQuotaExceededError
     | ErrorResponse
-  401: ErrorResponse
-  403: AppMoreLikeThisDisabledError | InsufficientBalanceCallFailedError | ErrorResponse
+  401: UnauthorizedError | ErrorResponse
+  403:
+    | AppMoreLikeThisDisabledError
+    | InsufficientBalanceCallFailedError
+    | WorkspaceBudgetExceededError
+    | ErrorResponse
   404: ErrorResponse
   500: ErrorResponse
   default: ErrorResponse
@@ -3958,8 +3974,12 @@ export type GetMessagesByMessageIdSuggestedQuestionsErrors = {
     | ProviderNotInitializeError
     | ProviderQuotaExceededError
     | ErrorResponse
-  401: ErrorResponse
-  403: AppSuggestedQuestionsAfterAnswerDisabledError | ErrorResponse
+  401: UnauthorizedError | ErrorResponse
+  403:
+    | AppSuggestedQuestionsAfterAnswerDisabledError
+    | InsufficientBalanceCallFailedError
+    | WorkspaceBudgetExceededError
+    | ErrorResponse
   404: AgentVersionNotFoundError | ErrorResponse
   500: ErrorResponse
   default: ErrorResponse
@@ -4311,7 +4331,8 @@ export type PostTextToAudioErrors = {
     | ProviderNotInitializeError
     | ProviderQuotaExceededError
     | ErrorResponse
-  401: ErrorResponse
+  401: UnauthorizedError | ErrorResponse
+  403: InsufficientBalanceCallFailedError | WorkspaceBudgetExceededError | ErrorResponse
   500: ErrorResponse
   default: ErrorResponse
 }
@@ -4419,10 +4440,11 @@ export type PostWorkflowsRunErrors = {
     | ProviderNotInitializeError
     | ProviderQuotaExceededError
     | ErrorResponse
-  401: EndUserLoginRequiredError | ErrorResponse
+  401: EndUserLoginRequiredError | UnauthorizedError | ErrorResponse
   403:
     | InsufficientBalanceCallFailedError
     | TriggerWorkflowServiceModeUnavailableError
+    | WorkspaceBudgetExceededError
     | ErrorResponse
   404: ConnectionNotFoundError | ErrorResponse
   409:

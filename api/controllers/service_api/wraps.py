@@ -12,7 +12,7 @@ from sqlalchemy import select
 from werkzeug.exceptions import Forbidden, Unauthorized
 
 from controllers.common.access_response import MISSING_BEARER_MESSAGE
-from controllers.common.errors import InvalidArgumentError, UnauthorizedError
+from controllers.common.errors import InvalidArgumentError, UnauthorizedError, WorkspaceBudgetExceededError
 from controllers.common.resource_access_token_errors import resource_access_token_errors
 from controllers.service_api.app import error as http_errors
 from controllers.service_api.app.error_extend import (
@@ -54,6 +54,7 @@ from services.errors.app import AppAbnormalStatusError, AppApiDisabledError
 from services.errors.app_model_config import AppModelConfigBrokenError
 from services.errors.workspace import WorkspaceArchivedError, WorkspaceNotFoundError
 from services.knowledge_rate_limit_service import KnowledgeRateLimitExceededError, enforce_knowledge_rate_limit
+from services.system_feature_service import SystemFeatureService
 
 logger = logging.getLogger(__name__)
 
@@ -125,20 +126,28 @@ def resolve_service_api_app_token() -> tuple[str | None, str | None, ServiceApiC
     return token.tenant_id, token.app_id, ServiceApiCredential(token_id=token.id, is_resource_token=False)
 
 
-APP_QUOTA_ERRORS = (AccountNoMoneyErrorExtend, ApiTokenDayNoMoneyErrorExtend, ApiTokenMonthNoMoneyErrorExtend)
+APP_QUOTA_ERRORS = (
+    AccountNoMoneyErrorExtend,
+    WorkspaceBudgetExceededError,
+    ApiTokenDayNoMoneyErrorExtend,
+    ApiTokenMonthNoMoneyErrorExtend,
+)
 
 
 def validate_token_quota_extend(app: ServiceApiAppRecord, credential: ServiceApiCredential) -> str:
-    """Return the admitted workspace's payer without changing the authenticated EndUser.
+    """Retain the workspace owner for legacy attribution without changing the authenticated EndUser.
 
-    Require an active owner and available balance for both credential families. A resource
-    token grants app access only and never identifies an application key's quota row.
+    Community gates machine calls on the application workspace, never the owner's personal limit.
+    Other deployments keep owner billing. Only a traditional application key has period caps.
     """
     services = application_services()
     payer = services.app_definitions.get_service_api_owner_id(app.tenant_id)
     if not payer:
         raise Unauthorized("Tenant owner account not found or tenant is not active.")
-    if services.app_api_keys.account_limit_reached(payer):
+    if SystemFeatureService.supports_workspace_billing():
+        if services.workspaces.budget.limit_reached(app.tenant_id):
+            raise WorkspaceBudgetExceededError()
+    elif services.app_api_keys.account_limit_reached(payer):
         raise AccountNoMoneyErrorExtend()
     if not credential.is_resource_token:
         try:

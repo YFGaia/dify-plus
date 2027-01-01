@@ -1,5 +1,6 @@
 from collections.abc import Generator
 from typing import Any, override
+from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
@@ -13,6 +14,7 @@ from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolInvokeMessage, ToolParameter
 from graphon.model_runtime.entities.model_entities import ModelPropertyKey, ModelType
 from graphon.model_runtime.protocols.tts_runtime import TTSModelVoice
+from services.app.usage_extend import ApplicationUsage
 from services.model_provider.service import ModelProviderService
 
 
@@ -51,6 +53,8 @@ class TTSTool(BuiltinTool):
         tts = model_instance.invoke_tts(content_text=tool_parameters.get("text"), voice=voice)  # type: ignore[arg-type]
         audio_stream, mime_type = inspect_audio_stream(tts, get_model_audio_mime_type(model_instance))
         audio_bytes = b"".join(audio_stream)
+        if audio_bytes and runtime.tenant_id:
+            ApplicationUsage(tenant_id=runtime.tenant_id, app_id=app_id).audio("tts", str(uuid4()))
         yield self.create_text_message("Audio generated successfully")
         yield self.create_blob_message(
             blob=audio_bytes,

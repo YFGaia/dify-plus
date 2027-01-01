@@ -5,6 +5,7 @@ import uuid
 from collections import defaultdict
 from collections.abc import Callable, Generator, Mapping, Sequence
 from datetime import timedelta
+from decimal import Decimal
 from typing import Any, override
 from unittest.mock import MagicMock, create_autospec
 
@@ -26,7 +27,9 @@ from core.logging.filters import TraceContextFilter
 from enums import CloudPlan, DeploymentEdition, QuotaType
 from extensions.ext_database import db
 from libs.broadcast_channel.redis.streams_channel import StreamsBroadcastChannel
-from models.account import Account
+from models.account import Account, Tenant
+from models.account_money_extend import AccountMoneyExtend
+from models.billing_receipt_extend import BillingReceiptExtend
 from models.enums import AppStatus
 from models.model import App, AppMode
 from models.workflow import Workflow, WorkflowType
@@ -44,6 +47,7 @@ from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.quota_service import QuotaService
 from tasks.app_generate.workflow_execute_task import AppExecutionParams
 from tests.helpers.unit.config_override import apply_config_overrides
+from tests.helpers.unit.model_factories import make_end_user, make_tenant
 
 """
 Comprehensive unit tests for services.app_generate_service.AppGenerateService.
@@ -139,7 +143,7 @@ class _RealSessionTest:
     @pytest.fixture(autouse=True)
     def _bind_session(self, sqlite_session: Session) -> None:
         # Generation rechecks the persisted application before any dispatch.
-        sqlite_session.add(_make_app(AppMode.CHAT))
+        sqlite_session.add_all([make_tenant(tenant_id="tenant-id"), _make_app(AppMode.CHAT)])
         sqlite_session.commit()
         self.session = sqlite_session
         self.knowledge_retrieval = create_autospec(KnowledgeRetriever, instance=True, spec_set=True)
@@ -454,6 +458,76 @@ class TestAppGenerateServiceCases:
         def _common(self, mocker: MockerFixture, config_overrides: Callable[..., None]) -> None:
             config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
             mocker.patch("services.app_generate_service.RateLimit", _DummyRateLimit)
+
+        def test_committed_cost_blocks_next_request_for_the_apps_workspace(self, mocker: MockerFixture) -> None:
+            app = self.session.get_one(App, "app-id")
+            tenant = self.session.get_one(Tenant, app.tenant_id)
+            tenant.custom_config = '{"dify_plus_monthly_limit_usd":"1.00"}'
+            self.session.add(
+                BillingReceiptExtend(
+                    charge_key="message:prior",
+                    tenant_id=tenant.id,
+                    app_id="another-app",
+                    payer_account_id=None,
+                    price_usd=Decimal("1.00"),
+                )
+            )
+            self.session.commit()
+            service = AppGenerateService(knowledge_retrieval=self.knowledge_retrieval)
+            dispatch = mocker.patch.object(service, "_dispatch_generate", return_value={"result": "ok"})
+            guest = make_end_user(tenant_id=tenant.id, app_id=app.id)
+            for source in (
+                InvokeFrom.DEBUGGER,
+                InvokeFrom.EXPLORE,
+                InvokeFrom.WEB_APP,
+                InvokeFrom.SERVICE_API,
+                InvokeFrom.OPENAPI,
+            ):
+                actor = _make_user() if source in (InvokeFrom.DEBUGGER, InvokeFrom.EXPLORE) else guest
+                with pytest.raises(ags_module.InvokeRateLimitError, match="Workspace monthly budget"):
+                    service.generate(
+                        app, actor, {"tenant_id": "another-workspace"}, source, session=self.session, streaming=False
+                    )
+            dispatch.assert_not_called()
+            tenant.custom_config = '{"dify_plus_monthly_limit_usd":"1.0000001"}'
+            self.session.commit()
+            service.generate(app, guest, {}, InvokeFrom.SERVICE_API, session=self.session, streaming=False)
+            assert dispatch.call_count == 1
+
+        def test_personal_limit_only_applies_to_interactive_actor(self, mocker: MockerFixture) -> None:
+            service = AppGenerateService(knowledge_retrieval=self.knowledge_retrieval)
+            app = self.session.get_one(App, "app-id")
+            actor = _make_user()
+            self.session.add(AccountMoneyExtend(account_id=actor.id, total_quota=1, used_quota=1))
+            self.session.commit()
+            dispatch = mocker.patch.object(service, "_dispatch_generate", return_value={"result": "ok"})
+            for source in (InvokeFrom.DEBUGGER, InvokeFrom.EXPLORE, InvokeFrom.OPENAPI):
+                with pytest.raises(ags_module.InvokeRateLimitError, match="Personal usage limit"):
+                    service.generate(app, actor, {}, source, session=self.session, streaming=False)
+            dispatch.assert_not_called()
+            user = make_end_user(tenant_id=app.tenant_id, app_id=app.id)
+            service.generate(
+                app, user, {}, InvokeFrom.SERVICE_API, session=self.session, streaming=False, payer_account_id=actor.id
+            )
+            assert dispatch.call_count == 1
+
+        def test_openapi_only_attributes_real_account_callers(self, mocker: MockerFixture) -> None:
+            service = AppGenerateService(knowledge_retrieval=self.knowledge_retrieval)
+            app = self.session.get_one(App, "app-id")
+            actor = _make_user()
+            machine = make_end_user(tenant_id=app.tenant_id, app_id=app.id)
+            dispatch = mocker.patch.object(service, "_dispatch_generate", return_value={"result": "ok"})
+            for caller in (actor, machine):
+                service.generate(
+                    app,
+                    caller,
+                    {"payer_account_id": "forged"},
+                    InvokeFrom.OPENAPI,
+                    session=self.session,
+                    streaming=False,
+                )
+            assert dispatch.call_args_list[0].kwargs["billing"].payer_account_id == actor.id
+            assert dispatch.call_args_list[1].kwargs["billing"] is None
 
         # -- COMPLETION ---------------------------------------------------------
         def test_completion_mode(self, mocker: MockerFixture) -> None:

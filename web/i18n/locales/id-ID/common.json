@@ -406,6 +406,9 @@
   "workspace.create.name": "Nama ruang kerja",
   "workspace.create.namePlaceholder": "mis. Ruang kerja saya",
   "workspace.create.nameRequired": "Masukkan nama ruang kerja.",
+  "workspace.create.ownerEmail": "Email pemilik (opsional)",
+  "workspace.create.ownerHint": "Kosongkan untuk menjadi pemilik. Ruang kerja membayar. Email pemilik menentukan akses sandbox.",
+  "workspace.create.ownerUnavailable": "Masukkan email yang terkait dengan satu akun aktif.",
   "workspace.create.title": "Buat ruang kerja",
   "you": "Kamu"
 }

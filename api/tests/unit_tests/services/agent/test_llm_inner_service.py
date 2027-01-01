@@ -210,7 +210,7 @@ def test_datasource_media_uses_upload_file_preview_and_storage(
     from extensions.storage.opendal_storage import OpenDALStorage
     from repositories.file.upload_file_delivery_repository import UploadFileDeliveryQueryRepository
     from services.upload_file_delivery_service import UploadFileDeliveryService
-    from tests.helpers.unit.model_factories import make_upload_file
+    from tests.helpers.unit.model_factories import make_tenant, make_upload_file
 
     config_overrides(MULTIMODAL_SEND_FORMAT=send_format, FILES_URL="https://files.example.com")
     monkeypatch.setattr(storage, "storage_runner", OpenDALStorage(scheme="fs", root=str(tmp_path)), raising=False)
@@ -226,7 +226,7 @@ def test_datasource_media_uses_upload_file_preview_and_storage(
         mime_type="image/png",
         size=len(payload),
     )
-    sqlite_session.add(record)
+    sqlite_session.add_all([make_tenant(tenant_id=record.tenant_id), record])
     sqlite_session.commit()
     storage.save(record.key, payload)
     reference = build_file_reference(record_id=record.id)

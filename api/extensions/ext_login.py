@@ -23,7 +23,7 @@ from libs.token import (
     extract_webapp_passport,
     is_admin_api_key_request,
 )
-from models import Account, Tenant, TenantAccountJoin
+from models import Account, Tenant, TenantAccountJoin, TenantStatus
 from models.enums import EndUserType
 from models.model import AppMCPServer, EndUser
 
@@ -99,7 +99,7 @@ def load_user_from_request(request_from_flask_login: Request) -> LoginUser | Non
 
 
 def _load_user_from_request(request_from_flask_login: Request, session: Session) -> LoginUser | None:
-    """Load user based on the request using an explicit database session."""
+    """Resolve the request identity. Explicit admin workspace targets must be active or fail closed."""
     del request_from_flask_login
 
     # Skip authentication for documentation endpoints
@@ -115,6 +115,7 @@ def _load_user_from_request(request_from_flask_login: Request, session: Session)
             tenant_account_join = session.execute(
                 select(Tenant, TenantAccountJoin).where(
                     Tenant.id == workspace_id,
+                    Tenant.status == TenantStatus.NORMAL,
                     TenantAccountJoin.tenant_id == Tenant.id,
                     TenantAccountJoin.role == "owner",
                 )
@@ -125,6 +126,8 @@ def _load_user_from_request(request_from_flask_login: Request, session: Session)
                 if account:
                     account.set_current_tenant_with_session(tenant, session=session)
                     return account
+            # Never substitute a browser cookie for an unavailable administrator target.
+            raise Unauthorized("Invalid Authorization token.")
 
     # Console routes registered outside blueprints use the same session authentication.
     is_console_path = request.blueprint is None and request.path.startswith("/console/api/")

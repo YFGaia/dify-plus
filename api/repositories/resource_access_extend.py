@@ -42,6 +42,16 @@ def workspace_archive_filter(tenant_id: str) -> sa.ColumnElement[bool]:
     )
 
 
+def active_app_workspace_filter() -> sa.ColumnElement[bool]:
+    """For a query over App, require its persisted owner workspace to exist and remain active."""
+    return (
+        sa.select(Tenant.id)
+        .where(Tenant.id == App.tenant_id, Tenant.status == TenantStatus.NORMAL)
+        .correlate(App)
+        .exists()
+    )
+
+
 def _apps(tenant_id: str | None) -> sa.Select[tuple[str]]:
     """Scope by the real app owner. None is for callers that only have a globally unique app ID."""
     query = (
@@ -153,10 +163,12 @@ def app_access_allowed(
     require_current: bool = False,
     web_end_user_id: str | None = None,
 ) -> bool:
-    """Apply the additional gate to an existing resource. Missing apps and owner mismatches deny."""
+    """Deny missing apps and owner mismatches. Live execution also requires an active workspace for inherited apps."""
     query = _allowed_apps(
         tenant_id, account_id, action, require_current=require_current, web_end_user_id=web_end_user_id
     ).where(App.id == app_id)
+    if require_current:
+        query = query.where(active_app_workspace_filter())
     return session.scalar(query) is not None
 
 

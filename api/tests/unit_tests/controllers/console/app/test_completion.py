@@ -24,7 +24,7 @@ from graphon.model_runtime.entities.provider_entities import ProviderEntity
 from libs.external_api import ExternalApi
 from models.model import AppMode, AppModelConfig
 from services.app_generate_service import AppGenerateService
-from tests.helpers.unit.model_factories import make_account, make_app
+from tests.helpers.unit.model_factories import make_account, make_app, make_tenant
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 _TENANT_ID = "tenant-1"
@@ -101,7 +101,7 @@ def test_chat_message_rejects_empty_agent_tool_as_invalid_param(
         max_active_requests=0,
         created_by=account.id,
     )
-    sqlite_session.add_all([stored_config, app_model])
+    sqlite_session.add_all([make_tenant(tenant_id=_TENANT_ID), stored_config, app_model])
     sqlite_session.commit()
 
     class ChatMessageHttpResource(Resource):

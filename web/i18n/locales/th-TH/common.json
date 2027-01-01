@@ -406,6 +406,9 @@
   "workspace.create.name": "ชื่อเวิร์กสเปซ",
   "workspace.create.namePlaceholder": "เช่น เวิร์กสเปซของฉัน",
   "workspace.create.nameRequired": "กรุณากรอกชื่อเวิร์กสเปซ",
+  "workspace.create.ownerEmail": "อีเมลเจ้าของ (ไม่บังคับ)",
+  "workspace.create.ownerHint": "เว้นว่างไว้เพื่อเป็นเจ้าของเอง พื้นที่ทำงานเป็นผู้จ่าย อีเมลเจ้าของกำหนดสิทธิ์เข้าถึงแซนด์บ็อกซ์",
+  "workspace.create.ownerUnavailable": "กรอกอีเมลที่ผูกกับบัญชีที่ใช้งานอยู่เพียงบัญชีเดียว",
   "workspace.create.title": "สร้างเวิร์กสเปซ",
   "you": "คุณ"
 }

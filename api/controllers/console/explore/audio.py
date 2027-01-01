@@ -24,7 +24,11 @@ from controllers.console.app.error import (
 )
 from controllers.console.audio_common import CONSOLE_AUDIO_ERRORS
 from controllers.console.explore.installed_app_admission import get_installed_app, installed_app_access_errors
-from controllers.console.flask_admission import console_account_admission
+from controllers.console.flask_admission import (
+    GENERATION_LIMIT_ERRORS,
+    console_account_admission,
+    require_generation_limits,
+)
 from controllers.console.wraps import model_validate
 from core.base.tts.audio_mime import SUPPORTED_TTS_AUDIO_MIME_TYPES
 from extensions.ext_application_services import application_services
@@ -56,6 +60,7 @@ def _audio_ref(installation: InstalledAppRef, account_id: str) -> InstalledAudio
 )
 class ChatAudioApi(Resource):
     @error_responses(
+        *GENERATION_LIMIT_ERRORS,
         AppUnavailableError,
         AudioTooLargeError,
         CompletionRequestError,
@@ -78,6 +83,7 @@ class ChatAudioApi(Resource):
     def post(self, request_context: RequestContext, installed_app: InstalledAppRef) -> dict[str, object]:
         # Let Flask handle multipart parsing errors before mapping audio operation failures.
         audio = read_audio_upload()
+        require_generation_limits(installed_app.app_owner_tenant_id, request_context.account_id)
         with audio_errors(CONSOLE_AUDIO_ERRORS), installed_app_access_errors(request_context, installed_app.id):
             transcript = application_services().apps.audio.transcript_asr(
                 app=_audio_ref(installed_app, request_context.account_id),
@@ -92,6 +98,7 @@ class ChatAudioApi(Resource):
 )
 class ChatTextApi(Resource):
     @error_responses(
+        *GENERATION_LIMIT_ERRORS,
         AppUnavailableError,
         CompletionRequestError,
         ProviderModelCurrentlyNotSupportError,
@@ -107,6 +114,7 @@ class ChatTextApi(Resource):
     def post(
         self, payload: TextToAudioPayload, request_context: RequestContext, installed_app: InstalledAppRef
     ) -> Response | None:
+        require_generation_limits(installed_app.app_owner_tenant_id, request_context.account_id)
         with audio_errors(CONSOLE_AUDIO_ERRORS), installed_app_access_errors(request_context, installed_app.id):
             output = application_services().apps.audio.transcript_tts(
                 app=_audio_ref(installed_app, request_context.account_id),

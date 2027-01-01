@@ -1170,6 +1170,8 @@ class ModelManager:
         if not require_custom_credentials:
             provider_model_bundle = bind_model_route(provider_model_bundle, model)
         configuration = provider_model_bundle.configuration
+        if require_custom_credentials and configuration.uses_shared_model(model_type, model):
+            raise ProviderTokenNotInitError(f"Model {model} credentials is not initialized.")
         if require_custom_credentials and configuration.using_provider_type != ProviderType.CUSTOM:
             configuration = configuration.model_copy(update={"using_provider_type": ProviderType.CUSTOM})
             provider_model_bundle = ProviderModelBundle(

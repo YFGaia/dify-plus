@@ -22,6 +22,7 @@ from core.model_manager import ModelManager
 from graphon.model_runtime.entities.message_entities import TextPromptMessageContent
 from graphon.model_runtime.entities.model_entities import ModelType
 from graphon.model_runtime.errors.invoke import InvokeBadRequestError
+from services.app.usage_extend import ApplicationUsage
 
 
 class AudioTrunk:
@@ -40,9 +41,12 @@ class AppGeneratorTTSPublisher:
         language: str | None = None,
         app_type: CreditUsageAppType = CreditUsageAppType.UNKNOWN,
         created_by: CreditUsageCreatedBy = CreditUsageCreatedBy.AUDIO,
+        *,
+        usage: ApplicationUsage | None = None,
     ):
         self.logger = logging.getLogger(__name__)
         self.tenant_id = tenant_id
+        self._usage = usage
         self.msg_text = ""
         self._audio_queue: queue.Queue[AudioTrunk] = queue.Queue()
         self._msg_queue: queue.Queue[WorkflowQueueMessage | MessageQueueMessage | None] = queue.Queue()
@@ -133,6 +137,8 @@ class AppGeneratorTTSPublisher:
                             f"{resolved_audio_type} then {next_audio_type}"
                         )
                     resolved_audio_type = audio_type = next_audio_type
+                    if self._usage is not None:
+                        audio_stream = self._usage.audio_stream(audio_stream)
                     for audio in audio_stream:
                         # ponytail: reads stop at the next chunk; add transport cancellation when Graphon exposes it.
                         if self._cancelled.is_set():

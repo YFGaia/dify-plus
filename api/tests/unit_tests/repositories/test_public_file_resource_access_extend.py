@@ -9,6 +9,7 @@ from core.tools.tool_file_manager import ToolFileManager
 from enums.creator import CreatorUserRole
 from graphon.file import FileTransferMethod, FileType
 from graphon.variables import SegmentType
+from models.account import Tenant, TenantStatus
 from models.enums import ConversationFromSource
 from models.model import MessageFile
 from models.resource_access_extend import ResourcePolicyExtend
@@ -20,6 +21,7 @@ from tests.helpers.unit.model_factories import (
     make_conversation,
     make_end_user,
     make_message,
+    make_tenant,
     make_upload_file,
 )
 
@@ -49,6 +51,7 @@ def test_signed_upload_metadata_excludes_restricted_app_files(sqlite_session_fac
     with sqlite_session_factory.begin() as session:
         session.add_all(
             [
+                make_tenant(),
                 make_app(),
                 make_end_user(app_id="app-1"),
                 make_conversation(from_source=ConversationFromSource.CONSOLE),
@@ -89,6 +92,7 @@ def test_tool_stream_rechecks_live_policy_before_storage(
     with sqlite_session_factory.begin() as session:
         session.add_all(
             [
+                make_tenant(),
                 make_app(),
                 make_end_user(app_id="app-1"),
                 make_conversation(from_source=ConversationFromSource.CONSOLE),
@@ -120,3 +124,8 @@ def test_tool_stream_rechecks_live_policy_before_storage(
         stream, _ = manager.get_file_generator_by_tool_file_id("unrelated")
         assert stream is not None
         storage.load_stream.assert_called_once_with("unrelated")
+        storage.load_stream.reset_mock()
+        with sqlite_session_factory.begin() as session:
+            session.execute(update(Tenant).where(Tenant.id == "tenant-1").values(status=TenantStatus.ARCHIVE))
+        assert manager.get_file_generator_by_tool_file_id("unrelated") == (None, None)
+        storage.load_stream.assert_not_called()

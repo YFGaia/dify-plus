@@ -10,6 +10,7 @@ from core.plugin.utils.converter import convert_parameters_to_plugin_format
 from core.tools.__base.tool import Tool
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.tool_entities import ToolEntity, ToolInvokeMessage, ToolParameter, ToolProviderType
+from services.credentials.shared_runtime_extend import SharedRoute, invoke_search
 
 
 class PluginTool(Tool):
@@ -23,6 +24,7 @@ class PluginTool(Tool):
         self.runtime_parameters: list[ToolParameter] | None = None
         # Bound only on a runtime instance, never on provider definitions or parameter lookups.
         self.before_connection_invoke: Callable[[], None] | None = None
+        self.shared_route: SharedRoute | None = None
 
     @override
     def tool_provider_type(self) -> ToolProviderType:
@@ -45,18 +47,32 @@ class PluginTool(Tool):
         if self.before_connection_invoke is not None:
             self.before_connection_invoke()
 
-        yield from manager.invoke(
-            tenant_id=self.tenant_id,
-            user_id=user_id,
-            tool_provider=self.entity.identity.provider,
-            tool_name=self.entity.identity.name,
-            credentials=self.runtime.credentials,
-            credential_type=self.runtime.credential_type,
-            tool_parameters=tool_parameters,
-            conversation_id=conversation_id,
-            app_id=app_id,
-            message_id=message_id,
-        )
+        def dispatch(credentials: dict[str, Any]) -> Generator[ToolInvokeMessage]:
+            return manager.invoke(
+                tenant_id=self.tenant_id,
+                user_id=user_id,
+                tool_provider=self.entity.identity.provider,
+                tool_name=self.entity.identity.name,
+                credentials=credentials,
+                credential_type=self.runtime.credential_type,
+                tool_parameters=tool_parameters,
+                conversation_id=conversation_id,
+                app_id=app_id,
+                message_id=message_id,
+            )
+
+        if self.shared_route is None:
+            yield from dispatch(self.runtime.credentials)
+        else:
+            yield from invoke_search(
+                self.shared_route,
+                self.tenant_id,
+                self.plugin_unique_identifier,
+                self.entity.identity.provider,
+                self.entity.identity.name,
+                tool_parameters,
+                dispatch,
+            )
 
     @override
     def fork_tool_runtime(self, runtime: ToolRuntime) -> PluginTool:

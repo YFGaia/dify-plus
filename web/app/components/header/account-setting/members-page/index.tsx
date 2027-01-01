@@ -26,6 +26,7 @@ import { isDefinedError } from '@orpc/client'
 import {
   useMutation,
   usePrefetchQuery,
+  useQuery,
   useSuspenseQueries,
   useSuspenseQuery,
 } from '@tanstack/react-query'
@@ -151,9 +152,16 @@ function MemberRemovalContactDetails({
 type MembersPageContentProps = {
   language: MembersLanguage
   canManageMembers: boolean
+  canInvite: boolean
+  allowOwnerTransfer: boolean
 }
 
-const MembersPageContent = ({ language, canManageMembers }: MembersPageContentProps) => {
+const MembersPageContent = ({
+  language,
+  canManageMembers,
+  canInvite,
+  allowOwnerTransfer,
+}: MembersPageContentProps) => {
   const { t } = useTranslation([
     'billing',
     'common',
@@ -367,7 +375,7 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
               </div>
               <div className="flex flex-wrap items-center gap-3">
                 {isMemberFull && <UpgradeBtn className="shrink-0" loc="member-invite" />}
-                {canManageMembers && (
+                {canInvite && (
                   <div className="shrink-0">
                     {shouldRedirectInviteToUpgrade ? (
                       <InviteButton
@@ -417,7 +425,9 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                       isCurrentUser={userProfileEmail === account.email}
                       canManage={canManageMembers}
                       canTransferOwnership={
-                        isCurrentWorkspaceOwner && features.is_allow_transfer_workspace
+                        isCurrentWorkspaceOwner &&
+                        features.is_allow_transfer_workspace &&
+                        allowOwnerTransfer
                       }
                       roleAssignment={roleAssignment}
                     />
@@ -704,14 +714,42 @@ export function MembersPage() {
     useAtomValue(workspacePermissionKeysAtom),
     'workspace.member.manage',
   )
+  const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
+  const community = systemFeatures.deployment_edition === 'COMMUNITY'
+  const permission = consoleQuery.workspaces.current.permission.get
+  const policy = useQuery(
+    permission.queryOptions({
+      queryKey: [...permission.queryKey(), { workspaceId }],
+      enabled: community && canManageMembers && !!workspaceId,
+      gcTime: 0,
+      staleTime: 0,
+      retry: false,
+    }),
+  )
+  const currentPolicy =
+    policy.isSuccess &&
+    policy.isFetchedAfterMount &&
+    !policy.isPlaceholderData &&
+    policy.data.workspace_id === workspaceId
+      ? policy.data
+      : undefined
+  const canInvite = canManageMembers && (!community || currentPolicy?.allow_member_invite === true)
+  const allowOwnerTransfer = !community || currentPolicy?.allow_owner_transfer === true
   usePrefetchQuery(membersQueryOptions(language))
   usePrefetchQuery(consoleQuery.features.get.queryOptions())
 
   return (
     <>
       {canManageMembers && workspaceId && <PendingInvitationsPrefetch workspaceId={workspaceId} />}
-      <Suspense fallback={<MembersPageSkeleton canManageMembers={canManageMembers} />}>
-        <MembersPageContent language={language} canManageMembers={canManageMembers} />
+      <Suspense
+        fallback={<MembersPageSkeleton canManageMembers={canManageMembers} canInvite={canInvite} />}
+      >
+        <MembersPageContent
+          language={language}
+          canManageMembers={canManageMembers}
+          canInvite={canInvite}
+          allowOwnerTransfer={allowOwnerTransfer}
+        />
       </Suspense>
     </>
   )

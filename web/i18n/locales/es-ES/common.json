@@ -406,6 +406,9 @@
   "workspace.create.name": "Nombre del espacio de trabajo",
   "workspace.create.namePlaceholder": "p. ej., Mi espacio de trabajo",
   "workspace.create.nameRequired": "Introduce un nombre para el espacio de trabajo.",
+  "workspace.create.ownerEmail": "Correo del propietario (opcional)",
+  "workspace.create.ownerHint": "Déjalo vacío para ser el propietario. El espacio paga. El correo del propietario determina el acceso al entorno aislado.",
+  "workspace.create.ownerUnavailable": "Introduce el correo de una única cuenta activa.",
   "workspace.create.title": "Crear un espacio de trabajo",
   "you": "Tú"
 }

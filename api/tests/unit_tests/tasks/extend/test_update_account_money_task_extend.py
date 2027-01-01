@@ -5,10 +5,18 @@
 """
 
 from decimal import Decimal
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
+
+from sqlalchemy import insert, select
+from sqlalchemy.orm import Session
 
 import tasks.extend.update_account_money_when_workflow_node_execution_created_extend as task_module
-from models.enums import CreatorUserRole
+from models.account_money_extend import AccountMoneyExtend
+from models.api_token_money_extend import ApiTokenMoneyExtend
+from models.billing_receipt_extend import BillingReceiptExtend
+from models.enums import ApiTokenType, CreatorUserRole, InvokeFrom
+from models.model import ApiToken
+from tests.helpers.unit.model_factories import make_app
 
 
 def _run_task(payload: dict) -> None:
@@ -24,6 +32,8 @@ def _llm_node_payload(**overrides) -> dict:
         "created_by": "account-1",
         "created_by_role": CreatorUserRole.ACCOUNT.value,
         "workflow_run_id": "run-1",
+        "app_id": "app-1",
+        "tenant_id": "tenant-1",
     }
     payload.update(overrides)
     return payload
@@ -45,59 +55,36 @@ class TestUpdateAccountMoneyTaskBody:
             _run_task(_llm_node_payload(outputs={"usage": {"total_price": "0", "currency": "USD"}}))
         mock_db.session.query.assert_not_called()
 
-    def test_llm_node_deducts_account_and_token_quota(self):
-        with (
-            patch.object(task_module, "db") as mock_db,
-            patch.object(task_module, "_resolve_payer_id", return_value="account-1") as mock_resolver,
-        ):
-            account_update_chain = MagicMock()
-            account_update_chain.update.return_value = 1  # 账号额度行存在，原子更新成功
-
-            token_join_chain = MagicMock()
-            token_join_chain.first.return_value = MagicMock(app_token_id="token-1")
-
-            token_update_chain = MagicMock()
-
-            def query_side_effect(model):
-                if model is task_module.AccountMoneyExtend:
-                    return account_update_chain
-                if model is task_module.ApiTokenMoneyExtend:
-                    return token_update_chain
-                return token_join_chain
-
-            mock_db.session.query.side_effect = lambda *args: (
-                query_side_effect(args[0]) if len(args) == 1 else token_join_chain
+    def test_llm_node_applies_key_limit_without_charging_owner(self, sqlite_session: Session) -> None:
+        sqlite_session.add_all(
+            [
+                make_app(),
+                ApiToken(id="token-1", type=ApiTokenType.APP, token="ignored", app_id="app-1", tenant_id="tenant-1"),
+            ]
+        )
+        sqlite_session.execute(insert(ApiTokenMoneyExtend).values(app_token_id="token-1", accumulated_quota=0))
+        sqlite_session.commit()
+        with patch.object(task_module.db, "session", sqlite_session):
+            _run_task(
+                _llm_node_payload(
+                    created_by_role=CreatorUserRole.END_USER.value,
+                    invoke_from=InvokeFrom.SERVICE_API,
+                    payer_account_id="owner",
+                    app_token_id="token-1",
+                )
             )
-            account_update_chain.filter.return_value = account_update_chain
-            token_join_chain.filter.return_value = token_join_chain
-            token_join_chain.order_by.return_value = token_join_chain
-            token_update_chain.filter.return_value = token_update_chain
+        assert sqlite_session.scalar(select(AccountMoneyExtend)) is None
+        assert sqlite_session.scalar(select(ApiTokenMoneyExtend.accumulated_quota)) == Decimal("0.0012")
+        receipt = sqlite_session.scalars(select(BillingReceiptExtend)).one()
+        assert (receipt.tenant_id, receipt.app_token_id, receipt.payer_account_id) == ("tenant-1", "token-1", None)
 
-            _run_task(_llm_node_payload())
-
-        mock_resolver.assert_called_once_with("account-1", CreatorUserRole.ACCOUNT.value)
-        account_update_chain.update.assert_called_once()
-        token_update_chain.update.assert_called_once()
-        mock_db.session.commit.assert_called_once()
-
-    def test_currency_conversion_for_non_usd(self):
-        with (
-            patch.object(task_module, "db") as mock_db,
-            patch.object(task_module, "_resolve_payer_id", return_value="account-1"),
-        ):
-            chain = MagicMock()
-            chain.filter.return_value = chain
-            chain.order_by.return_value = chain
-            chain.update.return_value = 1
-            chain.first.return_value = None
-            mock_db.session.query.return_value = chain
-
+    def test_currency_conversion_for_non_usd(self, sqlite_session: Session) -> None:
+        sqlite_session.add(make_app())
+        sqlite_session.commit()
+        with patch.object(task_module.db, "session", sqlite_session):
             _run_task(_llm_node_payload(outputs={"usage": {"total_price": "7.26", "currency": "RMB"}}))
-
-            # 非 USD 需按 RMB_TO_USD_RATE 折算：update 的入参中包含折算后的 price
-            update_kwargs = chain.update.call_args.args[0]
-            deducted = update_kwargs["used_quota"]
-            expected = float(Decimal("7.26")) / float(task_module.dify_config.RMB_TO_USD_RATE)
-            # used_quota 是 SQLAlchemy 表达式 AccountMoneyExtend.used_quota + price，取右操作数核对
-            assert float(deducted.right.value) == expected
-        mock_db.session.commit.assert_called_once()
+        expected = Decimal("7.26") / Decimal(str(task_module.dify_config.RMB_TO_USD_RATE))
+        money = sqlite_session.scalars(select(AccountMoneyExtend)).one()
+        assert money.account_id == "account-1"
+        assert money.used_quota == expected.quantize(Decimal("0.0000001"))
+        assert sqlite_session.scalar(select(BillingReceiptExtend.price_usd)) == money.used_quota

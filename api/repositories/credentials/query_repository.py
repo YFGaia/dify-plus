@@ -8,6 +8,7 @@ from sqlalchemy import Select, and_, func, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import InstrumentedAttribute, Session, sessionmaker
 
+from enums.credentials import CredentialType as PluginCredentialType
 from libs.datetime_utils import naive_utc_now
 from models.credential_permission import CredentialPermission, CredentialType
 from models.enums import PermissionEnum
@@ -26,6 +27,8 @@ from services.credentials.query import (
     TriggerSubscriptionRecord,
 )
 from services.credentials.tool_runtime import ToolRuntimeCredential
+from services.workspace.credential_grants_extend import SharedCredential
+from services.workspace.credential_grants_extend import WorkspaceCredentialGrantKind as GrantKind
 
 
 def apply_credential_visibility_filter_for_actor(
@@ -206,6 +209,37 @@ class CredentialQueryRepository(CredentialQuery):
         with self._session_factory() as session:
             row = session.execute(query).first()
             return ToolCredentialMetadata(id=row[0], provider=row[1]) if row is not None else None
+
+    def get_shared_material(self, grant: SharedCredential) -> str | None:
+        """After live grant validation, read only the exact source row, never a fallback or a target copy."""
+        if grant.kind == GrantKind.PROVIDER:
+            query = select(ProviderCredential.encrypted_config).where(
+                ProviderCredential.tenant_id == grant.source_workspace_id,
+                ProviderCredential.id == grant.credential_id,
+                ProviderCredential.provider_name == grant.provider,
+                ProviderCredential.visibility == PermissionEnum.ALL_TEAM,
+            )
+        elif grant.kind == GrantKind.MODEL:
+            query = select(ProviderModelCredential.encrypted_config).where(
+                ProviderModelCredential.tenant_id == grant.source_workspace_id,
+                ProviderModelCredential.id == grant.credential_id,
+                ProviderModelCredential.provider_name == grant.provider,
+                ProviderModelCredential.model_type == grant.model_type,
+                ProviderModelCredential.model_name == grant.model,
+            )
+        elif grant.kind == GrantKind.TOOL:
+            query = select(BuiltinToolProvider.encrypted_credentials).where(
+                BuiltinToolProvider.tenant_id == grant.source_workspace_id,
+                BuiltinToolProvider.id == grant.credential_id,
+                BuiltinToolProvider.provider == grant.provider,
+                BuiltinToolProvider.credential_type == PluginCredentialType.API_KEY,
+                BuiltinToolProvider.visibility == PermissionEnum.ALL_TEAM,
+                BuiltinToolProvider.expires_at <= 0,
+            )
+        else:
+            return None
+        with self._session_factory() as session:
+            return session.scalar(query)
 
     def get_tool_credential(
         self, *, workspace_id: str, providers: tuple[str, ...], credential_id: str | None

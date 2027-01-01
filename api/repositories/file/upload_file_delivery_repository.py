@@ -7,7 +7,7 @@ from pydantic import TypeAdapter
 from sqlalchemy import Row, Select, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from models.account import Account, Tenant, TenantCustomConfigDict
+from models.account import Account, Tenant, TenantCustomConfigDict, TenantStatus
 from models.model import UploadFile
 from repositories.account.avatar import owned_avatar_file_conditions
 from repositories.file.resource_access_extend import public_file_allowed
@@ -29,7 +29,7 @@ class UploadFileDeliveryQueryRepository(UploadFileDeliveryQuery):
 
     @override
     def get_by_id(self, *, file_id: str) -> UploadFileDeliveryRecord | None:
-        """Read metadata for a signed preview only if no restricted app owns the file."""
+        """Return signed preview metadata only for a live workspace and an allowed file origin."""
         with self._session_factory() as session:
             row = session.execute(
                 self._file_query().where(UploadFile.id == file_id, public_file_allowed(UploadFile)).limit(1)
@@ -59,9 +59,10 @@ class UploadFileDeliveryQueryRepository(UploadFileDeliveryQuery):
 
     @override
     def get_workspace_logo(self, *, workspace_id: str) -> UploadFileDeliveryRecord | None:
+        """Read only an active workspace's own configured logo. Archived workspaces appear absent."""
         with self._session_factory() as session:
             workspace_row = session.execute(
-                select(Tenant.custom_config).where(Tenant.id == workspace_id).limit(1)
+                select(Tenant.custom_config).where(Tenant.id == workspace_id, Tenant.status == TenantStatus.NORMAL)
             ).one_or_none()
             if workspace_row is None:
                 raise UploadFileDeliveryNotFoundError

@@ -25,6 +25,7 @@ from core.mcp import types
 from graphon.variables.input_entities import VariableEntity, VariableEntityType
 from models.model import App, AppMCPServer, AppMode, EndUser
 from services.errors.app import TriggerWorkflowServiceModeUnavailableError
+from services.errors.llm import InvokeRateLimitError
 
 # The input schema of a chat app without variables.
 _QUERY_ONLY_SCHEMA: dict[str, JsonValue] = {
@@ -194,6 +195,15 @@ class TestHandleMCPRequest:
             "id": 123,
             "error": {"code": types.INVALID_PARAMS, "message": "End user not found", "data": None},
         }
+
+    def test_exhausted_budget_reports_a_limit_instead_of_an_internal_error(self) -> None:
+        request = types.ClientRequest(root=types.CallToolRequest(params=types.CallToolRequestParams(name="test_app")))
+        with patch("controllers.mcp.mcp.handle_call_tool", side_effect=InvokeRateLimitError("Budget exceeded.")):
+            result = self._handle(request)
+        assert isinstance(result, types.JSONRPCError)
+        assert result.error.code == types.INVALID_REQUEST
+        assert result.error.data == {"code": "rate_limit_error"}
+        assert result.error.message == "Budget exceeded."
 
     def test_handle_generic_exception(self) -> None:
         """Test handling generic exception"""

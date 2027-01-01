@@ -17,7 +17,12 @@ from sqlalchemy import event as sqlalchemy_event
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, UserFrom, WorkflowAppGenerateEntity
+from core.app.entities.app_invoke_entities import (
+    AdvancedChatAppGenerateEntity,
+    InvokeFrom,
+    UserFrom,
+    WorkflowAppGenerateEntity,
+)
 from core.logging.context import get_logging_context, task_logging_context
 from core.logging.filters import TraceContextFilter
 from core.logging.structured_formatter import StructuredJSONFormatter
@@ -30,7 +35,7 @@ from core.workflow.node_execution_process_data import (
 )
 from core.workflow.system_variables import SystemVariableKey, build_system_variables
 from domain.workflow.retry_history import RETRY_HISTORY_PROCESS_DATA_KEY
-from enums import WorkflowKind
+from enums import DeploymentEdition, WorkflowKind
 from extensions.tracing import bind_tracing
 from graphon.engine.event.node_failure import NodeFailureHandler
 from graphon.engine.event.processor import NodeEventProcessor
@@ -231,8 +236,10 @@ def _tool_source():
     )
 
 
-def _start_billable_node() -> tuple[WorkflowPersistenceLayer, NodeRunSucceededEvent]:
-    layer, _, _, _ = _make_layer(user_from=UserFrom.ACCOUNT, node_run_indices={"exec": 1})
+def _start_billable_node(
+    user_from: UserFrom = UserFrom.ACCOUNT,
+) -> tuple[WorkflowPersistenceLayer, NodeRunSucceededEvent]:
+    layer, _, _, _ = _make_layer(user_from=user_from, node_run_indices={"exec": 1})
     layer.on_event(GraphRunStartedEvent())
     started_at = _naive_utc_now()
     layer.on_event(
@@ -247,6 +254,35 @@ def _start_billable_node() -> tuple[WorkflowPersistenceLayer, NodeRunSucceededEv
         start_at=started_at,
         node_run_result=NodeRunResult(outputs={"usage": {"total_price": "1", "currency": "USD"}}),
     )
+
+
+@pytest.mark.parametrize(
+    "edition", [DeploymentEdition.COMMUNITY, DeploymentEdition.ENTERPRISE, DeploymentEdition.CLOUD]
+)
+@pytest.mark.parametrize("source", [InvokeFrom.WEB_APP, InvokeFrom.SERVICE_API])
+def test_workspace_node_billing_dispatches_without_personal_payer_only_in_community(
+    monkeypatch: pytest.MonkeyPatch, edition: DeploymentEdition, source: InvokeFrom
+) -> None:
+    apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=edition)
+    deliveries: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        persistence_mod.update_account_money_when_workflow_node_execution_created_extend, "delay", deliveries.append
+    )
+    layer, success = _start_billable_node(UserFrom.END_USER)
+    entity = layer._application_generate_entity
+    entity.invoke_from = source
+    if source == InvokeFrom.SERVICE_API:
+        entity.extras["app_token_id"] = "internal-key-id"
+    layer.on_event(success)
+    layer.on_event(success)
+    if edition != DeploymentEdition.COMMUNITY:
+        assert deliveries == []
+        return
+    [payload] = deliveries
+    assert (payload["app_id"], payload["tenant_id"], payload["workflow_run_id"]) == ("app", "tenant", "run-id")
+    assert payload["payer_account_id"] is None
+    assert payload["invoke_from"] == source
+    assert payload["app_token_id"] == entity.extras.get("app_token_id")
 
 
 # spec: workflow-node-billing/retry-after-a-failed-charge

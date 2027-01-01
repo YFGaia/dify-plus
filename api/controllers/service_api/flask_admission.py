@@ -43,6 +43,7 @@ from services.auth.resource_access_token_contracts import (
     ResourceAccessTokenInputError,
     ResourceAccessTokenInvalidError,
     ResourceAccessTokenNotFoundError,
+    ResourceAccessTokenWorkspaceUnavailableError,
     is_resource_access_token,
 )
 from services.knowledge.admission.application import DatasetAdmissionIdentityError, DatasetAdmissionPolicy
@@ -241,6 +242,7 @@ def service_api_end_user_admission(
                 app_id=app.app_id,
                 app_mode=app.mode,
                 end_user_id=end_user.id,
+                app_token_id=credential.token_id if for_generation and not credential.is_resource_token else None,
             )
             return view(self, context, *args, **kwargs)
 
@@ -315,6 +317,8 @@ def _admit_service_api_app() -> ServiceApiAppRecord:
 def _service_api_app_scope() -> tuple[str | None, str | None, ServiceApiCredential]:
     try:
         return resolve_service_api_app_token()
+    except ResourceAccessTokenWorkspaceUnavailableError as error:
+        raise http_errors.WorkspaceArchivedError() from error
     except ResourceAccessTokenInputError as error:
         raise InvalidArgumentError(str(error)) from error
     except ResourceAccessTokenForbiddenError as error:

@@ -406,6 +406,9 @@
   "workspace.create.name": "Nazwa przestrzeni roboczej",
   "workspace.create.namePlaceholder": "np. Moja przestrzeń robocza",
   "workspace.create.nameRequired": "Wpisz nazwę przestrzeni roboczej.",
+  "workspace.create.ownerEmail": "E-mail właściciela (opcjonalnie)",
+  "workspace.create.ownerHint": "Pozostaw puste, aby zostać właścicielem. Płaci obszar roboczy. E-mail właściciela określa dostęp do piaskownicy.",
+  "workspace.create.ownerUnavailable": "Podaj adres e-mail powiązany z jednym aktywnym kontem.",
   "workspace.create.title": "Utwórz przestrzeń roboczą",
   "you": "Ty"
 }

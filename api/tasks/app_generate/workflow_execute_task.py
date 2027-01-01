@@ -73,6 +73,7 @@ from services.end_user_connections.errors import ConnectionError, ConnectionIden
 from services.file_adapters import build_file_service
 from services.human_input_v2.submission_service import HumanInputSubmissionService
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
+from services.system_feature_service import SystemFeatureService
 from services.webapp_actor_extend import admitted_webapp_actor, verified_console_account
 from services.workflow.tool_credentials import requires_end_user_connections
 from services.workflow_execution_identity import build_workflow_execution_identity
@@ -318,15 +319,27 @@ class _AppRunner:
         their surfaces; no credentials or workflow state change on policy denial.
         """
         exec_params = self._exec_params
-        if exec_params.billing is not None and (
-            (app.id, app.tenant_id) != (exec_params.app_id, exec_params.tenant_id)
-            or (workflow.app_id, workflow.tenant_id) != (app.id, app.tenant_id)
-            or not isinstance(user, EndUser)
-            or (user.app_id, user.tenant_id) != (app.id, app.tenant_id)
-            or exec_params.invoke_from not in {InvokeFrom.WEB_APP, InvokeFrom.SERVICE_API}
-            or (exec_params.billing.app_token_id is not None and exec_params.invoke_from != InvokeFrom.SERVICE_API)
-        ):
-            raise ValueError("Billing identity does not match the admitted workflow scope.")
+        if exec_params.billing is not None:
+            if exec_params.invoke_from == InvokeFrom.OPENAPI:
+                valid_actor = (
+                    SystemFeatureService.supports_workspace_billing()
+                    and isinstance(user, Account)
+                    and user.status == AccountStatus.ACTIVE
+                    and user.id == exec_params.billing.payer_account_id
+                )
+            else:
+                valid_actor = (
+                    isinstance(user, EndUser)
+                    and (user.app_id, user.tenant_id) == (app.id, app.tenant_id)
+                    and exec_params.invoke_from in {InvokeFrom.WEB_APP, InvokeFrom.SERVICE_API}
+                )
+            if (
+                not valid_actor
+                or (app.id, app.tenant_id) != (exec_params.app_id, exec_params.tenant_id)
+                or (workflow.app_id, workflow.tenant_id) != (app.id, app.tenant_id)
+                or (exec_params.billing.app_token_id is not None and exec_params.invoke_from != InvokeFrom.SERVICE_API)
+            ):
+                raise ValueError("Billing identity does not match the admitted workflow scope.")
         if (
             exec_params.invoke_from == InvokeFrom.WEB_APP
             and exec_params.web_account_id is not None

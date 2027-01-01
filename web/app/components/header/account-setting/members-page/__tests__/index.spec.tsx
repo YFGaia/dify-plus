@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { consoleQuery } from '@/service/console'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { createHttpError } from '@/service/http-error'
+import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { createConsoleQueryClient } from '@/test/console/query-data'
 import { renderWithConsoleQuery } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
@@ -14,6 +15,7 @@ import { MembersPage } from '../index'
 
 const {
   membersRequest,
+  workspacePolicy,
   rolesRequest,
   memberRolesRequest,
   updateRoles,
@@ -22,6 +24,7 @@ const {
   contactsEnabled,
 } = vi.hoisted(() => ({
   membersRequest: vi.fn(),
+  workspacePolicy: vi.fn(),
   rolesRequest: vi.fn(),
   memberRolesRequest: vi.fn(),
   updateRoles: vi.fn(),
@@ -43,6 +46,7 @@ vi.mock('@/service/console', async (importOriginal) => {
           is_allow_transfer_workspace: true,
         }),
       'workspaces.byWorkspaceId.members.pendingInvitations.get': async () => ({ invitations: [] }),
+      'workspaces.current.permission.get': workspacePolicy,
       'workspaces.current.members.get': membersRequest,
       'workspaces.current.rbac.roles.get': rolesRequest,
       'workspaces.current.rbac.members.byMemberId.rbacRoles.get': memberRolesRequest,
@@ -140,6 +144,11 @@ async function chooseRoles(user: ReturnType<typeof userEvent.setup>, multiple: b
 beforeEach(() => {
   vi.clearAllMocks()
   contactsEnabled.mockReturnValue(false)
+  workspacePolicy.mockResolvedValue({
+    workspace_id: TEST_WORKSPACE_ID,
+    allow_member_invite: true,
+    allow_owner_transfer: true,
+  })
   accounts = structuredClone(defaultAccounts)
   membersRequest.mockImplementation(async ({ query: { page, limit } }) => ({
     accounts: accounts.slice((page - 1) * limit, page * limit),
@@ -459,6 +468,47 @@ describe('MembersPage', () => {
       await within(screen.getByRole('row', { name: /admin@example.com/ })).findByText('Next role'),
     ).toBeInTheDocument()
   })
+
+  it.each([
+    [TEST_WORKSPACE_ID, true, false, true, false],
+    [TEST_WORKSPACE_ID, false, true, false, true],
+    ['other-workspace', true, true, false, false],
+  ] as const)(
+    'applies Community policy %s (invite %s, transfer %s) to eligible managers',
+    async (id, invite, transfer, expectedInvite, expectedTransfer) => {
+      workspacePolicy.mockResolvedValue({
+        workspace_id: id,
+        allow_member_invite: invite,
+        allow_owner_transfer: transfer,
+      })
+      await renderMembersPage()
+      expect(workspacePolicy).toHaveBeenCalled()
+      expect(Boolean(screen.queryByRole('button', { name: /members\.invite$/ }))).toBe(
+        expectedInvite,
+      )
+      expect(
+        Boolean(
+          within(screen.getByRole('row', { name: /owner@example.com/ })).queryByRole('button', {
+            name: /members\.memberActions(?=$|:)/,
+          }),
+        ),
+      ).toBe(expectedTransfer)
+    },
+  )
+
+  it.each(['CLOUD', 'ENTERPRISE'] as const)(
+    'preserves unbranded %s member controls without a Community policy request',
+    async (deployment_edition) => {
+      await renderMembersPage({ systemFeatures: { deployment_edition } })
+      expect(workspacePolicy).not.toHaveBeenCalled()
+      expect(screen.getByRole('button', { name: /members\.invite$/ })).toBeVisible()
+      expect(
+        within(screen.getByRole('row', { name: /owner@example.com/ })).getByRole('button', {
+          name: /members\.memberActions(?=$|:)/,
+        }),
+      ).toBeVisible()
+    },
+  )
 
   it('opens ownership transfer from the owner action without opening member details', async () => {
     const user = userEvent.setup()

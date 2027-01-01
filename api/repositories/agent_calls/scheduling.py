@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from libs.uuid_utils import uuidv7
 from models.account import Tenant, TenantStatus
 from models.agent_call import AgentCall, AgentCallParentRun
+from repositories.workspace.budget_extend import workspace_limit_reached
 from services.agent_calls.contracts import CallStatus, TargetKind
 from services.agent_calls.scheduling import (
     LOCAL_TARGETS,
@@ -35,7 +36,7 @@ def lock_workspace_dispatch(session: Session, tenant_id: str) -> bool:
     workspace = session.scalar(
         select(Tenant.id).where(Tenant.id == tenant_id, Tenant.status == TenantStatus.NORMAL).with_for_update()
     )
-    return workspace is not None
+    return workspace is not None and not workspace_limit_reached(session, workspace)
 
 
 def root_can_admit(session: Session, parent: AgentCallParentRun) -> bool:

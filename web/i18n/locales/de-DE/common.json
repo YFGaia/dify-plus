@@ -406,6 +406,9 @@
   "workspace.create.name": "Name des Arbeitsbereichs",
   "workspace.create.namePlaceholder": "z. B. Mein Arbeitsbereich",
   "workspace.create.nameRequired": "Gib einen Namen für den Arbeitsbereich ein.",
+  "workspace.create.ownerEmail": "E-Mail des Eigentümers (optional)",
+  "workspace.create.ownerHint": "Leer lassen, um selbst Eigentümer zu sein. Der Arbeitsbereich zahlt. Die E-Mail des Eigentümers bestimmt den Sandbox-Zugriff.",
+  "workspace.create.ownerUnavailable": "Gib die E-Mail-Adresse genau eines aktiven Kontos ein.",
   "workspace.create.title": "Arbeitsbereich erstellen",
   "you": "Du"
 }

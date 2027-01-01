@@ -7,6 +7,7 @@ from typing import NamedTuple
 import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
+from models.account import Tenant, TenantStatus
 from models.enums import ApiTokenType
 from models.knowledge_fs import (
     KnowledgeFSAuthorizationRevision,
@@ -54,6 +55,7 @@ class KnowledgeFSServiceApiAuthorizationService:
         tenant_id: str,
         control_space_id: str,
     ) -> KnowledgeFSServiceApiProfile:
+        """Resolve a dataset key and space in one active workspace, rejecting unavailable owners as invalid keys."""
         with self._session_maker() as session:
             row = session.execute(
                 sa.select(
@@ -66,6 +68,7 @@ class KnowledgeFSServiceApiAuthorizationService:
                     KnowledgeFSControlSpace,
                     KnowledgeFSControlSpace.tenant_id == ApiToken.tenant_id,
                 )
+                .join(Tenant, Tenant.id == ApiToken.tenant_id)
                 .outerjoin(
                     KnowledgeFSExternalAccessPolicy,
                     sa.and_(
@@ -83,6 +86,7 @@ class KnowledgeFSServiceApiAuthorizationService:
                 .where(
                     ApiToken.id == api_token_id,
                     ApiToken.tenant_id == tenant_id,
+                    Tenant.status == TenantStatus.NORMAL,
                     ApiToken.type == ApiTokenType.DATASET,
                     KnowledgeFSControlSpace.id == control_space_id,
                 )

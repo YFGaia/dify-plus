@@ -33,10 +33,12 @@ from extensions import ext_request_logging
 from extensions.ext_redis import RedisClientWrapper
 from libs.external_api import ExternalApi
 from machinery.context import RequestContext
+from models.account import Tenant, TenantStatus
 from models.engine import db
 from models.model import ApiToken, App, AppMCPServer, AppMode
 from services.app.mcp_server_service import AppMCPServerStatus
 from tests.helpers.unit.config_override import apply_config_overrides
+from tests.helpers.unit.model_factories import make_tenant
 
 type TokenClient = tuple[FlaskClient, MagicMock, MagicMock, MagicMock]
 
@@ -60,6 +62,7 @@ def _app(app_id: str, tenant_id: str) -> App:
 
 
 def _persist(session: Session, *rows: App | AppMCPServer) -> None:
+    session.add(make_tenant(tenant_id="tenant"))
     session.add_all(rows)
     session.commit()
 
@@ -478,6 +481,7 @@ def test_existing_mcp_still_validates_malformed_payload(mcp_client: MCPClient, s
         "server-replaced",
         "app-rebound",
         "tenant-changed",
+        "tenant-archived",
         "unchanged",
     ],
 )
@@ -514,6 +518,9 @@ def test_mcp_reads_body_outside_sessions_and_rechecks_identity_before_execution(
             server.app_id = "other-app"
         elif change == "tenant-changed":
             server.tenant_id = app.tenant_id = "other-tenant"
+            sqlite_session.add(make_tenant(tenant_id="other-tenant"))
+        elif change == "tenant-archived":
+            sqlite_session.get_one(Tenant, app.tenant_id).status = TenantStatus.ARCHIVE
         sqlite_session.commit()
 
     def create_session(**_kwargs: object) -> Session:

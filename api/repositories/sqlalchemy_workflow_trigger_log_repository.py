@@ -13,7 +13,7 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session, sessionmaker
 
 from graphon.enums import WorkflowExecutionStatus
-from models.account import Account, Tenant, TenantAccountJoin
+from models.account import Account, Tenant, TenantAccountJoin, TenantStatus
 from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom, WorkflowTriggerStatus
 from models.model import App, EndUser
 from models.trigger import WorkflowTriggerLog
@@ -28,7 +28,9 @@ from models.workflow import (
 from repositories.resource_access_extend import app_is_restricted, machine_app_filter
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 from repositories.workflow_trigger_log_repository import WorkflowTriggerLogRepository
+from repositories.workspace.budget_extend import workspace_limit_reached
 from services.errors.app import WorkflowNotFoundError
+from services.errors.llm import InvokeRateLimitError
 from services.trigger.execution_store import TriggerExecution, TriggerExecutionRef
 from services.workflow.entities import TriggerActor, TriggerData, TriggerWorkflowSnapshot
 
@@ -289,10 +291,14 @@ class SQLAlchemyWorkflowTriggerExecutionRepository:
         self._session_factory = session_factory
 
     def create_pending(self, *, actor: TriggerActor, trigger_data: TriggerData, workflow_id: str, queue: str) -> str:
+        """Persist a pending log only for an available app, serializing insertion with workspace archival."""
         log = self._new_log(actor=actor, trigger_data=trigger_data, workflow_id=workflow_id, queue=queue)
         with self._session_factory.begin() as session:
-            if app_is_restricted(session, tenant_id=log.tenant_id, app_id=log.app_id):
+            status = session.scalar(select(Tenant.status).where(Tenant.id == log.tenant_id).with_for_update(read=True))
+            if status != TenantStatus.NORMAL or app_is_restricted(session, tenant_id=log.tenant_id, app_id=log.app_id):
                 raise WorkflowNotFoundError(f"App not found: {log.app_id}")
+            if workspace_limit_reached(session, log.tenant_id):
+                raise InvokeRateLimitError("Workspace monthly budget exceeded.")
             SQLAlchemyWorkflowTriggerLogRepository(session).create(log)
             log_id = log.id
         return log_id
@@ -514,7 +520,7 @@ class SQLAlchemyWorkflowTriggerExecutionRepository:
     def get_execution_models(self, execution: TriggerExecution) -> tuple[App, Workflow, Account | EndUser]:
         """Load the legacy generator's scalar ORM fields, then detach before runtime I/O.
 
-        Recheck the app, workflow and actor against the persisted trigger scope
+        Recheck the workspace status, app, workflow and actor against the persisted trigger scope
         at execution time, including the current workspace membership of accounts.
         """
         log = execution.log
@@ -537,8 +543,10 @@ class SQLAlchemyWorkflowTriggerExecutionRepository:
             if workflow is None:
                 raise WorkflowNotFoundError(f"Workflow not found: {execution.workflow_id}")
             tenant = session.get(Tenant, log.tenant_id)
-            if tenant is None:
+            if tenant is None or tenant.status != TenantStatus.NORMAL:
                 raise WorkflowNotFoundError(f"Tenant not found: {log.tenant_id}")
+            if workspace_limit_reached(session, app.tenant_id):
+                raise InvokeRateLimitError("Workspace monthly budget exceeded.")
             actor: Account | EndUser | None
             if execution.actor.role == CreatorUserRole.ACCOUNT:
                 actor = session.scalar(

@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from constants.end_user_connections import ConnectionCredentialType, OAuthClientSource
 from core.tools.plugin_tool.provider import PluginToolProviderController
-from models.account import Account, AccountStatus, TenantAccountJoin
+from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantStatus
 from models.account_webapp import AccountWebApp
 from models.agent import AgentConfigRevision
 from models.end_user_connection import AppConnection, EndUserConnection
@@ -229,6 +229,20 @@ def test_favorites_and_recent_are_account_scoped_and_recheck_access(
         harness.service.set_favorite(harness.identity, app_id, enabled=True)
     for _ in range(2):
         harness.service.set_favorite(harness.identity, app_id, enabled=False)
+
+
+def test_archived_workspace_hides_inherited_app_without_losing_favorite(harness: ConsumerHarness) -> None:
+    base = harness.oauth.base
+    query = ConsumerAppsQuery(view="favorites")
+    harness.service.set_favorite(harness.identity, base.context.app_id, enabled=True)
+    with base.sessions.begin() as session:
+        session.get_one(Tenant, base.context.tenant_id).status = TenantStatus.ARCHIVE
+    assert not harness.service.list_apps(harness.identity, query).data
+    with pytest.raises(ConsumerAppNotFoundError):
+        harness.service.set_favorite(harness.identity, base.context.app_id, enabled=True)
+    with base.sessions.begin() as session:
+        session.get_one(Tenant, base.context.tenant_id).status = TenantStatus.NORMAL
+    assert len(harness.service.list_apps(harness.identity, query).data) == 1
 
 
 def test_unpublished_app_cannot_be_favorited_or_listed(harness: ConsumerHarness, webapp_mode: AppMode) -> None:
