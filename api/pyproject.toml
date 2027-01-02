@@ -31,7 +31,7 @@ dependencies = [
     "gmpy2>=2.3.0,<3.0.0",
     "google-api-python-client>=2.201.0,<3.0.0",
     "grpcio>=1.76.0,<2.0.0",
-    "gunicorn>=26.2.0,<27.0.0",
+    "gunicorn>=27.0.1,<28.0.0",
     # hiredis <3.4.2 leaks a list per RESP3 push notification (redis/hiredis-py#239).
     "hiredis>=3.4.2,<4.0.0",
     "itsdangerous>=2.2.0,<3.0.0",
